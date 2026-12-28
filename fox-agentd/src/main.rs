@@ -578,11 +578,19 @@ fn find_agent_eval() -> Option<PathBuf> {
             if cand.exists() { return Some(cand); }
         }
     }
-    for cand in [
+    let mut candidates = vec![
         "external/AI-Agents-security-privacy-evaluation/target/release/agent-eval",
+        // Sibling fox-os checkout (dev/host runs from fox-studio root).
+        "../fox-os/external/AI-Agents-security-privacy-evaluation/target/release/agent-eval",
         "/usr/local/bin/agent-eval",
         "/opt/fox/external/AI-Agents-security-privacy-evaluation/target/release/agent-eval",
-    ] {
+    ];
+    if let Ok(home) = std::env::var("HOME") {
+        candidates.push(Box::leak(format!(
+            "{home}/Work/fox-os/external/AI-Agents-security-privacy-evaluation/target/release/agent-eval"
+        ).into_boxed_str()) as &str);
+    }
+    for cand in candidates {
         if Path::new(cand).exists() { return Some(cand.into()); }
     }
     None
