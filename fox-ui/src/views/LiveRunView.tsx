@@ -115,7 +115,19 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
   const [query, setQuery] = useState("");
   const [frozen, setFrozen] = useState<RunEvent[] | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [now, setNow] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const approvalAge = (ts: string): { label: string; overdue: boolean; warn: boolean } => {
+    const s = Math.max(0, Math.floor((now - Date.parse(ts)) / 1000));
+    const label = s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+    return { label, overdue: s > 300, warn: s >= 60 && s <= 300 };
+  };
 
   const loadRuns = useCallback(async () => {
     try {
@@ -294,7 +306,13 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
               <div key={a.id} className="mt-3 bg-fox-alt border border-fox-border rounded-lg p-3">
                 <div className="text-sm font-semibold">{a.node_id} → {a.action}</div>
                 <p className="text-xs text-fox-muted mt-1">{a.detail}</p>
-                <p className="text-[11px] text-fox-faint mt-1 font-mono">{a.id.slice(0, 8)} · {a.ts}</p>
+                <p className="text-[11px] mt-1 font-mono" style={{
+                  color: approvalAge(a.ts).overdue ? "#ff5347" : approvalAge(a.ts).warn ? "#ffb43a" : "#8a7761",
+                  fontWeight: approvalAge(a.ts).overdue ? 700 : undefined,
+                }}>
+                  {a.id.slice(0, 8)} · waiting {approvalAge(a.ts).label}
+                  {approvalAge(a.ts).overdue ? " · OVERDUE" : ""}
+                </p>
                 <div className="flex gap-2 mt-3">
                   <button onClick={() => onDecide(a.id, "approve")}
                     className="flex items-center gap-1 text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1.5 hover:bg-fox-amber">
