@@ -50,6 +50,7 @@ export default function App() {
   }, [workflow]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [toasts, setToasts] = useState<{ id: number; text: string; kind: "ok" | "err" }[]>([]);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [runId, setRunId] = useState<string | null>(null);
@@ -116,29 +117,40 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const pushToast = useCallback((text: string, kind: "ok" | "err") => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-3), { id, text, kind }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
+  }, []);
+
   const startRun = useCallback(async () => {
     setEvents([]);
     setView("live");
     try {
       const r = await api.startRun(workflow);
       setRunId(r.run_id);
+      pushToast(`Run started ${r.run_id.slice(0, 8)}…`, "ok");
     } catch {
       setRunId("offline");
+      pushToast("fox-agentd (:5171) unreachable — cannot start run", "err");
       setEvents([{
         run_id: "offline", node_id: "__run__", plane: "control", kind: "error",
         message: "fox-agentd (:5171) unreachable — start it with: cargo run -p fox-agentd",
         ts: new Date().toISOString(),
       }]);
     }
-  }, [workflow]);
+  }, [workflow, pushToast]);
 
   const decide = useCallback(async (id: string, decision: "approve" | "deny") => {
     try {
       await api.decideApproval(id, decision);
       const r = await api.listApprovals();
       setApprovals(r.approvals);
-    } catch { /* polling will refresh */ }
-  }, []);
+      pushToast(decision === "approve" ? "Approval recorded" : "Denial recorded", "ok");
+    } catch {
+      pushToast("Approval decision failed — agentd unreachable?", "err");
+    }
+  }, [pushToast]);
 
   const pendingCount = approvals.filter((a) => a.status === "pending").length;
 
@@ -204,6 +216,16 @@ export default function App() {
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
         {view === "logs" && <LogsView />}
       </main>
+
+      <div className="fixed bottom-4 right-4 z-50 space-y-2 w-80">
+        {toasts.map((t) => (
+          <button key={t.id} onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+            className="w-full text-left text-xs rounded-lg px-3 py-2 border bg-fox-surface shadow-lg"
+            style={{ borderColor: t.kind === "ok" ? "#8fbf6f" : "#ff5347", color: t.kind === "ok" ? "#8fbf6f" : "#ff5347" }}>
+            {t.text}
+          </button>
+        ))}
+      </div>
 
       <CommandPalette
         open={paletteOpen}
