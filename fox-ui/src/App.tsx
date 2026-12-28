@@ -29,8 +29,25 @@ const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
 ];
 
 export default function App() {
-  const [view, setView] = useState<View>("canvas");
-  const [workflow, setWorkflow] = useState<AgentWorkflow>(HELLO_WORKFLOW);
+  const [view, setView] = useState<View>(() => {
+    const v = localStorage.getItem("fox.view");
+    return NAV.some((n) => n.id === v) ? (v as View) : "canvas";
+  });
+  const [workflow, setWorkflow] = useState<AgentWorkflow>(() => {
+    try {
+      const raw = localStorage.getItem("fox.workflow");
+      if (raw) {
+        const wf = JSON.parse(raw) as AgentWorkflow;
+        if (wf && Array.isArray(wf.nodes) && wf.policy) return wf;
+      }
+    } catch { /* fall through to hello workflow */ }
+    return HELLO_WORKFLOW;
+  });
+
+  useEffect(() => { localStorage.setItem("fox.view", view); }, [view]);
+  useEffect(() => {
+    try { localStorage.setItem("fox.workflow", JSON.stringify(workflow)); } catch { /* quota */ }
+  }, [workflow]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
