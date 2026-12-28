@@ -1,0 +1,12 @@
+[package]
+name = "fox-core"
+version = "0.1.0"
+edition = "2021"
+description = "Fox OS shared types: AgentWorkflow schema, Spectrum levels, run events, approvals"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+anyhow.workspace = true
+chrono.workspace = true

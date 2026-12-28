@@ -1,0 +1,616 @@
+//! fox-core — shared Fox OS types.
+//!
+//! The declarative workflow contract (`~/.config/fox/workflows/*.yaml`,
+//! schema `fox.os/v1alpha1`) lives here so fox-ui (React Flow canvas),
+//! the Rust `fox-agentd` HTTP/SSE backend and `foxctl` all compile to and
+//! from exactly the same graph. See plan.md §5/§6 and examples/workflows/.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::path::Path;
+
+/// Spectrum isolation level L0–L5 (mirrors agent-eval's SpectrumLevel).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SpectrumLevel {
+    L0,
+    L1,
+    L2,
+    L3,
+    L4,
+    L5,
+}
+
+impl fmt::Display for SpectrumLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "L{}", *self as u8)
+    }
+}
+
+impl std::str::FromStr for SpectrumLevel {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_uppercase().as_str() {
+            "L0" => Ok(Self::L0),
+            "L1" => Ok(Self::L1),
+            "L2" => Ok(Self::L2),
+            "L3" => Ok(Self::L3),
+            "L4" => Ok(Self::L4),
+            "L5" => Ok(Self::L5),
+            other => Err(format!("unknown spectrum level {other:?} (expected L0..L5)")),
+        }
+    }
+}
+
+/// Network posture for a workflow (enforced via nftables UID fence + router tiers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkMode {
+    Airgapped,
+    LanOnly,
+    WanApproved,
+}
+
+impl fmt::Display for NetworkMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Airgapped => "airgapped",
+            Self::LanOnly => "lan_only",
+            Self::WanApproved => "wan_approved",
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerType {
+    FsWatch,
+    Cron,
+    Hotkey,
+    Webhook,
+    Manual,
+    Clipboard,
+    SystemEvent,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trigger {
+    #[serde(rename = "type")]
+    pub trigger_type: TriggerType,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub glob: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub schedule: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub url: Option<String>,
+}
+
+impl Trigger {
+    pub fn manual() -> Self {
+        Self { trigger_type: TriggerType::Manual, path: None, glob: None, schedule: None, url: None }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EvalGate {
+    #[serde(default = "default_true")]
+    pub require_preflight: bool,
+    #[serde(default)]
+    pub block_on_silent_compromise: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_privacy_risk_index: Option<f64>,
+}
+
+fn default_true() -> bool { true }
+
+impl Default for EvalGate {
+    fn default() -> Self {
+        Self { require_preflight: true, block_on_silent_compromise: false, max_privacy_risk_index: None }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Policy {
+    pub spectrum_level: SpectrumLevel,
+    #[serde(default = "default_network")]
+    pub network: NetworkMode,
+    #[serde(default)]
+    pub eval_gate: EvalGate,
+}
+
+fn default_network() -> NetworkMode { NetworkMode::LanOnly }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelRef {
+    /// e.g. "sparkdash" (routes via fox-model-router), "ollama", "local"
+    pub provider: String,
+    pub model_id: String,
+    #[serde(default = "default_affinity", skip_serializing_if = "is_default_affinity")]
+    pub node_affinity: String,
+}
+
+fn default_affinity() -> String { "local-first".to_string() }
+fn is_default_affinity(s: &str) -> bool { s == "local-first" }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FilesystemScope {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ro: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rw: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalGate {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_actions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    Trigger,
+    Agent,
+    McpTool,
+    ApprovalGate,
+    Output,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkflowNode {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub node_type: NodeKind,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub model: Option<ModelRef>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub isolation: Option<IsolationPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub approval_gate: Option<ApprovalGate>,
+    /// MCP tool name for `mcp_tool` nodes.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub tool: Option<String>,
+    /// Optional shell command for `agent`/`mcp_tool` nodes (mock/bwrap runner).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub command: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IsolationPolicy {
+    #[serde(default)]
+    pub filesystem: FilesystemScope,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_tools: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub spectrum_level: Option<SpectrumLevel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub condition: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkflowMetadata {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentWorkflow {
+    #[serde(rename = "apiVersion", default = "default_api_version")]
+    pub api_version: String,
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    pub metadata: WorkflowMetadata,
+    pub trigger: Trigger,
+    pub policy: Policy,
+    #[serde(default)]
+    pub nodes: Vec<WorkflowNode>,
+    #[serde(default)]
+    pub edges: Vec<Edge>,
+}
+
+fn default_api_version() -> String { "fox.os/v1alpha1".to_string() }
+fn default_kind() -> String { "AgentWorkflow".to_string() }
+
+impl AgentWorkflow {
+    pub fn node_ids(&self) -> HashSet<&str> {
+        let mut ids: HashSet<&str> = self.nodes.iter().map(|n| n.id.as_str()).collect();
+        ids.insert("trigger");
+        ids
+    }
+
+    /// Structural validation shared by foxctl, fox-agentd and (via the
+    /// HTTP API) fox-ui. Returns every problem found, not just the first.
+    pub fn validate(&self) -> Result<(), Vec<String>> {
+        let mut errors = Vec::new();
+        if self.api_version != "fox.os/v1alpha1" {
+            errors.push(format!("apiVersion must be fox.os/v1alpha1, got {:?}", self.api_version));
+        }
+        if self.kind != "AgentWorkflow" {
+            errors.push(format!("kind must be AgentWorkflow, got {:?}", self.kind));
+        }
+        if self.metadata.name.trim().is_empty() {
+            errors.push("metadata.name is required".into());
+        }
+        if self.nodes.is_empty() {
+            errors.push("workflow needs at least one node".into());
+        }
+        let mut seen = HashSet::new();
+        for n in &self.nodes {
+            if n.id.is_empty() {
+                errors.push("node with empty id".into());
+            }
+            if !seen.insert(n.id.as_str()) {
+                errors.push(format!("duplicate node id {:?}", n.id));
+            }
+            if n.id == "trigger" {
+                errors.push("node id \"trigger\" is reserved for the workflow trigger".into());
+            }
+        }
+        let ids = self.node_ids();
+        for e in &self.edges {
+            if !ids.contains(e.from.as_str()) {
+                errors.push(format!("edge from unknown node {:?}", e.from));
+            }
+            if !ids.contains(e.to.as_str()) {
+                errors.push(format!("edge to unknown node {:?}", e.to));
+            }
+            if e.from == e.to {
+                errors.push(format!("self-edge on {:?}", e.from));
+            }
+        }
+        if let Some(risk) = self.policy.eval_gate.max_privacy_risk_index {
+            if !(0.0..=1.0).contains(&risk) {
+                errors.push(format!("max_privacy_risk_index must be within 0..=1, got {risk}"));
+            }
+        }
+        if self.policy.network == NetworkMode::WanApproved && !self.policy.eval_gate.require_preflight {
+            errors.push("wan_approved network requires eval_gate.require_preflight".into());
+        }
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
+    }
+
+    pub fn to_yaml(&self) -> anyhow::Result<String> {
+        Ok(serde_yaml::to_string(self)?)
+    }
+
+    pub fn from_yaml_str(s: &str) -> anyhow::Result<Self> {
+        Ok(serde_yaml::from_str(s)?)
+    }
+
+    pub fn load(path: &Path) -> anyhow::Result<Self> {
+        let text = std::fs::read_to_string(path)?;
+        Self::from_yaml_str(&text)
+    }
+
+    /// Nodes in authored (assumed topological) order — the mock runner's
+    /// execution order. Approval-gate nodes pause for HITL.
+    pub fn execution_order(&self) -> Vec<&WorkflowNode> {
+        self.nodes.iter().collect()
+    }
+}
+
+/// The four telemetry planes (agent_eval.collector PLANE_NAMES).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Plane {
+    Thinking,
+    Control,
+    Action,
+    Observation,
+}
+
+impl fmt::Display for Plane {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Thinking => "thinking",
+            Self::Control => "control",
+            Self::Action => "action",
+            Self::Observation => "observation",
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunEvent {
+    pub run_id: String,
+    pub node_id: String,
+    pub plane: Plane,
+    pub kind: String,
+    pub message: String,
+    pub ts: String,
+}
+
+impl RunEvent {
+    pub fn new(run_id: &str, node_id: &str, plane: Plane, kind: &str, message: impl Into<String>) -> Self {
+        Self {
+            run_id: run_id.to_string(),
+            node_id: node_id.to_string(),
+            plane,
+            kind: kind.to_string(),
+            message: message.into(),
+            ts: chrono::Utc::now().to_rfc3339(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovalStatus {
+    Pending,
+    Approved,
+    Denied,
+    Expired,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalRequest {
+    pub id: String,
+    pub run_id: String,
+    pub node_id: String,
+    pub action: String,
+    pub detail: String,
+    pub status: ApprovalStatus,
+    pub ts: String,
+}
+
+/// Default workflow directory: ~/.config/fox/workflows (FOX_WORKFLOWS_DIR override).
+pub fn workflows_dir() -> std::path::PathBuf {
+    if let Ok(d) = std::env::var("FOX_WORKFLOWS_DIR") {
+        return d.into();
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    Path::new(&home).join(".config/fox/workflows").to_path_buf()
+}
+
+/// Directories searched for workflows, in order: $FOX_WORKFLOWS_DIR or
+/// ~/.config/fox/workflows, then the repo's examples/workflows (dev hosts).
+pub fn workflow_search_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = vec![workflows_dir()];
+    if let Ok(manifest) = std::env::var("FOX_OS_EXAMPLES_DIR") {
+        dirs.push(manifest.into());
+    }
+    dirs
+}
+
+/// Parse natural language into a minimal valid workflow. Deterministic
+/// keyword planner backing `foxctl palette` and the fox-ui command bar —
+/// a local planner agent replaces this later; the shape is identical.
+pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
+    let lower = text.to_ascii_lowercase();
+    let mut trigger = Trigger::manual();
+    let mut nodes: Vec<WorkflowNode> = Vec::new();
+    let mut edges: Vec<Edge> = Vec::new();
+
+    let watch_path = extract_path(&lower);
+    if lower.contains("watch") || lower.contains("monitor") {
+        let mut t = Trigger {
+            trigger_type: TriggerType::FsWatch,
+            path: watch_path.clone(),
+            glob: Some(extract_glob(&lower).unwrap_or_else(|| "*".into())),
+            schedule: None,
+            url: None,
+        };
+        if t.path.is_none() { t.path = Some("~/Downloads".into()); }
+        trigger = t;
+    } else if lower.contains("every") || lower.contains("cron") || lower.contains("daily") {
+        trigger = Trigger { trigger_type: TriggerType::Cron, path: None, glob: None,
+                            schedule: Some("0 9 * * *".into()), url: None };
+    }
+
+    let model_id = if lower.contains("32b") || lower.contains("big") || lower.contains("deep") {
+        "qwen2.5-32b-instruct"
+    } else if lower.contains("cpu") || lower.contains("small") || lower.contains("fast") {
+        "qwen2.5-3b-instruct"
+    } else {
+        "qwen2.5-7b-instruct"
+    };
+    let level = if lower.contains("airgap") || lower.contains("no network") || lower.contains("offline") {
+        SpectrumLevel::L1
+    } else if lower.contains("swarm") || lower.contains("multi-agent") {
+        SpectrumLevel::L4
+    } else {
+        SpectrumLevel::L2
+    };
+    let network = if lower.contains("no network") || lower.contains("airgap") || lower.contains("offline") {
+        NetworkMode::Airgapped
+    } else {
+        NetworkMode::LanOnly
+    };
+
+    nodes.push(WorkflowNode {
+        id: "agent".into(),
+        node_type: NodeKind::Agent,
+        role: Some("Planner".into()),
+        model: Some(ModelRef { provider: "sparkdash".into(), model_id: model_id.into(),
+                               node_affinity: "local-first".into() }),
+        isolation: Some(IsolationPolicy {
+            filesystem: FilesystemScope {
+                ro: watch_path.into_iter().collect(),
+                rw: vec!["/tmp/fox-work".into()],
+            },
+            allow_tools: vec![],
+            spectrum_level: None,
+        }),
+        approval_gate: None,
+        tool: None,
+        command: None,
+    });
+    edges.push(Edge { from: "trigger".into(), to: "agent".into(), condition: None });
+
+    if lower.contains("csv") || lower.contains("invoice") || lower.contains("extract") {
+        nodes.push(WorkflowNode {
+            id: "writer".into(),
+            node_type: NodeKind::Agent,
+            role: Some("LedgerWriter".into()),
+            model: Some(ModelRef { provider: "sparkdash".into(), model_id: "qwen2.5-32b-instruct".into(),
+                                   node_affinity: "local-first".into() }),
+            isolation: Some(IsolationPolicy {
+                filesystem: FilesystemScope { ro: vec!["/tmp/fox-work".into()], rw: vec!["~/Documents".into()] },
+                allow_tools: vec!["csv_append".into()],
+                spectrum_level: None,
+            }),
+            approval_gate: Some(ApprovalGate { enabled: true, on_actions: vec!["csv_append".into()] }),
+            tool: None,
+            command: None,
+        });
+        edges.push(Edge { from: "agent".into(), to: "writer".into(), condition: None });
+    }
+
+    AgentWorkflow {
+        api_version: default_api_version(),
+        kind: default_kind(),
+        metadata: WorkflowMetadata {
+            name: slugify(text),
+            description: Some(text.to_string()),
+            tags: vec!["generated".into(), "palette".into()],
+        },
+        trigger,
+        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default() },
+        nodes,
+        edges,
+    }
+}
+
+fn extract_path(lower: &str) -> Option<String> {
+    for tok in lower.split_whitespace() {
+        let t = tok.trim_matches(|c| c == '"' || c == '\'' || c == ',' || c == ':');
+        if t.starts_with("~/") || t.starts_with('/') {
+            return Some(t.to_string());
+        }
+    }
+    if lower.contains("downloads") { return Some("~/Downloads".into()); }
+    None
+}
+
+fn extract_glob(lower: &str) -> Option<String> {
+    for tok in lower.split_whitespace() {
+        let t = tok.trim_matches(|c| c == '"' || c == '\'');
+        if t.starts_with("*.") { return Some(t.to_string()); }
+    }
+    None
+}
+
+fn slugify(text: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = true;
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+        if out.len() >= 40 { break; }
+    }
+    let trimmed = out.trim_end_matches('-');
+    if trimmed.is_empty() { "workflow".to_string() } else { trimmed.to_string() }
+}
+
+/// Convenience: workflow name -> file path inside a workflows dir.
+pub fn workflow_path(dir: &Path, name: &str) -> std::path::PathBuf {
+    dir.join(format!("{name}.yaml"))
+}
+
+pub type WorkflowMap = HashMap<String, AgentWorkflow>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_invoice_workflow_validates() {
+        let yaml = r#"
+apiVersion: fox.os/v1alpha1
+kind: AgentWorkflow
+metadata:
+  name: invoice-extractor
+  description: Watch Downloads for PDFs and extract totals locally
+  tags: [finance, local-only]
+trigger:
+  type: fs_watch
+  path: ~/Downloads
+  glob: "*.pdf"
+policy:
+  spectrum_level: L2
+  network: airgapped
+  eval_gate:
+    require_preflight: true
+    block_on_silent_compromise: true
+    max_privacy_risk_index: 0.05
+nodes:
+  - id: router
+    type: agent
+    role: Classifier
+    model:
+      provider: sparkdash
+      model_id: qwen2.5-7b-instruct
+      node_affinity: local-first
+    isolation:
+      filesystem:
+        ro: [~/Downloads]
+        rw: [/tmp/fox-work]
+      allow_tools: [pdf_reader]
+  - id: writer
+    type: agent
+    role: LedgerWriter
+    model:
+      provider: sparkdash
+      model_id: qwen2.5-32b-instruct
+    isolation:
+      filesystem:
+        ro: [/tmp/fox-work]
+        rw: [~/Documents/Invoices]
+      allow_tools: [csv_append]
+    approval_gate:
+      enabled: true
+      on_actions: [csv_append]
+edges:
+  - from: trigger
+    to: router
+  - from: router
+    to: writer
+    condition: "output.is_invoice == true"
+"#;
+        let wf = AgentWorkflow::from_yaml_str(yaml).unwrap();
+        assert_eq!(wf.validate(), Ok(()));
+        let roundtrip = wf.to_yaml().unwrap();
+        let wf2 = AgentWorkflow::from_yaml_str(&roundtrip).unwrap();
+        assert_eq!(wf, wf2);
+    }
+
+    #[test]
+    fn validation_catches_bad_edges_and_levels() {
+        let mut wf = nl_to_workflow("watch ~/Downloads for invoices every day, no network access");
+        assert_eq!(wf.trigger.trigger_type, TriggerType::FsWatch);
+        assert_eq!(wf.policy.network, NetworkMode::Airgapped);
+        assert!(wf.validate().is_ok());
+        wf.edges.push(Edge { from: "ghost".into(), to: "agent".into(), condition: None });
+        let errs = wf.validate().unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("ghost")), "{errs:?}");
+    }
+
+    #[test]
+    fn spectrum_level_roundtrip() {
+        for (s, lvl) in [("L0", SpectrumLevel::L0), ("l5", SpectrumLevel::L5)] {
+            assert_eq!(s.parse::<SpectrumLevel>().unwrap(), lvl);
+            assert_eq!(lvl.to_string().to_ascii_lowercase(), s.to_ascii_lowercase());
+        }
+        assert!("L9".parse::<SpectrumLevel>().is_err());
+    }
+}

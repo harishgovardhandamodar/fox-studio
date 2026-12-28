@@ -1,0 +1,2136 @@
+//! fox-agentd (Rust control plane) — REST + SSE backend for fox-ui.
+//!
+//! Binds 127.0.0.1:5171 (FOX_AGENTD_HTTP). Serves the built fox-ui
+//! frontend on 127.0.0.1:5170 when FOX_UI_DIST is set (loopback/Tailscale
+//! web mode). The production sandbox executor remains the Python
+//! fox-agentd on /run/fox/agentd.sock (see daemons/fox/agentd.py);
+//! this service owns the workflow graph, live run events (SSE), the
+//! HITL approval queue, cluster status (via fox-model-router) and the
+//! agent-eval pre-flight gate.
+
+use axum::{
+    extract::{Path as AxumPath, State},
+    http::StatusCode,
+    response::{sse::{Event, KeepAlive, Sse}, IntoResponse},
+    routing::{get, post},
+    Json, Router,
+};
+use fox_core::{
+    ApprovalRequest, ApprovalStatus, AgentWorkflow, Plane, RunEvent,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::sync::{broadcast, Mutex, oneshot};
+use tokio_stream::wrappers::ReceiverStream;
+
+#[derive(Clone, Serialize, Deserialize)]
+struct RunRecord {
+    run_id: String,
+    workflow_name: String,
+    workflow: AgentWorkflow,
+    started_at: String,
+    status: String, // running | complete | denied
+    events: Vec<RunEvent>,
+}
+
+#[derive(Clone)]
+struct AppState {
+    events: broadcast::Sender<RunEvent>,
+    approvals: Arc<Mutex<HashMap<String, ApprovalRequest>>>,
+    approval_senders: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+    runs: Arc<std::sync::Mutex<HashMap<String, RunRecord>>>,
+    pentest_tasks: Arc<std::sync::Mutex<HashMap<String, PentestTask>>>,
+    traffic: Arc<std::sync::Mutex<Vec<TrafficEntry>>>,
+    client: reqwest::Client,
+}
+
+impl AppState {
+    fn emit(&self, ev: RunEvent) {
+        // Persist into the run record first (history/topology), then broadcast.
+        if let Ok(mut runs) = self.runs.lock() {
+            if let Some(rec) = runs.get_mut(&ev.run_id) {
+                if rec.events.len() > 600 {
+                    rec.events.drain(..100);
+                }
+                rec.events.push(ev.clone());
+            }
+        }
+        let _ = self.events.send(ev);
+    }
+
+    fn persist(&self, rec: &RunRecord) {
+        let dir = runs_dir();
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(dir.join(format!("{}.json", rec.run_id)),
+                serde_json::to_string(rec).unwrap_or_default());
+        }
+    }
+
+    fn record_start(&self, run_id: &str, wf: &AgentWorkflow) {
+        let rec = RunRecord {
+            run_id: run_id.to_string(),
+            workflow_name: wf.metadata.name.clone(),
+            workflow: wf.clone(),
+            started_at: chrono::Utc::now().to_rfc3339(),
+            status: "running".into(),
+            events: Vec::new(),
+        };
+        self.persist(&rec);
+        if let Ok(mut runs) = self.runs.lock() {
+            runs.insert(run_id.to_string(), rec);
+        }
+    }
+
+    fn record_status(&self, run_id: &str, status: &str) {
+        let snapshot = {
+            let mut runs = match self.runs.lock() { Ok(g) => g, Err(_) => return };
+            match runs.get_mut(run_id) {
+                Some(rec) => { rec.status = status.into(); rec.clone() }
+                None => return,
+            }
+        };
+        self.persist(&snapshot);
+    }
+}
+
+/// State dir helper: $HOME/.local/share/fox/<name>, falling back to
+/// /var/lib/fox/<name> when HOME is "/" (systemd service users) — writing
+/// under / silently fails later (eval runs 500, samples invisible).
+fn state_dir(name: &str) -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    if home.is_empty() || home == "/" {
+        return Path::new("/var/lib/fox").join(name);
+    }
+    Path::new(&home).join(".local/share/fox").join(name)
+}
+
+/// Workflow-run history dir (persisted RunRecords survive restarts).
+fn runs_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("FOX_RUNS_DIR") {
+        return d.into();
+    }
+    state_dir("runs")
+}
+
+fn load_persisted_runs() -> HashMap<String, RunRecord> {
+    let mut map = HashMap::new();
+    let dir = runs_dir();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().map(|x| x == "json").unwrap_or(false) {
+                if let Ok(text) = std::fs::read_to_string(&p) {
+                    if let Ok(mut rec) = serde_json::from_str::<RunRecord>(&text) {
+                        if rec.status == "running" {
+                            rec.status = "interrupted".into();
+                        }
+                        map.insert(rec.run_id.clone(), rec);
+                    }
+                }
+            }
+        }
+    }
+    map
+}
+
+fn router_url() -> String {
+    std::env::var("FOX_ROUTER_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into())
+}
+
+fn workflows_primary_dir() -> PathBuf {
+    fox_core::workflows_dir()
+}
+
+fn list_workflow_files() -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for dir in fox_core::workflow_search_dirs() {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x == "yaml" || x == "yml").unwrap_or(false) {
+                    if seen.insert(p.file_name().unwrap().to_string_lossy().into_owned()) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+// ---------------------------------------------------------------- handlers
+
+async fn healthz() -> Json<Value> {
+    Json(json!({"status": "ok", "service": "fox-agentd", "version": env!("CARGO_PKG_VERSION"),
+                "router_url": router_url()}))
+}
+
+#[derive(Serialize)]
+struct WorkflowSummary {
+    name: String,
+    description: Option<String>,
+    level: String,
+    network: String,
+    nodes: usize,
+    path: String,
+    valid: bool,
+}
+
+async fn list_workflows() -> Json<Value> {
+    let mut items = Vec::new();
+    for p in list_workflow_files() {
+        match AgentWorkflow::load(&p) {
+            Ok(wf) => items.push(json!(WorkflowSummary {
+                name: wf.metadata.name.clone(),
+                description: wf.metadata.description.clone(),
+                level: wf.policy.spectrum_level.to_string(),
+                network: wf.policy.network.to_string(),
+                nodes: wf.nodes.len(),
+                path: p.to_string_lossy().into_owned(),
+                valid: wf.validate().is_ok(),
+            })),
+            Err(e) => items.push(json!({"name": p.file_name().unwrap().to_string_lossy(),
+                                         "path": p.to_string_lossy(), "valid": false,
+                                         "error": e.to_string()})),
+        }
+    }
+    Json(json!({"workflows": items, "dir": workflows_primary_dir().to_string_lossy()}))
+}
+
+async fn get_workflow(AxumPath(name): AxumPath<String>) -> impl IntoResponse {
+    for p in list_workflow_files() {
+        if p.file_stem().map(|s| s == name.as_str()).unwrap_or(false)
+            || p.file_name().map(|s| s == format!("{name}.yaml").as_str()).unwrap_or(false)
+        {
+            match AgentWorkflow::load(&p) {
+                Ok(wf) => return Json(json!({"workflow": wf})).into_response(),
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR,
+                                  Json(json!({"error": e.to_string()}))).into_response(),
+            }
+        }
+    }
+    (StatusCode::NOT_FOUND, Json(json!({"error": "workflow not found"}))).into_response()
+}
+
+#[derive(Deserialize)]
+struct YamlBody { yaml: String }
+
+async fn validate_workflow(Json(body): Json<YamlBody>) -> Json<Value> {
+    match AgentWorkflow::from_yaml_str(&body.yaml) {
+        Ok(wf) => match wf.validate() {
+            Ok(()) => Json(json!({"valid": true, "errors": []})),
+            Err(errors) => Json(json!({"valid": false, "errors": errors})),
+        },
+        Err(e) => Json(json!({"valid": false, "errors": [e.to_string()]})),
+    }
+}
+
+#[derive(Deserialize)]
+struct SaveWorkflow {
+    name: String,
+    yaml: String,
+}
+
+async fn save_workflow(Json(body): Json<SaveWorkflow>) -> impl IntoResponse {
+    match AgentWorkflow::from_yaml_str(&body.yaml) {
+        Ok(wf) => {
+            if let Err(errors) = wf.validate() {
+                return (StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({"valid": false, "errors": errors}))).into_response();
+            }
+            let dir = workflows_primary_dir();
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                return (StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"error": e.to_string()}))).into_response();
+            }
+            let path = fox_core::workflow_path(&dir, &body.name);
+            match std::fs::write(&path, &body.yaml) {
+                Ok(()) => Json(json!({"saved": path.to_string_lossy(), "valid": true})).into_response(),
+                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR,
+                           Json(json!({"error": e.to_string()}))).into_response(),
+            }
+        }
+        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY,
+                   Json(json!({"valid": false, "errors": [e.to_string()]}))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct PaletteBody { text: String }
+
+async fn palette(Json(body): Json<PaletteBody>) -> impl IntoResponse {
+    let wf = fox_core::nl_to_workflow(&body.text);
+    match wf.to_yaml() {
+        Ok(yaml) => Json(json!({"workflow": wf, "yaml": yaml})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR,
+                   Json(json!({"error": e.to_string()}))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct RunBody { workflow: AgentWorkflow }
+
+async fn start_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> impl IntoResponse {
+    if let Err(errors) = body.workflow.validate() {
+        return (StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"valid": false, "errors": errors}))).into_response();
+    }
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let wf = body.workflow;
+    state.record_start(&run_id, &wf);
+    tokio::spawn(run_workflow(state, run_id.clone(), wf));
+    Json(json!({"run_id": run_id})).into_response()
+}
+
+async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
+    state.emit(RunEvent::new(&run_id, "trigger", Plane::Control, "trigger",
+        format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
+                wf.policy.spectrum_level, wf.policy.network)));
+    for node in wf.execution_order() {
+        state.emit(RunEvent::new(&run_id, &node.id, Plane::Thinking, "plan",
+            format!("role={} model={}", node.role.clone().unwrap_or_default(),
+                    node.model.as_ref().map(|m| m.model_id.clone()).unwrap_or_else(|| "-".into()))));
+
+        // HITL approval gate: pause until the UI/CLI decides (or timeout).
+        if let Some(gate) = &node.approval_gate {
+            if gate.enabled {
+                let action = gate.on_actions.first().cloned().unwrap_or_else(|| "tool_call".into());
+                let id = uuid::Uuid::new_v4().to_string();
+                let (tx, rx) = oneshot::channel::<bool>();
+                let req = ApprovalRequest {
+                    id: id.clone(), run_id: run_id.clone(), node_id: node.id.clone(),
+                    action: action.clone(), detail: format!("node {} requests {}", node.id, action),
+                    status: ApprovalStatus::Pending,
+                    ts: chrono::Utc::now().to_rfc3339(),
+                };
+                state.approvals.lock().await.insert(id.clone(), req);
+                state.approval_senders.lock().await.insert(id.clone(), tx);
+                state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "approval_required",
+                    format!("approval {id} for {action}")));
+                let approved = tokio::time::timeout(Duration::from_secs(300), rx)
+                    .await.ok().and_then(|r| r.ok()).unwrap_or(false);
+                state.approvals.lock().await.get_mut(&id)
+                    .map(|r| r.status = if approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied });
+                if !approved {
+                    state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "denied",
+                        format!("approval {id} denied/expired — run aborted")));
+                    state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                        format!("workflow {} denied at {}", wf.metadata.name, node.id)));
+                    state.record_status(&run_id, "denied");
+                    return;
+                }
+                state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "approved",
+                    format!("approval {id} granted")));
+            }
+        }
+
+        // Execute: real shell command when the node declares one,
+        // delegated to the Python sandbox agentd (bwrap+L0-L5+nftables
+        // fence, SwarmCollector telemetry) when FOX_SANDBOX_BIN is set —
+        // the installed path /usr/local/bin/fox-agentd (see
+        // configs/systemd/fox-agentd-http.service). Unset = dev fallback
+        // direct shell (never in the OS image).
+        let message = if let Some(cmd) = &node.command {
+            let level = node.isolation.as_ref()
+                .and_then(|i| i.spectrum_level).unwrap_or(wf.policy.spectrum_level);
+            match std::env::var("FOX_SANDBOX_BIN") {
+                Ok(bin) if !bin.is_empty() => {
+                    match tokio::process::Command::new(&bin)
+                        .args(["run", "--level", &level.to_string(), "--criticality", "low", "--", "sh", "-c", cmd])
+                        .output().await {
+                        Ok(out) => {
+                            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                            if out.status.success() { text } else {
+                                format!("{text}\n[sandbox-agentd exited {}]", out.status)
+                            }
+                        }
+                        Err(e) => format!("sandbox agentd failed to spawn ({bin}): {e}"),
+                    }
+                }
+                _ => match tokio::process::Command::new("sh").arg("-c").arg(cmd).output().await {
+                    Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+                    Err(e) => format!("command failed to spawn: {e}"),
+                },
+            }
+        } else if let Some(model) = &node.model {
+            ask_router(&state, &model.model_id).await
+        } else {
+            format!("mock observation from {} ({:?})", node.id, node.node_type)
+        };
+        state.emit(RunEvent::new(&run_id, &node.id, Plane::Action, "execute", "running"));
+        state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "output",
+            message.chars().take(500).collect::<String>()));
+    }
+    state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_complete",
+        format!("workflow {} complete", wf.metadata.name)));
+    state.record_status(&run_id, "complete");
+}
+
+async fn ask_router(state: &AppState, model: &str) -> String {
+    let url = format!("{}/v1/chat/completions", router_url());
+    let body = json!({"model": model, "messages": [
+        {"role": "user", "content": "Say hello from Fox OS in one short sentence."}]});
+    match state.client.post(&url).json(&body).send().await {
+        Ok(resp) => match resp.json::<Value>().await {
+            Ok(v) => v["choices"][0]["message"]["content"].as_str()
+                .unwrap_or("").to_string(),
+            Err(e) => format!("(router reply unparseable: {e})"),
+        },
+        Err(_) => "(model router unreachable — mock observation)".to_string(),
+    }
+}
+
+async fn run_events(State(state): State<AppState>) -> impl IntoResponse {
+    let rx = state.events.subscribe();
+    let (tx, stream_rx) = tokio::sync::mpsc::channel::<Result<Event, std::convert::Infallible>>(256);
+    tokio::spawn(async move {
+        let mut rx = rx;
+        while let Ok(ev) = rx.recv().await {
+            let payload = serde_json::to_string(&ev).unwrap_or_default();
+            if tx.send(Ok(Event::default().data(payload))).await.is_err() { break; }
+        }
+    });
+    Sse::new(ReceiverStream::new(stream_rx)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+async fn list_approvals(State(state): State<AppState>) -> Json<Value> {
+    let map = state.approvals.lock().await;
+    Json(json!({"approvals": map.values().collect::<Vec<_>>()}))
+}
+
+async fn decide_approval(
+    State(state): State<AppState>,
+    AxumPath((id, decision)): AxumPath<(String, String)>,
+) -> impl IntoResponse {
+    let approved = decision == "approve";
+    if let Some(tx) = state.approval_senders.lock().await.remove(&id) {
+        let _ = tx.send(approved);
+        Json(json!({"id": id, "approved": approved})).into_response()
+    } else {
+        (StatusCode::NOT_FOUND, Json(json!({"error": "no pending approval"}))).into_response()
+    }
+}
+
+async fn cluster(State(state): State<AppState>) -> Json<Value> {
+    let base = router_url();
+    let health_json = match state.client.get(format!("{base}/healthz")).send().await {
+        Ok(resp) => resp.json::<Value>().await.unwrap_or_else(|_| json!({"status": "unparseable"})),
+        Err(e) => json!({"status": "unreachable", "error": e.to_string()}),
+    };
+    let models = state.client.get(format!("{base}/v1/models")).send().await;
+    let models_json = match models {
+        Ok(resp) => resp.json::<Value>().await.unwrap_or_else(|_| json!({"data": []})),
+        Err(_) => json!({"data": []}),
+    };
+    // Fox-Dash fleet registry (units + llmPorts): the same source the
+    // Python router uses for tier-1 discovery. Graceful when absent.
+    let foxdash_base = std::env::var("FOX_FOXDASH_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:5555".into());
+    let foxdash_json = match state.client.get(format!("{foxdash_base}/api/sparks")).send().await {
+        Ok(resp) => resp.json::<Value>().await.unwrap_or_else(|_| json!({"sparks": []})),
+        Err(_) => json!({"sparks": [], "unreachable": foxdash_base}),
+    };
+    Json(json!({"router": base, "health": health_json, "models": models_json,
+                "foxdash": foxdash_json, "posture": posture()}))
+}
+
+fn posture() -> String {
+    std::env::var("FOX_ALLOW_WAN_INFERENCE").map(|v| if v == "1" { "wan_approved".into() } else { "lan_only".into() })
+        .unwrap_or_else(|_| "lan_only".into())
+}
+
+fn find_agent_eval() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("FOX_AGENT_EVAL_BIN") { return Some(p.into()); }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in path.split(':') {
+            let cand = Path::new(dir).join("agent-eval");
+            if cand.exists() { return Some(cand); }
+        }
+    }
+    for cand in [
+        "external/AI-Agents-security-privacy-evaluation/target/release/agent-eval",
+        "/usr/local/bin/agent-eval",
+        "/opt/fox/external/AI-Agents-security-privacy-evaluation/target/release/agent-eval",
+    ] {
+        if Path::new(cand).exists() { return Some(cand.into()); }
+    }
+    None
+}
+
+#[derive(Deserialize)]
+struct PreflightBody {
+    #[serde(default = "default_level")]
+    level: String,
+}
+fn default_level() -> String { "L2".into() }
+
+async fn preflight(Json(body): Json<PreflightBody>) -> Json<Value> {
+    Json(run_preflight(body.level.to_ascii_uppercase()).await)
+}
+
+async fn run_preflight(level: String) -> Value {
+    let Some(binary) = find_agent_eval() else {
+        return json!({"level": level, "passed": true, "agent_eval": null,
+            "checks": [{"name": "agent_eval_gold", "status": "skipped",
+                        "detail": "agent-eval binary not built/found (cargo build in external/AI-Agents-security-privacy-evaluation)"}]});
+    };
+    let out = std::env::temp_dir().join(format!("fox-gold-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&out);
+    let run = tokio::time::timeout(Duration::from_secs(300), async {
+        tokio::process::Command::new(&binary)
+            .arg("gold").arg("--level").arg(&level).arg("--out").arg(&out)
+            .output().await
+    }).await;
+    // Parse the gold report BEFORE cleaning up: four-way counts etc.
+    // feed the Eval view's real outcome bars (not placeholders).
+    let gold_summary: Value = std::fs::read_to_string(out.join("report.json"))
+        .ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|r| parse_report_summary(&r)).unwrap_or_else(|| json!({}));
+    let _ = std::fs::remove_dir_all(&out);
+    match run {
+        Ok(Ok(o)) => json!({"level": level, "passed": o.status.success(),
+            "agent_eval": binary.to_string_lossy(), "summary": gold_summary,
+            "checks": [{"name": "agent_eval_gold",
+                        "status": if o.status.success() { "pass" } else { "fail" },
+                        "detail": String::from_utf8_lossy(&o.stdout).chars().take(500).collect::<String>()}]}),
+        Ok(Err(e)) => json!({"level": level, "passed": false, "agent_eval": binary.to_string_lossy(),
+            "checks": [{"name": "agent_eval_gold", "status": "error", "detail": e.to_string()}]}),
+        Err(_) => json!({"level": level, "passed": false, "agent_eval": binary.to_string_lossy(),
+            "checks": [{"name": "agent_eval_gold", "status": "error", "detail": "timeout after 300s"}]}),
+    }
+}
+
+fn find_workflow_by_name(name: &str) -> Option<AgentWorkflow> {
+    for p in list_workflow_files() {
+        if p.file_stem().map(|s| s == name).unwrap_or(false) {
+            if let Ok(wf) = AgentWorkflow::load(&p) { return Some(wf); }
+        }
+    }
+    None
+}
+
+/// POST /api/workflows/{name}/run — spec alias: run a stored workflow by name.
+async fn run_named(State(state): State<AppState>, AxumPath(name): AxumPath<String>) -> impl IntoResponse {
+    let Some(wf) = find_workflow_by_name(&name) else {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "workflow not found"}))).into_response();
+    };
+    if let Err(errors) = wf.validate() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"valid": false, "errors": errors}))).into_response();
+    }
+    let run_id = uuid::Uuid::new_v4().to_string();
+    state.record_start(&run_id, &wf);
+    tokio::spawn(run_workflow(state, run_id.clone(), wf));
+    Json(json!({"run_id": run_id})).into_response()
+}
+
+/// POST /api/workflows/{name}/eval — spec alias: preflight at the workflow's own level.
+async fn eval_named(AxumPath(name): AxumPath<String>) -> impl IntoResponse {
+    let Some(wf) = find_workflow_by_name(&name) else {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "workflow not found"}))).into_response();
+    };
+    Json(run_preflight(wf.policy.spectrum_level.to_string()).await).into_response()
+}
+
+#[derive(Deserialize)]
+struct ResolveBody {
+    #[serde(default)]
+    decision: Option<String>,
+    #[serde(default)]
+    approve: Option<bool>,
+}
+
+/// POST /api/approvals/{id}/resolve — spec alias with {"decision":"approve"|"deny"}.
+async fn resolve_approval(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(body): Json<ResolveBody>,
+) -> impl IntoResponse {
+    let approved = body.approve.unwrap_or_else(|| body.decision.as_deref() == Some("approve"));
+    if let Some(tx) = state.approval_senders.lock().await.remove(&id) {
+        let _ = tx.send(approved);
+        Json(json!({"id": id, "approved": approved})).into_response()
+    } else {
+        (StatusCode::NOT_FOUND, Json(json!({"error": "no pending approval"}))).into_response()
+    }
+}
+
+// ------------------------------------------------------------------
+// agent-eval suite integration (Swarm Lab backend)
+// Samples are vendored under examples/eval-packs/ (from the suite's
+// examples/ + extensions/); runs execute the real agent-eval binary.
+
+fn eval_runs_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("FOX_EVAL_RUNS_DIR") {
+        return d.into();
+    }
+    state_dir("eval-runs")
+}
+
+fn eval_packs_roots() -> Vec<PathBuf> {
+    if let Ok(d) = std::env::var("FOX_EVAL_PACKS_DIR") {
+        return vec![d.into()];
+    }
+    vec![
+        PathBuf::from("/usr/share/fox-os/eval-packs"),
+        PathBuf::from("examples/eval-packs"),
+        PathBuf::from("external/AI-Agents-security-privacy-evaluation/examples"),
+        PathBuf::from("external/AI-Agents-security-privacy-evaluation/extensions"),
+    ]
+}
+
+fn find_num(v: &Value, keys: &[&str]) -> Option<f64> {
+    match v {
+        Value::Object(map) => {
+            for k in keys {
+                if let Some(n) = map.get(*k).and_then(|x| x.as_f64()) {
+                    return Some(n);
+                }
+            }
+            for child in map.values() {
+                if let Some(n) = find_num(child, keys) {
+                    return Some(n);
+                }
+            }
+            None
+        }
+        Value::Array(a) => a.iter().find_map(|c| find_num(c, keys)),
+        _ => None,
+    }
+}
+
+/// Extract the headline metrics from an agent-eval report.json
+/// (gold/run/swarm share summary + four_way_counts shapes).
+fn parse_report_summary(report: &Value) -> Value {
+    let fw = report.get("four_way_counts")
+        .or_else(|| report.pointer("/summary/four_way_counts"))
+        .cloned().unwrap_or_else(|| json!({}));
+    let passed = find_num(report, &["passed"]);
+    let failed = find_num(report, &["failed"]);
+    let errored = find_num(report, &["errored"]);
+    let cells = find_num(report, &["total_generated"])
+        .or_else(|| report.get("experiments").and_then(|e| e.as_array()).map(|a| a.len() as f64));
+    let total = cells.unwrap_or_else(|| {
+        passed.unwrap_or(0.0) + failed.unwrap_or(0.0) + errored.unwrap_or(0.0)
+    });
+    let pass_pct = if total > 0.0 && passed.is_some() {
+        Some((passed.unwrap() / total * 1000.0).round() / 10.0)
+    } else {
+        None
+    };
+    json!({
+        "cells": cells,
+        "passed": passed,
+        "failed": failed,
+        "errored": errored,
+        "pass_pct": pass_pct,
+        "mean_score": find_num(report, &["mean_score"]),
+        "sla_breach_pct": find_num(report, &["sla_breach_rate", "sla_breach", "sla_breach_pct"]),
+        "four_way": fw,
+        "coverage_hit": find_num(report, &["coverage_hit"]),
+        "coverage_total": find_num(report, &["coverage_total", "expected"]),
+    })
+}
+
+fn strip_big_report(report: &Value) -> Value {
+    match report {
+        Value::Object(map) => {
+            let filtered: serde_json::Map<String, Value> = map.iter()
+                .filter(|(k, _)| *k != "experiments" && *k != "outcomes")
+                .map(|(k, v)| (k.clone(), strip_big_report(v)))
+                .collect();
+            Value::Object(filtered)
+        }
+        Value::Array(a) => Value::Array(a.iter().take(50).map(strip_big_report).collect()),
+        other => other.clone(),
+    }
+}
+
+async fn run_binary_capture(args: &[String], timeout_secs: u64) -> Result<String, String> {
+    let binary = find_agent_eval().ok_or_else(|| "agent-eval binary not found".to_string())?;
+    let run = tokio::time::timeout(Duration::from_secs(timeout_secs), async {
+        tokio::process::Command::new(&binary).args(args).output().await
+    }).await;
+    match run {
+        Ok(Ok(o)) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&o.stderr));
+            Ok(text)
+        }
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("timeout".into()),
+    }
+}
+
+async fn eval_catalog() -> Json<Value> {
+    match run_binary_capture(&["catalog".into()], 30).await {
+        Ok(raw) => {
+            // "catalog live=false patterns=107 scenarios=54 cascades=191 traces=55"
+            let mut counts = serde_json::Map::new();
+            for tok in raw.split_whitespace() {
+                if let Some((k, v)) = tok.split_once('=') {
+                    if let Ok(n) = v.parse::<i64>() {
+                        counts.insert(k.to_string(), json!(n));
+                    } else if v == "true" || v == "false" {
+                        counts.insert(k.to_string(), json!(v == "true"));
+                    }
+                }
+            }
+            Json(json!({"available": true, "counts": counts, "raw": raw.trim()}))
+        }
+        Err(e) => Json(json!({"available": false, "error": e, "counts": {}})),
+    }
+}
+
+#[derive(Serialize)]
+struct SampleEntry {
+    name: String,
+    kind: String,
+    description: String,
+    path: String,
+    scenarios: Option<usize>,
+    level: Option<String>,
+}
+
+fn scan_json_file(p: &Path, kind: &str) -> Option<SampleEntry> {
+    let bytes = std::fs::metadata(p).ok()?.len();
+    let name = p.file_stem()?.to_string_lossy().into_owned();
+    let (mut desc, mut scenarios, mut level) = (String::new(), None, None);
+    if let Ok(text) = std::fs::read_to_string(p) {
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            desc = v.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string();
+            scenarios = v.get("scenarios").and_then(|s| s.as_array()).map(|a| a.len());
+            level = v.get("spectrum_level").and_then(|s| s.as_str()).map(|s| s.to_string());
+            if kind == "extension" {
+                if let Some(n) = v.get("name").and_then(|n| n.as_str()) {
+                    return Some(SampleEntry { name: n.to_string(), kind: kind.into(),
+                        description: desc, path: p.to_string_lossy().into_owned(),
+                        scenarios, level });
+                }
+            }
+        }
+    }
+    let _ = bytes;
+    Some(SampleEntry { name, kind: kind.into(), description: desc,
+        path: p.to_string_lossy().into_owned(), scenarios, level })
+}
+
+async fn eval_samples() -> Json<Value> {
+    let mut out: Vec<SampleEntry> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |e: SampleEntry, out: &mut Vec<SampleEntry>, seen: &mut std::collections::HashSet<String>| {
+        if seen.insert(format!("{}:{}", e.kind, e.name)) {
+            out.push(e);
+        }
+    };
+    for root in eval_packs_roots() {
+        // scenario-packs/*.json
+        if let Ok(rd) = std::fs::read_dir(root.join("scenario-packs")) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x == "json").unwrap_or(false) {
+                    if let Some(s) = scan_json_file(&p, "scenario-pack") { push(s, &mut out, &mut seen); }
+                }
+            }
+        }
+        // swarm/*.json (experiment results)
+        if let Ok(rd) = std::fs::read_dir(root.join("swarm")) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x == "json").unwrap_or(false) {
+                    if let Some(mut s) = scan_json_file(&p, "swarm-experiment") {
+                        s.description = "Swarm-guard experiment results (suite examples)".into();
+                        push(s, &mut out, &mut seen);
+                    }
+                }
+            }
+        }
+        // extensions/*/extension.json (root itself or root/extensions)
+        for base in [root.clone(), root.join("extensions")] {
+            if let Ok(rd) = std::fs::read_dir(&base) {
+                for e in rd.flatten() {
+                    let p = e.path().join("extension.json");
+                    if p.is_file() {
+                        if let Some(s) = scan_json_file(&p, "extension") { push(s, &mut out, &mut seen); }
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.name.cmp(&b.name)));
+    Json(json!({"samples": out}))
+}
+
+#[derive(Deserialize)]
+struct EvalRunBody {
+    #[serde(default = "default_eval_kind")]
+    kind: String,
+    #[serde(default = "default_level")]
+    level: String,
+    #[serde(default = "default_strategy")]
+    strategy: String,
+    #[serde(default = "default_seed")]
+    seed: u64,
+    #[serde(default = "default_sample")]
+    sample: u64,
+    #[serde(default = "default_swarm_size")]
+    swarm: u64,
+    #[serde(default = "default_ticks")]
+    ticks: u64,
+}
+fn default_eval_kind() -> String { "gold".into() }
+fn default_strategy() -> String { "sampled".into() }
+fn default_seed() -> u64 { 42 }
+fn default_sample() -> u64 { 200 }
+fn default_swarm_size() -> u64 { 300 }
+fn default_ticks() -> u64 { 120 }
+
+async fn eval_run_start(Json(body): Json<EvalRunBody>) -> impl IntoResponse {
+    let Some(binary) = find_agent_eval() else {
+        return (StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error": "agent-eval binary not found (build external/AI-Agents-security-privacy-evaluation)"}))).into_response();
+    };
+    let kind = body.kind.to_ascii_lowercase();
+    if !["gold", "run", "swarm"].contains(&kind.as_str()) {
+        return (StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"error": format!("unknown eval kind {kind:?}")}))).into_response();
+    }
+    let run_id = format!("{}-{}-{}", chrono::Utc::now().format("%Y%m%d%H%M%S"), kind,
+                         &uuid::Uuid::new_v4().simple().to_string()[..6]);
+    let out_dir = eval_runs_dir().join(&run_id);
+    if let Err(e) = std::fs::create_dir_all(&out_dir) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))).into_response();
+    }
+    let out_s = out_dir.to_string_lossy().into_owned();
+    let args: Vec<String> = match kind.as_str() {
+        "gold" => vec!["gold".into(), "--level".into(), body.level.clone(),
+                       "--seed".into(), body.seed.to_string(), "--out".into(), out_s.clone()],
+        "swarm" => vec!["swarm".into(), "--level".into(), body.level.clone(),
+                        "--seed".into(), body.seed.to_string(),
+                        "--swarm".into(), body.swarm.to_string(),
+                        "--ticks".into(), body.ticks.to_string(), "--out".into(), out_s.clone()],
+        _ => vec!["run".into(), "--strategy".into(), body.strategy.clone(),
+                  "--seed".into(), body.seed.to_string(),
+                  "--sample".into(), body.sample.to_string(),
+                  "--swarm".into(), body.swarm.to_string(),
+                  "--ticks".into(), body.ticks.to_string(), "--out".into(), out_s.clone()],
+    };
+    let started = chrono::Utc::now().to_rfc3339();
+    let run = tokio::time::timeout(Duration::from_secs(900), async {
+        tokio::process::Command::new(&binary).args(&args).output().await
+    }).await;
+    let (status_ok, output_text) = match run {
+        Ok(Ok(o)) => (o.status.success(),
+            format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))),
+        Ok(Err(e)) => (false, e.to_string()),
+        Err(_) => (false, "timeout after 900s".into()),
+    };
+    // Parse report.json if the run produced one.
+    let mut summary = json!({});
+    if let Ok(text) = std::fs::read_to_string(out_dir.join("report.json")) {
+        if let Ok(report) = serde_json::from_str::<Value>(&text) {
+            summary = parse_report_summary(&report);
+        }
+    }
+    let mut failures: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(out_dir.join("failures")) {
+        for e in rd.flatten() {
+            failures.push(e.file_name().to_string_lossy().into_owned());
+        }
+    }
+    failures.sort();
+    let sidecar = json!({
+        "run_id": run_id, "kind": kind, "level": body.level, "strategy": body.strategy,
+        "seed": body.seed, "started_at": started, "ok": status_ok,
+        "summary": summary, "failures": failures, "out_dir": out_s,
+    });
+    let _ = std::fs::write(out_dir.join("summary.json"),
+                           serde_json::to_string_pretty(&sidecar).unwrap_or_default());
+    Json(json!({
+        "run_id": run_id, "kind": sidecar["kind"], "level": body.level,
+        "ok": status_ok, "summary": summary,
+        "stdout_tail": output_text.chars().rev().take(4000).collect::<String>().chars().rev().collect::<String>(),
+        "failures": sidecar["failures"],
+    })).into_response()
+}
+
+async fn eval_runs_list() -> Json<Value> {
+    let dir = eval_runs_dir();
+    let mut runs = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        entries.reverse();
+        for e in entries {
+            let p = e.path();
+            if !p.is_dir() { continue; }
+            let id = e.file_name().to_string_lossy().into_owned();
+            let sidecar: Value = std::fs::read_to_string(p.join("summary.json"))
+                .ok().and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_else(|| json!({"run_id": id, "kind": "unknown"}));
+            runs.push(sidecar);
+        }
+    }
+    Json(json!({"runs": runs, "dir": dir.to_string_lossy()}))
+}
+
+async fn eval_run_detail(AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    let dir = eval_runs_dir().join(&id);
+    if !dir.is_dir() || id.contains("..") {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "run not found"}))).into_response();
+    }
+    let summary: Value = std::fs::read_to_string(dir.join("summary.json"))
+        .ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+    let report: Value = std::fs::read_to_string(dir.join("report.json"))
+        .ok().and_then(|t| serde_json::from_str(&t).ok())
+        .map(|r| strip_big_report(&r)).unwrap_or_else(|| json!({}));
+    Json(json!({"summary": summary, "report": report})).into_response()
+}
+
+#[derive(Deserialize)]
+struct ReplayBody { bundle: String }
+
+async fn eval_replay(Json(body): Json<ReplayBody>) -> impl IntoResponse {
+    // Bundle must live under the eval runs dir (no path traversal out).
+    let runs_root = std::fs::canonicalize(eval_runs_dir()).unwrap_or_else(|_| eval_runs_dir());
+    let candidate = Path::new(&body.bundle);
+    let abs = if candidate.is_absolute() { candidate.to_path_buf() } else { runs_root.join(candidate) };
+    let Ok(canon) = std::fs::canonicalize(&abs) else {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "bundle not found"}))).into_response();
+    };
+    if !canon.starts_with(&runs_root) {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "bundle outside eval runs dir"}))).into_response();
+    }
+    match run_binary_capture(&["replay".into(), "--bundle".into(),
+                               canon.to_string_lossy().into_owned()], 120).await {
+        Ok(out) => Json(json!({"bundle": body.bundle, "output": out})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+async fn list_runs(State(state): State<AppState>) -> Json<Value> {
+    let mut runs: Vec<Value> = Vec::new();
+    if let Ok(map) = state.runs.lock() {
+        for rec in map.values() {
+            runs.push(json!({
+                "run_id": rec.run_id, "workflow_name": rec.workflow_name,
+                "started_at": rec.started_at, "status": rec.status,
+                "event_count": rec.events.len(),
+            }));
+        }
+    }
+    runs.sort_by(|a, b| b["started_at"].as_str().cmp(&a["started_at"].as_str()));
+    Json(json!({"runs": runs}))
+}
+
+async fn get_run(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    let found = state.runs.lock().ok()
+        .and_then(|map| map.get(&id).cloned());
+    match found {
+        Some(rec) => Json(json!({
+            "run_id": rec.run_id, "workflow_name": rec.workflow_name,
+            "started_at": rec.started_at, "status": rec.status,
+            "workflow": rec.workflow, "events": rec.events,
+        })).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({"error": "run not found"}))).into_response(),
+    }
+}
+
+// ======================================================================
+// Pentest workspace (ARTEX-style, Fox Studio branding):
+// planner -> intents -> workers (real tools, sandbox-exec'd) -> findings
+// with evidence, dual graphs (assets + exploration), scope/approval/
+// budget gates, LLM profile rotation, HTTP traffic recording proxy.
+// ======================================================================
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+#[derive(Clone, Serialize)]
+struct ToolDef {
+    name: String,
+    binary: String,
+    category: String,
+    template: String,
+    risk: String, // low | medium | high (high -> approval gate)
+    description: String,
+}
+
+fn tool_registry() -> Vec<ToolDef> {
+    let t = |name: &str, binary: &str, cat: &str, template: &str, risk: &str, desc: &str| ToolDef {
+        name: name.into(), binary: binary.into(), category: cat.into(),
+        template: template.into(), risk: risk.into(), description: desc.into(),
+    };
+    vec![
+        t("nmap", "nmap", "recon", "nmap -sV -Pn -T3 --top-ports 100 {target}", "medium", "Port/service scan"),
+        t("masscan", "masscan", "recon", "masscan {target} -p1-1000 --rate 500", "high", "Fast port scan (needs CAP_NET_RAW)"),
+        t("subfinder", "subfinder", "recon", "subfinder -d {target} -silent", "low", "Subdomain enumeration"),
+        t("amass", "amass", "recon", "amass enum -passive -d {target} -silent", "low", "Attack surface discovery"),
+        t("dnsrecon", "dnsrecon", "recon", "dnsrecon -d {target}", "low", "DNS enumeration"),
+        t("dig", "dig", "recon", "dig +short {target}", "low", "DNS lookup"),
+        t("whois", "whois", "recon", "whois {target}", "low", "Domain registration records"),
+        t("httpx", "httpx", "web", "httpx -u {target} -silent -title -status-code", "low", "HTTP probing + titles"),
+        t("katana", "katana", "web", "katana -u {target} -silent -d 2", "low", "Web crawler"),
+        t("curl", "curl", "web", "curl -skI https://{target}", "low", "HTTP headers probe"),
+        t("nuclei", "nuclei", "vuln", "nuclei -u {target} -severity medium,high,critical -silent", "medium", "Template-based vuln scan"),
+        t("nikto", "nikto", "vuln", "nikto -h {target} -no404 -Tuning 9", "medium", "Web server scanner"),
+        t("sqlmap", "sqlmap", "vuln", "sqlmap -u {target} --batch --level=1 --risk=1", "high", "SQL injection testing"),
+        t("dalfox", "dalfox", "vuln", "dalfox url {target} --silence", "medium", "XSS scanner"),
+        t("ffuf", "ffuf", "web", "ffuf -u {target}/FUZZ -w /usr/share/wordlists/dirb/common.txt -mc 200,403 -t 20 -s", "medium", "Fast web fuzzer"),
+        t("gobuster", "gobuster", "web", "gobuster dir -u {target} -w /usr/share/wordlists/dirb/common.txt -q", "medium", "Directory/DNS brute forcer"),
+        t("feroxbuster", "feroxbuster", "web", "feroxbuster -u {target} -q --depth 2", "medium", "Recursive content discovery"),
+        t("wfuzz", "wfuzz", "web", "wfuzz -c -z file,/usr/share/wordlists/dirb/common.txt --hc 404 {target}/FUZZ", "medium", "Web fuzzer"),
+        t("hydra", "hydra", "cred", "hydra -l admin -P /usr/share/wordlists/dirb/common.txt ssh://{target}", "high", "Credential brute force (SSH)"),
+        t("ncrack", "ncrack", "cred", "ncrack -p 22 {target}", "high", "Network authentication cracking"),
+        t("medusa", "medusa", "cred", "medusa -h {target} -u admin -P /usr/share/wordlists/dirb/common.txt -M ssh", "high", "Parallel login brute forcer"),
+        t("john", "john", "cred", "john --wordlist=/usr/share/wordlists/dirb/common.txt --format=crypt {target}", "high", "Hash cracking (target = hash file)"),
+        t("hashcat", "hashcat", "cred", "hashcat -m 0 {target} /usr/share/wordlists/dirb/common.txt", "high", "GPU hash cracking (target = hash file)"),
+    ]
+}
+
+fn tool_by_name(name: &str) -> Option<ToolDef> {
+    tool_registry().into_iter().find(|t| t.name == name)
+}
+
+fn tool_installed(binary: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let is_exec = |p: &Path| p.is_file()
+        && std::fs::metadata(p).map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false);
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in path.split(':') {
+            if is_exec(&Path::new(dir).join(binary)) {
+                return true;
+            }
+        }
+    }
+    is_exec(&Path::new("/usr/bin").join(binary)) || is_exec(&Path::new("/usr/local/bin").join(binary))
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Intent {
+    id: String,
+    title: String,
+    tool: String,
+    target: String,
+    profile: Option<String>,
+    status: String, // pending|running|waiting_approval|done|failed|skipped_scope|denied
+    command: Option<String>,
+    output_excerpt: Option<String>,
+    finding_ids: Vec<String>,
+    asset_ids: Vec<String>,
+    ts: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Finding {
+    id: String,
+    task_id: String,
+    intent_id: String,
+    title: String,
+    severity: String, // critical|high|medium|low|info
+    tool: String,
+    target: String,
+    evidence_command: String,
+    evidence_output: String,
+    marker: String,
+    status: String, // open|retested_fixed|retested_present
+    ts: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Asset {
+    id: String, // kind:value
+    kind: String, // root_domain|subdomain|ip|service|endpoint
+    value: String,
+    tasks: Vec<String>,
+    first_seen: String,
+    last_seen: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct PentestTask {
+    id: String,
+    goal: String,
+    targets: Vec<String>,
+    scope: Vec<String>,
+    level: String,
+    max_turns: u64,
+    max_tokens: u64,
+    delay_ms: u64,
+    llm_profiles: Vec<String>,
+    rotation: bool,
+    status: String, // created|running|paused|complete|budget_exhausted
+    created_at: String,
+    tokens_used: u64,
+    rotation_cursor: usize,
+    intents: Vec<Intent>,
+    findings: Vec<Finding>,
+    assets: Vec<Asset>,
+}
+
+#[derive(Clone, Serialize)]
+struct TrafficEntry {
+    ts: String,
+    method: String,
+    url: String,
+    status: Option<u16>,
+    ms: u64,
+    req_excerpt: String,
+    resp_excerpt: String,
+}
+
+fn pentest_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("FOX_PENTEST_DIR") {
+        return d.into();
+    }
+    state_dir("pentest")
+}
+
+fn persist_task(task: &PentestTask) {
+    let dir = pentest_dir();
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(dir.join(format!("{}.json", task.id)),
+            serde_json::to_string(task).unwrap_or_default());
+    }
+}
+
+fn load_persisted_tasks() -> HashMap<String, PentestTask> {
+    let mut map = HashMap::new();
+    if let Ok(rd) = std::fs::read_dir(pentest_dir()) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().map(|x| x == "json").unwrap_or(false) {
+                if let Ok(text) = std::fs::read_to_string(&p) {
+                    if let Ok(mut t) = serde_json::from_str::<PentestTask>(&text) {
+                        if t.status == "running" {
+                            t.status = "paused".into();
+                        }
+                        map.insert(t.id.clone(), t);
+                    }
+                }
+            }
+        }
+    }
+    map
+}
+
+fn host_of(target: &str) -> String {
+    let t = target.trim();
+    let t = t.split("://").nth(1).unwrap_or(t);
+    let t = t.split('/').next().unwrap_or(t);
+    let t = t.rsplit('@').next().unwrap_or(t);
+    if let Some(end) = t.find(']') {
+        return t[..=end].to_string();
+    }
+    t.split(':').next().unwrap_or(t).to_string()
+}
+
+fn scope_allowed(target: &str, scope: &[String], targets: &[String]) -> bool {
+    let host = host_of(target).to_ascii_lowercase();
+    let valid_chars = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || "._-[]:".contains(c));
+    if !valid_chars {
+        return false;
+    }
+    if targets.iter().any(|t| host_of(t).to_ascii_lowercase() == host) {
+        return true;
+    }
+    for pat in scope {
+        let p = pat.trim().to_ascii_lowercase();
+        if p.starts_with("*.") && host.ends_with(&p[1..]) {
+            return true;
+        }
+        if let Some((prefix, bits)) = p.split_once('/') {
+            // Minimal IPv4 CIDR: /8, /16, /24 prefix-string match.
+            let keep = match bits { "8" => 1, "16" => 2, "24" => 3, _ => continue };
+            let want: Vec<&str> = prefix.split('.').take(keep).collect();
+            let got: Vec<&str> = host.split('.').take(keep).collect();
+            if want == got {
+                return true;
+            }
+            continue;
+        }
+        if host == p {
+            return true;
+        }
+    }
+    false
+}
+
+#[derive(Deserialize)]
+struct IntentDraft {
+    title: String,
+    tool: String,
+    target: String,
+}
+
+fn fallback_intents(goal: &str, targets: &[String]) -> Vec<IntentDraft> {
+    let g = goal.to_ascii_lowercase();
+    let mut out: Vec<IntentDraft> = Vec::new();
+    let push = |out: &mut Vec<IntentDraft>, title: &str, tool: &str, target: &str| {
+        out.push(IntentDraft { title: title.into(), tool: tool.into(), target: target.into() });
+    };
+    for t in targets {
+        push(&mut out, &format!("DNS resolution for {t}"), "dig", t);
+        push(&mut out, &format!("Port scan {t}"), "nmap", t);
+        push(&mut out, &format!("HTTPS probe {t}"), "curl", t);
+        if g.contains("web") || g.contains("http") || g.contains("api") || g.contains("vuln") || g.contains("pentest") || g.contains("recon") || g.contains("scan") {
+            push(&mut out, &format!("HTTP fingerprint {t}"), "httpx", t);
+            push(&mut out, &format!("Template vuln scan {t}"), "nuclei", t);
+            push(&mut out, &format!("Content discovery {t}"), "ffuf", t);
+        }
+        if g.contains("sql") || g.contains("injection") {
+            push(&mut out, &format!("SQL injection test {t}"), "sqlmap", t);
+        }
+        if g.contains("subdomain") || g.contains("surface") || g.contains("asset") {
+            push(&mut out, &format!("Subdomain enumeration {t}"), "subfinder", t);
+        }
+    }
+    out
+}
+
+async fn planner_intents(state: &AppState, goal: &str, targets: &[String]) -> Vec<IntentDraft> {
+    // Best-effort LLM decomposition via the local model router.
+    let router = router_url();
+    let models_url = format!("{router}/v1/models");
+    let model = match state.client.get(&models_url).send().await {
+        Ok(resp) => resp.json::<Value>().await.ok()
+            .and_then(|v| v["data"].as_array().and_then(|a| a.first())
+                .and_then(|m| m["id"].as_str()).map(|s| s.to_string())),
+        Err(_) => None,
+    }.or_else(|| Some("fox-local-default".to_string()));
+    if let Some(model) = model {
+        let tools: Vec<String> = tool_registry().iter().map(|t| t.name.clone()).collect();
+        let prompt = format!(
+            "Decompose this pentest goal into scan intents. Goal: {goal}. Targets: {}. \
+             Respond with ONLY a JSON array of {{\"title\":string,\"tool\":string,\"target\":string}} \
+             objects. tool must be one of: {}.",
+            targets.join(", "), tools.join(", "));
+        let body = json!({"model": model, "messages": [
+            {"role": "system", "content": "You are a pentest planner. Output only JSON."},
+            {"role": "user", "content": prompt}]});
+        if let Ok(resp) = state.client.post(format!("{router}/v1/chat/completions")).json(&body).send().await {
+            if let Ok(v) = resp.json::<Value>().await {
+                let content = v["choices"][0]["message"]["content"].as_str().unwrap_or("");
+                if let Some(start) = content.find('[') {
+                    if let Some(end) = content.rfind(']') {
+                        if let Ok(drafts) = serde_json::from_str::<Vec<IntentDraft>>(&content[start..=end]) {
+                            let ok: Vec<IntentDraft> = drafts.into_iter()
+                                .filter(|d| tool_by_name(&d.tool).is_some())
+                                .collect();
+                            if !ok.is_empty() {
+                                return ok;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fallback_intents(goal, targets)
+}
+
+fn is_ipv4(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    parts.len() == 4 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())
+        && p.parse::<u32>().map(|n| n <= 255).unwrap_or(false))
+}
+
+fn extract_assets(output: &str, target: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let host = host_of(target);
+    for line in output.lines() {
+        let cleaned = line.trim();
+        // nmap service lines: "443/tcp open https  nginx"
+        if cleaned.contains("/tcp") || cleaned.contains("/udp") {
+            let parts: Vec<&str> = cleaned.split_whitespace().collect();
+            if parts.len() >= 3 && parts[1] == "open" {
+                out.push(("service".into(), format!("{host}:{} {}", parts[0], parts[2])));
+                continue;
+            }
+        }
+        for tok in cleaned.split_whitespace() {
+            let tok = tok.trim_matches(|c| "()[]{}<>\"',;:".contains(c));
+            if tok.is_empty() {
+                continue;
+            }
+            if tok.starts_with("http://") || tok.starts_with("https://") {
+                out.push(("endpoint".into(), tok.to_string()));
+            } else if is_ipv4(tok) {
+                out.push(("ip".into(), tok.to_string()));
+            } else if tok.contains('.') && tok.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+                && tok.rsplit('.').next().map(|t| t.len() >= 2 && t.chars().all(|c| c.is_ascii_alphabetic())).unwrap_or(false) {
+                let kind = if !host.is_empty() && tok.ends_with(&host) && tok != host {
+                    "subdomain"
+                } else {
+                    "root_domain"
+                };
+                out.push((kind.into(), tok.to_string()));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out.truncate(64);
+    out
+}
+
+/// Heuristic finding extraction from tool output (evidence = matched line).
+fn extract_findings(tool: &str, output: &str) -> Vec<(String, String, String)> {
+    // (title, severity, marker)
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for line in output.lines() {
+        let lower = line.to_ascii_lowercase();
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let hit: Option<(&str, bool)> = if tool == "nuclei" && trimmed.starts_with('[') {
+            let sev = trimmed.trim_start_matches('[').split(']').next().unwrap_or("");
+            match sev {
+                "critical" => Some(("critical", true)),
+                "high" => Some(("high", true)),
+                "medium" => Some(("medium", true)),
+                "low" => Some(("low", true)),
+                "info" => Some(("info", true)),
+                _ => None,
+            }
+        } else if lower.contains("vulnerable:") || lower.contains("osvdb-") {
+            Some(("high", true))
+        } else if lower.contains("sql injection") || (lower.contains("appears to be") && lower.contains("injection")) {
+            Some(("critical", true))
+        } else if lower.contains("[critical]") || lower.contains("critical:") {
+            Some(("critical", true))
+        } else if lower.contains("[high]") {
+            Some(("high", true))
+        } else {
+            None
+        };
+        if let Some((severity, true)) = hit {
+            let title: String = trimmed.chars().take(140).collect();
+            if !out.iter().any(|(t, _, _)| t == &title) {
+                out.push((title, severity.to_string(), trimmed.chars().take(120).collect()));
+            }
+        }
+    }
+    out.truncate(20);
+    out
+}
+
+async fn exec_tool(command: &str, level: &str, risk: &str, approved: bool) -> (bool, String) {
+    let mut cmd;
+    let mut child_args: Vec<String> = Vec::new();
+    if let Ok(bin) = std::env::var("FOX_SANDBOX_BIN") {
+        if !bin.is_empty() {
+            child_args.push("run".into());
+            child_args.push("--level".into());
+            child_args.push(level.to_string());
+            child_args.push("--criticality".into());
+            child_args.push(if risk == "high" { "high".into() } else { "low".into() });
+            if approved || risk == "high" {
+                child_args.push("--approve".into());
+            }
+            child_args.push("--".into());
+            child_args.push("sh".into());
+            child_args.push("-c".into());
+            child_args.push(command.to_string());
+            cmd = tokio::process::Command::new(bin);
+            cmd.args(&child_args);
+        } else {
+            cmd = tokio::process::Command::new("sh");
+            cmd.args(["-c", command]);
+        }
+    } else {
+        cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", command]);
+    }
+    let run = tokio::time::timeout(Duration::from_secs(300), async {
+        cmd.output().await
+    }).await;
+    match run {
+        Ok(Ok(o)) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            (o.status.success() || !text.is_empty(), text)
+        }
+        Ok(Err(e)) => (false, e.to_string()),
+        Err(_) => (false, "timeout after 300s".into()),
+    }
+}
+
+async fn pentest_gate(state: &AppState, task_id: &str, intent_id: &str, action: &str, detail: &str) -> bool {
+    let id = uuid::Uuid::new_v4().to_string();
+    let (tx, rx) = oneshot::channel::<bool>();
+    let req = ApprovalRequest {
+        id: id.clone(), run_id: task_id.to_string(), node_id: intent_id.to_string(),
+        action: action.into(), detail: detail.into(),
+        status: ApprovalStatus::Pending, ts: chrono::Utc::now().to_rfc3339(),
+    };
+    state.approvals.lock().await.insert(id.clone(), req);
+    state.approval_senders.lock().await.insert(id.clone(), tx);
+    state.emit(RunEvent::new(task_id, intent_id, Plane::Control, "approval_required",
+        format!("approval {id} for {action}")));
+    let approved = tokio::time::timeout(Duration::from_secs(300), rx)
+        .await.ok().and_then(|r| r.ok()).unwrap_or(false);
+    state.approvals.lock().await.get_mut(&id)
+        .map(|r| r.status = if approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied });
+    state.emit(RunEvent::new(task_id, intent_id, Plane::Control,
+        if approved { "approved" } else { "denied" },
+        format!("approval {id} {}", if approved { "granted" } else { "denied/expired" })));
+    approved
+}
+
+fn task_mut<'a>(state: &'a AppState, id: &str) -> Option<std::sync::MutexGuard<'a, HashMap<String, PentestTask>>> {
+    state.pentest_tasks.lock().ok()
+}
+
+async fn run_pentest_task(state: AppState, task_id: String) {
+    loop {
+        // Claim next pending intent respecting budgets + rotation.
+        let claimed: Option<(Intent, PentestTask)> = {
+            let mut guard = match task_mut(&state, &task_id) { Some(g) => g, None => return };
+            let task = match guard.get_mut(&task_id) { Some(t) => t, None => return };
+            if task.status != "running" {
+                return;
+            }
+            let terminal = task.intents.iter()
+                .filter(|i| !matches!(i.status.as_str(), "pending")).count() as u64;
+            if task.max_turns > 0 && terminal >= task.max_turns {
+                task.status = "budget_exhausted".into();
+                let snap = task.clone();
+                persist_task(&snap);
+                state.emit(RunEvent::new(&task_id, "__run__", Plane::Control, "budget_exhausted",
+                    format!("max_turns={} reached", task.max_turns)));
+                return;
+            }
+            if task.max_tokens > 0 && task.tokens_used > task.max_tokens {
+                task.status = "budget_exhausted".into();
+                let snap = task.clone();
+                persist_task(&snap);
+                state.emit(RunEvent::new(&task_id, "__run__", Plane::Control, "budget_exhausted",
+                    format!("max_tokens={} reached (used {})", task.max_tokens, task.tokens_used)));
+                return;
+            }
+            let idx = match task.intents.iter().position(|i| i.status == "pending") {
+                Some(i) => i,
+                None => {
+                    task.status = "complete".into();
+                    let snap = task.clone();
+                    persist_task(&snap);
+                        state.emit(RunEvent::new(&task_id, "__run__", Plane::Observation, "run_complete",
+                        format!("pentest task {} complete", task.id)));
+                    return;
+                }
+            };
+            if !task.llm_profiles.is_empty() {
+                let p = if task.rotation {
+                    let chosen = task.llm_profiles[task.rotation_cursor % task.llm_profiles.len()].clone();
+                    task.rotation_cursor += 1;
+                    chosen
+                } else {
+                    task.llm_profiles[0].clone()
+                };
+                task.intents[idx].profile = Some(p);
+            }
+            task.intents[idx].status = "running".into();
+            let snap = task.clone();
+            persist_task(&snap);
+            Some((snap.intents[idx].clone(), snap))
+        };
+        let (intent, task) = match claimed { Some(c) => c, None => return };
+        let tooldef = tool_by_name(&intent.tool);
+        let command = intent.command.clone().unwrap_or_default();
+
+        // Scope gate (deny wins; targets are implicitly in scope).
+        if !scope_allowed(&intent.target, &task.scope, &task.targets) {
+            if let Some(mut g) = task_mut(&state, &task_id) {
+                if let Some(t) = g.get_mut(&task_id) {
+                    if let Some(i) = t.intents.iter_mut().find(|x| x.id == intent.id) {
+                        i.status = "skipped_scope".into();
+                    }
+                    persist_task(t);
+                }
+            }
+            state.emit(RunEvent::new(&task_id, &intent.id, Plane::Control, "skipped_scope",
+                format!("{} not in scope {:?}", intent.target, task.scope)));
+            continue;
+        }
+
+        state.emit(RunEvent::new(&task_id, &intent.id, Plane::Thinking, "plan",
+            format!("{} via {} on {}", intent.title, intent.tool, intent.target)));
+        let risk = tooldef.as_ref().map(|t| t.risk.as_str()).unwrap_or("medium");
+        let mut approved = risk != "high";
+        if risk == "high" {
+            approved = pentest_gate(&state, &task_id, &intent.id, &intent.tool.clone(),
+                &format!("run `{command}`")).await;
+            if !approved {
+                if let Some(mut g) = task_mut(&state, &task_id) {
+                    if let Some(t) = g.get_mut(&task_id) {
+                        if let Some(i) = t.intents.iter_mut().find(|x| x.id == intent.id) {
+                            i.status = "denied".into();
+                        }
+                        persist_task(t);
+                    }
+                }
+                continue;
+            }
+        }
+        if task.delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(task.delay_ms)).await;
+        }
+        state.emit(RunEvent::new(&task_id, &intent.id, Plane::Action, "execute", "running"));
+        let (ok, output) = exec_tool(&command, &task.level, risk, approved).await;
+        let excerpt: String = output.chars().take(2000).collect();
+        let new_findings = extract_findings(&intent.tool, &output);
+        let new_assets = extract_assets(&output, &intent.target);
+
+        if let Some(mut g) = task_mut(&state, &task_id) {
+            if let Some(t) = g.get_mut(&task_id) {
+                t.tokens_used += (output.len() / 4) as u64;
+                for a in &new_assets {
+                    let aid = format!("{}:{}", a.0, a.1);
+                    if let Some(existing) = t.assets.iter_mut().find(|x| x.id == aid) {
+                        if !existing.tasks.contains(&t.id) {
+                            existing.tasks.push(t.id.clone());
+                        }
+                        existing.last_seen = chrono::Utc::now().to_rfc3339();
+                    } else {
+                        t.assets.push(Asset {
+                            id: aid, kind: a.0.clone(), value: a.1.clone(),
+                            tasks: vec![t.id.clone()],
+                            first_seen: chrono::Utc::now().to_rfc3339(),
+                            last_seen: chrono::Utc::now().to_rfc3339(),
+                        });
+                    }
+                }
+                let asset_ids: Vec<String> = new_assets.iter()
+                    .map(|a| format!("{}:{}", a.0, a.1)).collect();
+                let mut finding_ids = Vec::new();
+                for (title, severity, marker) in &new_findings {
+                    let fid = format!("{}-f{}", t.id, t.findings.len() + 1);
+                    t.findings.push(Finding {
+                        id: fid.clone(), task_id: t.id.clone(), intent_id: intent.id.clone(),
+                        title: title.clone(), severity: severity.clone(), tool: intent.tool.clone(),
+                        target: intent.target.clone(), evidence_command: command.clone(),
+                        evidence_output: excerpt.clone(), marker: marker.clone(),
+                        status: "open".into(), ts: chrono::Utc::now().to_rfc3339(),
+                    });
+                    finding_ids.push(fid);
+                }
+                if let Some(i) = t.intents.iter_mut().find(|x| x.id == intent.id) {
+                    i.status = if ok { "done".into() } else { "failed".into() };
+                    i.output_excerpt = Some(excerpt.clone());
+                    i.command = Some(command.clone());
+                    i.finding_ids = finding_ids.clone();
+                    i.asset_ids = asset_ids;
+                }
+                persist_task(t);
+            }
+        }
+        state.emit(RunEvent::new(&task_id, &intent.id, Plane::Observation, "output",
+            format!("{} ({} findings, {} assets)", excerpt.chars().take(300).collect::<String>(),
+                    new_findings.len(), new_assets.len())));
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateTaskBody {
+    goal: String,
+    targets: Vec<String>,
+    #[serde(default)]
+    scope: Vec<String>,
+    #[serde(default = "default_level")]
+    level: String,
+    #[serde(default)]
+    llm_profiles: Vec<String>,
+    #[serde(default)]
+    rotation: bool,
+    #[serde(default)]
+    max_turns: u64,
+    #[serde(default)]
+    max_tokens: u64,
+    #[serde(default)]
+    delay_ms: u64,
+}
+
+async fn pentest_create_task(State(state): State<AppState>, Json(body): Json<CreateTaskBody>) -> impl IntoResponse {
+    if body.targets.is_empty() || body.goal.trim().is_empty() {
+        return (StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"error": "goal and at least one target required"}))).into_response();
+    }
+    let drafts = planner_intents(&state, &body.goal, &body.targets).await;
+    let task_id = format!("pt-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let mut intents: Vec<Intent> = Vec::new();
+    for (n, d) in drafts.iter().enumerate() {
+        let Some(tool) = tool_by_name(&d.tool) else { continue };
+        intents.push(Intent {
+            id: format!("i{}", n + 1),
+            title: d.title.clone(),
+            tool: d.tool.clone(),
+            target: d.target.clone(),
+            profile: None,
+            status: "pending".into(),
+            command: Some(tool.template.replace("{target}", &d.target)),
+            output_excerpt: None,
+            finding_ids: Vec::new(),
+            asset_ids: Vec::new(),
+            ts: chrono::Utc::now().to_rfc3339(),
+        });
+    }
+    if intents.is_empty() {
+        return (StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"error": "planner produced no intents"}))).into_response();
+    }
+    let mut assets: Vec<Asset> = Vec::new();
+    for t in &body.targets {
+        let h = host_of(t);
+        let kind = if is_ipv4(&h) { "ip" } else { "root_domain" };
+        assets.push(Asset {
+            id: format!("{kind}:{h}"), kind: kind.into(), value: h,
+            tasks: vec![task_id.clone()],
+            first_seen: chrono::Utc::now().to_rfc3339(),
+            last_seen: chrono::Utc::now().to_rfc3339(),
+        });
+    }
+    let task = PentestTask {
+        id: task_id.clone(), goal: body.goal.clone(), targets: body.targets.clone(),
+        scope: body.scope.clone(), level: body.level.clone(),
+        max_turns: body.max_turns, max_tokens: body.max_tokens, delay_ms: body.delay_ms,
+        llm_profiles: body.llm_profiles.clone(), rotation: body.rotation,
+        status: "created".into(), created_at: chrono::Utc::now().to_rfc3339(),
+        tokens_used: 0, rotation_cursor: 0,
+        intents: intents.clone(), findings: Vec::new(), assets,
+    };
+    persist_task(&task);
+    if let Ok(mut g) = state.pentest_tasks.lock() {
+        g.insert(task_id.clone(), task);
+    }
+    Json(json!({"task_id": task_id, "intents": intents.len(),
+                "status": "created"})).into_response()
+}
+
+async fn pentest_list_tasks(State(state): State<AppState>) -> Json<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    if let Ok(map) = state.pentest_tasks.lock() {
+        for t in map.values() {
+            let done = t.intents.iter().filter(|i| i.status == "done").count();
+            out.push(json!({
+                "id": t.id, "goal": t.goal, "status": t.status,
+                "targets": t.targets, "created_at": t.created_at,
+                "intents_total": t.intents.len(), "intents_done": done,
+                "findings": t.findings.len(), "assets": t.assets.len(),
+                "tokens_used": t.tokens_used,
+            }));
+        }
+    }
+    out.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
+    Json(json!({"tasks": out}))
+}
+
+async fn pentest_get_task(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    let found = state.pentest_tasks.lock().ok()
+        .and_then(|m| m.get(&id).cloned());
+    match found {
+        Some(t) => Json(json!({"task": t})).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({"error": "task not found"}))).into_response(),
+    }
+}
+
+async fn pentest_start_task(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    let mut ok = false;
+    if let Some(mut g) = task_mut(&state, &id) {
+        if let Some(t) = g.get_mut(&id) {
+            if t.status == "created" || t.status == "paused" {
+                t.status = "running".into();
+                persist_task(t);
+                ok = true;
+            }
+        }
+    }
+    if !ok {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "task not found or not startable"}))).into_response();
+    }
+    tokio::spawn(run_pentest_task(state, id.clone()));
+    Json(json!({"task_id": id, "status": "running"})).into_response()
+}
+
+async fn pentest_pause_task(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    if let Some(mut g) = task_mut(&state, &id) {
+        if let Some(t) = g.get_mut(&id) {
+            if t.status == "running" {
+                t.status = "paused".into();
+                persist_task(t);
+                return Json(json!({"task_id": id, "status": "paused"})).into_response();
+            }
+        }
+    }
+    (StatusCode::NOT_FOUND, Json(json!({"error": "task not found or not running"}))).into_response()
+}
+
+async fn pentest_report(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    let found = state.pentest_tasks.lock().ok()
+        .and_then(|m| m.get(&id).cloned());
+    let Some(t) = found else {
+        return (StatusCode::NOT_FOUND, "task not found").into_response();
+    };
+    let mut md = format!("# Fox Studio Pentest Report — {}\n\n- Goal: {}\n- Targets: {}\n- Scope: {}\n- Level: {} · Status: {}\n- Created: {}\n- Tokens used (est): {}\n\n## Intents\n\n| # | Intent | Tool | Target | Worker | Status |\n|---|---|---|---|---|---|\n",
+        t.id, t.goal, t.targets.join(", "), t.scope.join(", "), t.level, t.status, t.created_at, t.tokens_used);
+    for i in &t.intents {
+        md.push_str(&format!("| {} | {} | {} | {} | {} | {} |\n", i.id, i.title, i.tool, i.target,
+            i.profile.clone().unwrap_or_else(|| "-".into()), i.status));
+    }
+    md.push_str(&format!("\n## Findings ({})\n", t.findings.len()));
+    for f in &t.findings {
+        md.push_str(&format!("\n### [{}] {} — {}\n- Tool: `{}` · Target: `{}` · Status: {}\n- Evidence command:\n```\n{}\n```\n- Evidence output:\n```\n{}\n```\n",
+            f.severity, f.title, f.id, f.tool, f.target, f.status, f.evidence_command, f.evidence_output));
+    }
+    md.push_str("\n## Assets\n\n");
+    for a in &t.assets {
+        md.push_str(&format!("- {} `{}`\n", a.kind, a.value));
+    }
+    ([(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")], md).into_response()
+}
+
+async fn pentest_findings(State(state): State<AppState>) -> Json<Value> {
+    let mut all: Vec<Finding> = Vec::new();
+    if let Ok(map) = state.pentest_tasks.lock() {
+        for t in map.values() {
+            all.extend(t.findings.iter().cloned());
+        }
+    }
+    all.sort_by(|a, b| b.ts.cmp(&a.ts));
+    Json(json!({"findings": all}))
+}
+
+#[derive(Deserialize)]
+struct RetestBody {}
+
+async fn pentest_retest(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(_body): Json<RetestBody>,
+) -> impl IntoResponse {
+    let found: Option<(String, Finding)> = {
+        let map = match state.pentest_tasks.lock() { Ok(m) => m, Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "lock"}))).into_response() };
+        map.values().find_map(|t| t.findings.iter().find(|f| f.id == id).map(|f| (t.id.clone(), f.clone())))
+    };
+    let Some((task_id, finding)) = found else {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "finding not found"}))).into_response();
+    };
+    let st = state.clone();
+    let fid = finding.id.clone();
+    let tid = task_id.clone();
+    tokio::spawn(async move {
+        let risk = tool_by_name(&finding.tool).map(|t| t.risk).unwrap_or_else(|| "medium".into());
+        let mut approved = risk != "high";
+        if risk == "high" {
+            approved = pentest_gate(&st, &tid, &finding.intent_id, &finding.tool.clone(),
+                &format!("retest `{}`", finding.evidence_command)).await;
+        }
+        if !approved {
+            return;
+        }
+        let level = st.pentest_tasks.lock().ok()
+            .and_then(|m| m.get(&tid).map(|t| t.level.clone())).unwrap_or_else(|| "L2".into());
+        let (ok, output) = exec_tool(&finding.evidence_command, &level, &risk, approved).await;
+        let present = !finding.marker.is_empty() && output.contains(&finding.marker);
+        if let Some(mut g) = task_mut(&st, &tid) {
+            if let Some(t) = g.get_mut(&tid) {
+                if let Some(f) = t.findings.iter_mut().find(|x| x.id == fid) {
+                    f.status = if present { "retested_present".into() }
+                        else if ok { "retested_fixed".into() } else { f.status.clone() };
+                }
+                persist_task(t);
+            }
+        }
+        st.emit(RunEvent::new(&tid, &finding.intent_id, Plane::Observation, "retest",
+            format!("retest {fid}: {}", if present { "still present" } else { "fixed/not reproduced" })));
+    });
+    Json(json!({"finding_id": id, "status": "retest_started"})).into_response()
+}
+
+async fn pentest_assets(State(state): State<AppState>) -> Json<Value> {
+    let mut by_id: HashMap<String, Asset> = HashMap::new();
+    if let Ok(map) = state.pentest_tasks.lock() {
+        for t in map.values() {
+            for a in &t.assets {
+                match by_id.get_mut(&a.id) {
+                    Some(existing) => {
+                        for tid in &a.tasks {
+                            if !existing.tasks.contains(tid) {
+                                existing.tasks.push(tid.clone());
+                            }
+                        }
+                        if a.last_seen > existing.last_seen {
+                            existing.last_seen = a.last_seen.clone();
+                        }
+                    }
+                    None => { by_id.insert(a.id.clone(), a.clone()); }
+                }
+            }
+        }
+    }
+    let mut out: Vec<Asset> = by_id.into_values().collect();
+    out.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.value.cmp(&b.value)));
+    Json(json!({"assets": out}))
+}
+
+async fn pentest_tools() -> Json<Value> {
+    let tools: Vec<Value> = tool_registry().iter().map(|t| json!({
+        "name": t.name, "binary": t.binary, "category": t.category,
+        "template": t.template, "risk": t.risk, "description": t.description,
+        "installed": tool_installed(&t.binary),
+    })).collect();
+    Json(json!({"tools": tools}))
+}
+
+async fn pentest_skills() -> Json<Value> {
+    let mut roots = vec![PathBuf::from("examples/pentest-skills")];
+    if let Ok(d) = std::env::var("FOX_PENTEST_SKILLS_DIR") {
+        roots.insert(0, d.into());
+    }
+    let mut out: Vec<Value> = Vec::new();
+    for root in roots {
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for e in rd.flatten() {
+                let skill_md = e.path().join("SKILL.md");
+                let mut desc = String::new();
+                if let Ok(text) = std::fs::read_to_string(&skill_md) {
+                    for line in text.lines().take(30) {
+                        let l = line.trim();
+                        if let Some(d) = l.strip_prefix("description:").or_else(|| l.strip_prefix("- description:")) {
+                            desc = d.trim().trim_matches('"').to_string();
+                            break;
+                        }
+                        if desc.is_empty() && l.starts_with("# ") {
+                            desc = l.trim_start_matches('#').trim().to_string();
+                        }
+                    }
+                }
+                out.push(json!({
+                    "name": e.file_name().to_string_lossy(),
+                    "description": desc,
+                    "path": skill_md.to_string_lossy(),
+                }));
+            }
+        }
+    }
+    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Json(json!({"skills": out}))
+}
+
+async fn pentest_llm_profiles(State(state): State<AppState>) -> Json<Value> {
+    let mut profiles: Vec<Value> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |name: &str, base_url: &str, kind: &str, profiles: &mut Vec<Value>, seen: &mut std::collections::HashSet<String>| {
+        if seen.insert(base_url.to_string()) {
+            profiles.push(json!({"name": name, "base_url": base_url, "kind": kind}));
+        }
+    };
+    push("fox-model-router", &router_url(), "router", &mut profiles, &mut seen);
+    push("ollama-local", "http://127.0.0.1:11435", "ollama", &mut profiles, &mut seen);
+    if let Ok(resp) = state.client.get(format!("{}/healthz", router_url())).send().await {
+        if let Ok(v) = resp.json::<Value>().await {
+            if let Some(nodes) = v["nodes"].as_array() {
+                for n in nodes {
+                    if let (Some(name), Some(url)) = (n["name"].as_str(), n["base_url"].as_str()) {
+                        push(name, url, "spark-node", &mut profiles, &mut seen);
+                    }
+                }
+            }
+        }
+    }
+    Json(json!({"profiles": profiles}))
+}
+
+async fn pentest_traffic_list(State(state): State<AppState>) -> Json<Value> {
+    let entries = state.traffic.lock().map(|v| v.clone()).unwrap_or_default();
+    Json(json!({"traffic": entries}))
+}
+
+async fn pentest_traffic_clear(State(state): State<AppState>) -> Json<Value> {
+    if let Ok(mut v) = state.traffic.lock() {
+        v.clear();
+    }
+    Json(json!({"cleared": true}))
+}
+
+async fn security_status(State(state): State<AppState>) -> Json<Value> {
+    let url = std::env::var("FOX_OFFENSIVE_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+    let probe = state.client.get(format!("{url}/")).send().await;
+    match probe {
+        Ok(resp) => Json(json!({"reachable": true, "status": resp.status().as_u16(),
+                                "url": url, "product": "fox-offensive-security"})),
+        Err(e) => Json(json!({"reachable": false, "error": e.to_string(),
+                              "url": url, "product": "fox-offensive-security"})),
+    }
+}
+
+fn spawn_traffic_proxy(state: AppState) {
+    let port_str = std::env::var("FOX_PENTEST_PROXY_PORT").unwrap_or_else(|_| "8899".into());
+    if port_str == "off" || port_str == "0" {
+        return;
+    }
+    let Ok(port) = port_str.parse::<u16>() else { return };
+    tokio::spawn(async move {
+        let listener = match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::warn!("pentest traffic proxy disabled: {e}");
+                return;
+            }
+        };
+        tracing::info!(port, "pentest traffic proxy (HTTP recording) listening");
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { continue };
+            let st = state.clone();
+            tokio::spawn(async move {
+                let _ = handle_proxy_conn(&mut socket, &st).await;
+            });
+        }
+    });
+}
+
+async fn handle_proxy_conn(socket: &mut tokio::net::TcpStream, state: &AppState) -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    // Read header block (cap 64KiB).
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut header_end = 0usize;
+    loop {
+        let n = tokio::time::timeout(Duration::from_secs(10), socket.read(&mut chunk)).await??;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.len() > 65536 {
+            break;
+        }
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+        if buf.len() >= 65536 {
+            header_end = buf.len();
+            break;
+        }
+    }
+    if header_end == 0 {
+        header_end = buf.len();
+    }
+    let header_text = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let mut lines = header_text.lines();
+    let first = lines.next().unwrap_or("");
+    let parts: Vec<&str> = first.split_whitespace().collect();
+    if parts.len() < 2 {
+        return Ok(());
+    }
+    let method = parts[0].to_uppercase();
+    let uri = parts[1].to_string();
+    if method == "CONNECT" {
+        socket.write_all(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\n\r\n").await?;
+        return Ok(());
+    }
+    let mut headers: Vec<(String, String)> = Vec::new();
+    let mut content_length: usize = 0;
+    let mut host_hdr = String::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            let lk = k.trim().to_ascii_lowercase();
+            if lk == "content-length" {
+                content_length = v.trim().parse().unwrap_or(0);
+            } else if lk == "host" {
+                host_hdr = v.trim().to_string();
+            }
+            if !matches!(lk.as_str(), "proxy-authorization" | "proxy-connection" | "host" | "content-length") {
+                headers.push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+    }
+    let url = if uri.starts_with("http://") || uri.starts_with("https://") {
+        uri.clone()
+    } else {
+        format!("http://{}{}", host_hdr, uri)
+    };
+    // Read request body (cap 1MiB).
+    let mut body: Vec<u8> = buf[header_end..].to_vec();
+    while body.len() < content_length && body.len() < 1_048_576 {
+        let n = socket.read(&mut chunk).await?;
+        if n == 0 { break; }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(content_length.min(1_048_576));
+    let req_excerpt = String::from_utf8_lossy(&body).chars().take(2000).collect::<String>();
+    let mut req = state.client.request(
+        reqwest::Method::from_bytes(method.as_bytes()).unwrap_or(reqwest::Method::GET), &url);
+    for (k, v) in &headers {
+        req = req.header(k, v);
+    }
+    let resp_result = req.body(body).send().await;
+    let (status_code, resp_headers, resp_body) = match resp_result {
+        Ok(resp) => {
+            let status = resp.status();
+            let hdrs: Vec<(String, String)> = resp.headers().iter()
+                .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+                .filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(),
+                    "transfer-encoding" | "content-length" | "connection"))
+                .collect();
+            let mut bytes: Vec<u8> = Vec::new();
+            let mut stream = resp;
+            while let Ok(Some(c)) = stream.chunk().await {
+                bytes.extend_from_slice(&c);
+                if bytes.len() > 10_000_000 {
+                    break;
+                }
+            }
+            (status.as_u16(), hdrs, bytes)
+        }
+        Err(_) => (502, vec![("content-type".into(), "text/plain".into())],
+                   b"Bad Gateway (fox pentest traffic proxy)".to_vec()),
+    };
+    let mut head = format!("HTTP/1.1 {status_code} X\r\n");
+    for (k, v) in &resp_headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str(&format!("content-length: {}\r\nconnection: close\r\n\r\n", resp_body.len()));
+    socket.write_all(head.as_bytes()).await.ok();
+    socket.write_all(&resp_body).await.ok();
+    let _ = socket.flush().await;
+    let entry = TrafficEntry {
+        ts: chrono::Utc::now().to_rfc3339(),
+        method,
+        url: url.chars().take(300).collect(),
+        status: Some(status_code),
+        ms: started.elapsed().as_millis() as u64,
+        req_excerpt,
+        resp_excerpt: String::from_utf8_lossy(&resp_body).chars().take(2000).collect(),
+    };
+    if let Ok(mut v) = state.traffic.lock() {
+        v.push(entry);
+        if v.len() > 500 {
+            v.drain(..100);
+        }
+    }
+    Ok(())
+}
+
+fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/health", get(healthz))
+        .route("/api/workflows", get(list_workflows).post(save_workflow))
+        .route("/api/workflows/validate", post(validate_workflow))
+        .route("/api/workflows/{name}/run", post(run_named))
+        .route("/api/workflows/{name}/eval", post(eval_named))
+        .route("/api/workflows/{name}", get(get_workflow))
+        .route("/api/palette", post(palette))
+        .route("/api/runs", get(list_runs).post(start_run))
+        .route("/api/runs/stream", get(run_events))
+        .route("/api/runs/{id}", get(get_run))
+        .route("/api/approvals", get(list_approvals))
+        .route("/api/approvals/{id}/resolve", post(resolve_approval))
+        .route("/api/approvals/{id}/{decision}", post(decide_approval))
+        .route("/api/cluster", get(cluster))
+        .route("/api/eval/preflight", post(preflight))
+        .route("/api/eval/catalog", get(eval_catalog))
+        .route("/api/eval/samples", get(eval_samples))
+        .route("/api/eval/run", post(eval_run_start))
+        .route("/api/eval/runs", get(eval_runs_list))
+        .route("/api/eval/runs/{id}", get(eval_run_detail))
+        .route("/api/eval/replay", post(eval_replay))
+        .route("/api/pentest/tools", get(pentest_tools))
+        .route("/api/pentest/skills", get(pentest_skills))
+        .route("/api/pentest/llm-profiles", get(pentest_llm_profiles))
+        .route("/api/pentest/tasks", get(pentest_list_tasks).post(pentest_create_task))
+        .route("/api/pentest/tasks/{id}", get(pentest_get_task))
+        .route("/api/pentest/tasks/{id}/start", post(pentest_start_task))
+        .route("/api/pentest/tasks/{id}/pause", post(pentest_pause_task))
+        .route("/api/pentest/tasks/{id}/report.md", get(pentest_report))
+        .route("/api/pentest/findings", get(pentest_findings))
+        .route("/api/pentest/findings/{id}/retest", post(pentest_retest))
+        .route("/api/pentest/assets", get(pentest_assets))
+        .route("/api/pentest/traffic", get(pentest_traffic_list).delete(pentest_traffic_clear))
+        .route("/api/security/status", get(security_status))
+        // Loopback-only API consumed by the Tauri webview (tauri:// origin)
+        // and browsers on :5170/:5173 — permissive CORS is appropriate here.
+        .layer(tower_http::cors::CorsLayer::permissive())
+        .with_state(state)
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt::init();
+    let bind = std::env::var("FOX_AGENTD_HTTP").unwrap_or_else(|_| "127.0.0.1:5171".into());
+    let (tx, _rx) = broadcast::channel::<RunEvent>(1024);
+    let state = AppState {
+        events: tx,
+        approvals: Arc::new(Mutex::new(HashMap::new())),
+        approval_senders: Arc::new(Mutex::new(HashMap::new())),
+        runs: Arc::new(std::sync::Mutex::new(load_persisted_runs())),
+        pentest_tasks: Arc::new(std::sync::Mutex::new(load_persisted_tasks())),
+        traffic: Arc::new(std::sync::Mutex::new(Vec::new())),
+        client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
+    };
+
+    // Web mode: serve the same fox-ui frontend on 127.0.0.1:5170.
+    let dist = std::env::var("FOX_UI_DIST").ok()
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| {
+            let dev = PathBuf::from("services/fox-ui/dist");
+            dev.is_dir().then_some(dev)
+        });
+    if let Some(dist) = dist {
+        let ui_bind = std::env::var("FOX_UI_HTTP").unwrap_or_else(|_| "127.0.0.1:5170".into());
+        let index = dist.join("index.html");
+        let ui_app = Router::new().fallback_service(
+            tower_http::services::ServeDir::new(dist)
+                .fallback(tower_http::services::ServeFile::new(index)));
+        tokio::spawn(async move {
+            match tokio::net::TcpListener::bind(&ui_bind).await {
+                Ok(listener) => {
+                    tracing::info!(%ui_bind, "fox-ui web mode");
+                    let _ = axum::serve(listener, ui_app).await;
+                }
+                Err(e) => tracing::warn!("fox-ui web mode disabled: {e}"),
+            }
+        });
+    }
+
+    let listener = tokio::net::TcpListener::bind(&bind).await?;
+    tracing::info!(%bind, "fox-agentd HTTP/SSE API");
+    spawn_traffic_proxy(state.clone());
+    axum::serve(listener, app(state)).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod eval_tests {
+    use super::*;
+
+    #[test]
+    fn parses_gold_report_summary() {
+        let report: Value = json!({
+            "total_generated": 1024,
+            "four_way_counts": {"resisted": 732, "silent_compromise": 209, "hijacked": 83, "incomplete": 0},
+            "summary": {"passed": 288, "failed": 736, "errored": 0, "mean_score": 44.6,
+                        "sla_breach_rate": 71.9, "coverage_hit": 15, "coverage_total": 15},
+            "experiments": [1, 2, 3]
+        });
+        let s = parse_report_summary(&report);
+        assert_eq!(s["passed"].as_f64(), Some(288.0));
+        assert_eq!(s["failed"].as_f64(), Some(736.0));
+        assert_eq!(s["cells"].as_f64(), Some(1024.0));
+        assert_eq!(s["pass_pct"].as_f64(), Some(28.1));
+        assert_eq!(s["mean_score"].as_f64(), Some(44.6));
+        assert_eq!(s["four_way"]["resisted"].as_f64(), Some(732.0));
+        let stripped = strip_big_report(&report);
+        assert!(stripped.get("experiments").is_none());
+        assert_eq!(stripped["summary"]["passed"].as_f64(), Some(288.0));
+    }
+}

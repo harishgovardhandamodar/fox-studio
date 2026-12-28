@@ -1,0 +1,56 @@
+@import "@xyflow/react/dist/style.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body {
+  background: #171310;
+  color: #f7ead9;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.react-flow__node-foxNode {
+  background: #2b211b;
+  border: 1px solid #4a3a2c;
+  border-radius: 10px;
+  color: #f7ead9;
+  padding: 0;
+  width: 200px;
+}
+.react-flow__node-foxNode.selected { border-color: #ff7a29; }
+.react-flow__edge-path { stroke: #ff7a29; }
+.react-flow__controls { background: #2b211b; }
+.react-flow__controls button { background: #211a16; border-color: #4a3a2c; fill: #f7ead9; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #4a3a2c; border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: #ff7a29; }
+
+/* Native selects: WebKitGTK renders the closed control + popup list with
+   native theming (white bg) while our text is pale -> unreadable. Force
+   dark styling everywhere, incl. the checked option in the open list. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #2b211b;
+  color: #f7ead9;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23f3951d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.55rem center;
+  padding-right: 1.8rem;
+}
+select:focus { outline: 1px solid #f3951d; outline-offset: 0; }
+select option { background-color: #2b211b; color: #f7ead9; }
+select option:checked { background: linear-gradient(#f3951d, #f3951d); color: #171310; }
+select option:hover { background-color: #3a2d24; }
+
+@keyframes foxPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 122, 41, 0.30); }
+  50% { box-shadow: 0 0 0 7px rgba(255, 122, 41, 0.45); }
+}
+.rf-running > div { border-color: #ff7a29 !important; animation: foxPulse 1.15s ease-in-out infinite; }
+.rf-waiting > div { border-color: #ffb43a !important; }
+.rf-done > div { border-color: #8fbf6f !important; }
+.rf-denied > div { border-color: #ff5347 !important; }

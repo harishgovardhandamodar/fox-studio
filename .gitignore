@@ -1,0 +1,6 @@
+/target/
+fox-ui/node_modules/
+fox-ui/dist/
+fox-ui/src-tauri/target/
+*.log
+.DS_Store

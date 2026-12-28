@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair } from "lucide-react";
+
+// Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
+// head crop) — same image as the Plymouth boot splash.
+import foxHead from "./assets/fox-head.jpg";
+import type { AgentWorkflow, ApprovalRequest, RunEvent } from "./types";
+import { HELLO_WORKFLOW } from "./types";
+import { api, parseEvents } from "./api";
+import CanvasView from "./views/CanvasView";
+import LiveRunView from "./views/LiveRunView";
+import EvalView from "./views/EvalView";
+import SwarmView from "./views/SwarmView";
+import PentestView from "./views/PentestView";
+import ClusterView from "./views/ClusterView";
+import CommandPalette from "./components/CommandPalette";
+
+type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "cluster";
+
+const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
+  { id: "canvas", label: "Workflow Canvas", icon: Workflow },
+  { id: "live", label: "Live Swarm", icon: Activity },
+  { id: "swarm", label: "Swarm Lab", icon: FlaskConical },
+  { id: "pentest", label: "Pentest", icon: Crosshair },
+  { id: "eval", label: "Security & Privacy", icon: ShieldCheck },
+  { id: "cluster", label: "Cluster Map", icon: Server },
+];
+
+export default function App() {
+  const [view, setView] = useState<View>("canvas");
+  const [workflow, setWorkflow] = useState<AgentWorkflow>(HELLO_WORKFLOW);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [events, setEvents] = useState<RunEvent[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [agentdOk, setAgentdOk] = useState<boolean | null>(null);
+  const esRef = useRef<EventSource | null>(null);
+
+  // Health + approval polling
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        await api.health();
+        if (alive) setAgentdOk(true);
+        const r = await api.listApprovals();
+        if (alive) setApprovals(r.approvals);
+      } catch {
+        if (alive) setAgentdOk(false);
+      }
+    };
+    void poll();
+    const t = setInterval(poll, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
+  // SSE run events
+  useEffect(() => {
+    const es = api.eventsSource();
+    esRef.current = es;
+    es.onmessage = (e) => {
+      const ev = parseEvents(e);
+      if (ev) setEvents((prev) => [...prev.slice(-499), ev]);
+    };
+    es.onerror = () => { /* browser retries automatically */ };
+    return () => es.close();
+  }, []);
+
+  // Ctrl+Space opens the NL-to-workflow palette (Super+Space on the
+  // desktop is bound by GNOME to `fox-ui --palette`, see GNOME profile).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const startRun = useCallback(async () => {
+    setEvents([]);
+    setView("live");
+    try {
+      const r = await api.startRun(workflow);
+      setRunId(r.run_id);
+    } catch {
+      setRunId("offline");
+      setEvents([{
+        run_id: "offline", node_id: "__run__", plane: "control", kind: "error",
+        message: "fox-agentd (:5171) unreachable — start it with: cargo run -p fox-agentd",
+        ts: new Date().toISOString(),
+      }]);
+    }
+  }, [workflow]);
+
+  const decide = useCallback(async (id: string, decision: "approve" | "deny") => {
+    try {
+      await api.decideApproval(id, decision);
+      const r = await api.listApprovals();
+      setApprovals(r.approvals);
+    } catch { /* polling will refresh */ }
+  }, []);
+
+  const pendingCount = approvals.filter((a) => a.status === "pending").length;
+
+  return (
+    <div className="flex h-screen overflow-hidden">
+      <aside className="w-56 shrink-0 bg-fox-surface border-r border-fox-border flex flex-col">
+        <div className="px-4 py-4 flex items-center gap-2">
+          <img src={foxHead} alt="Fox Studio" className="w-9 h-9 rounded-lg object-cover" />
+          <div>
+            <div className="font-bold leading-tight">Fox Studio</div>
+            <div className="text-[11px] text-fox-muted">Fox OS agentic shell</div>
+          </div>
+        </div>
+        <nav className="px-2 space-y-1">
+          {NAV.map((n) => {
+            const Icon = n.icon;
+            const active = view === n.id;
+            return (
+              <button key={n.id} onClick={() => setView(n.id)}
+                className={`w-full flex items-center gap-2 rounded px-3 py-2 text-sm text-left ${
+                  active ? "bg-fox-accent text-black font-semibold" : "hover:bg-fox-alt text-fox-text"}`}>
+                <Icon size={16} /> {n.label}
+                {n.id === "live" && pendingCount > 0 && (
+                  <span className="ml-auto bg-fox-danger text-white text-[11px] rounded-full px-1.5">{pendingCount}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="px-2 mt-2">
+          <button onClick={() => setPaletteOpen(true)}
+            className="w-full flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-alt border border-fox-border hover:border-fox-accent text-left">
+            <Sparkles size={16} className="text-fox-amber" /> New workflow…
+            <span className="ml-auto text-[10px] text-fox-faint">Ctrl+Space</span>
+          </button>
+        </div>
+        <div className="flex-1" />
+        <div className="px-4 py-3 text-[11px] text-fox-muted border-t border-fox-border">
+          agentd :5171{" "}
+          <span style={{ color: agentdOk ? "#8fbf6f" : agentdOk === false ? "#ff5347" : "#ffb43a" }}>
+            {agentdOk === null ? "…" : agentdOk ? "online" : "offline"}
+          </span>
+          <br />dashboard :5176 · router :11434
+        </div>
+      </aside>
+
+      <main className="flex-1 min-w-0 flex flex-col">
+        {view === "canvas" && (
+          <CanvasView workflow={workflow} onChange={setWorkflow} onRun={() => void startRun()} runEvents={events} />
+        )}
+        {view === "live" && (
+          <LiveRunView events={events} approvals={approvals} onDecide={(id, d) => void decide(id, d)} runId={runId} workflow={workflow} />
+        )}
+        {view === "swarm" && (
+          <SwarmView onLoadWorkflow={(wf) => { setWorkflow(wf); setView("canvas"); }} />
+        )}
+        {view === "pentest" && (
+          <PentestView events={events} approvals={approvals} onDecide={(id, d) => void decide(id, d)} />
+        )}
+        {view === "eval" && (
+          <EvalView level={workflow.policy.spectrum_level} onOpenSwarm={() => setView("swarm")} />
+        )}
+        {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
+      </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onApply={(wf) => { setWorkflow(wf); setView("canvas"); }}
+        onNavigate={(v) => setView(v as View)}
+        onRunCurrent={() => void startRun()}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,4 @@
+# Fall back to crate versions compatible with the builder's rustc
+# (Ubuntu 26.04 ships rustc 1.93; crates.io latest may require newer).
+[resolver]
+incompatible-rust-versions = "fallback"

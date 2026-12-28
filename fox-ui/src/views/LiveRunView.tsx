@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ShieldAlert, Check, X, Activity, History } from "lucide-react";
+import type {
+  AgentWorkflow, ApprovalRequest, RunEvent, Plane, WorkflowRunDetail, WorkflowRunSummary,
+} from "../types";
+import { api } from "../api";
+
+const PLANE_COLORS: Record<Plane, string> = {
+  thinking: "#b79ced",
+  control: "#ffb43a",
+  action: "#ff7a29",
+  observation: "#8fbf6f",
+};
+
+type NodeStatus = "pending" | "running" | "waiting" | "done" | "denied";
+const STATUS_COLORS: Record<NodeStatus, string> = {
+  pending: "#8a7761",
+  running: "#ff7a29",
+  waiting: "#ffb43a",
+  done: "#8fbf6f",
+  denied: "#ff5347",
+};
+
+function statusOf(id: string, events: RunEvent[]): NodeStatus {
+  let st: NodeStatus = "pending";
+  for (const e of events) {
+    if (e.node_id !== id) continue;
+    if (e.kind === "trigger") st = "done";
+    else if (e.kind === "approval_required") st = "waiting";
+    else if (e.kind === "denied") st = "denied";
+    else if (e.kind === "approved") st = "running";
+    else if (e.kind === "output") st = "done";
+    else if (e.kind === "execute" || e.kind === "plan") { if (st === "pending") st = "running"; }
+  }
+  return st;
+}
+
+/** DAG topology: nodes laid out by longest-path layers from the trigger. */
+function Topology({ workflow, events }: { workflow: AgentWorkflow; events: RunEvent[] }) {
+  const { pos, width, height } = useMemo(() => {
+    const ids = ["trigger", ...workflow.nodes.map((n) => n.id)];
+    const layer = new Map<string, number>(ids.map((id) => [id, id === "trigger" ? 0 : 1]));
+    for (let iter = 0; iter < ids.length; iter++) {
+      for (const e of workflow.edges) {
+        const fromL = layer.get(e.from) ?? 0;
+        if (fromL + 1 > (layer.get(e.to) ?? 1)) layer.set(e.to, fromL + 1);
+      }
+    }
+    const byLayer = new Map<number, string[]>();
+    for (const id of ids) {
+      const l = layer.get(id) ?? 1;
+      byLayer.set(l, [...(byLayer.get(l) ?? []), id]);
+    }
+    const pos = new Map<string, { x: number; y: number }>();
+    let maxL = 0, maxW = 0;
+    for (const [l, group] of byLayer) {
+      maxL = Math.max(maxL, l);
+      maxW = Math.max(maxW, group.length);
+      group.forEach((id, i) => pos.set(id, { x: 24 + l * 250, y: 24 + i * 104 }));
+    }
+    return { pos, width: 60 + (maxL + 1) * 250, height: 48 + maxW * 104 };
+  }, [workflow]);
+
+  const W = 210, H = 64;
+  const label = (id: string) =>
+    id === "trigger" ? workflow.trigger.type : (workflow.nodes.find((n) => n.id === id)?.role ?? id);
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full" style={{ maxHeight: 320 }}>
+      <defs>
+        <marker id="topo-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#8a7761" />
+        </marker>
+      </defs>
+      {workflow.edges.map((e, i) => {
+        const a = pos.get(e.from), b = pos.get(e.to);
+        if (!a || !b) return null;
+        const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2;
+        return (
+          <path key={i} d={`M${x1},${y1} C ${x1 + 40},${y1} ${x2 - 40},${y2} ${x2},${y2}`}
+            fill="none" stroke="#8a7761" strokeWidth="1.6" markerEnd="url(#topo-arrow)" />
+        );
+      })}
+      {[...pos.entries()].map(([id, p]) => {
+        const st = statusOf(id, events);
+        return (
+          <g key={id}>
+            <rect x={p.x} y={p.y} width={W} height={H} rx="10"
+              fill="#2b211b" stroke={STATUS_COLORS[st]} strokeWidth={st === "running" ? 2.4 : 1.4} />
+            <text x={p.x + 14} y={p.y + 27} fill="#f7ead9" fontSize="15" fontWeight="600">{id}</text>
+            <text x={p.x + 14} y={p.y + 48} fill={STATUS_COLORS[st]} fontSize="12">
+              {label(id)} · {st}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+interface Props {
+  events: RunEvent[];
+  approvals: ApprovalRequest[];
+  onDecide: (id: string, decision: "approve" | "deny") => void;
+  runId: string | null;
+  workflow: AgentWorkflow;
+}
+
+export default function LiveRunView({ events, approvals, onDecide, runId, workflow }: Props) {
+  const [pastRuns, setPastRuns] = useState<WorkflowRunSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<WorkflowRunDetail | null>(null);
+
+  const loadRuns = useCallback(async () => {
+    try {
+      const r = await api.listRuns();
+      setPastRuns(r.runs ?? []);
+    } catch { /* agentd offline */ }
+  }, []);
+
+  useEffect(() => { void loadRuns(); }, [loadRuns, runId]);
+
+  const selectPast = async (id: string) => {
+    setSelectedId(id);
+    try {
+      setDetail(await api.getRun(id));
+    } catch {
+      setDetail(null);
+    }
+  };
+
+  const effectiveEvents = detail ? detail.events : events.filter((e) => !runId || e.run_id === runId);
+  const effectiveWorkflow = detail?.workflow ?? workflow;
+  const pending = approvals.filter((a) => a.status === "pending");
+  const latestByNode = new Map<string, RunEvent>();
+  for (const e of effectiveEvents) latestByNode.set(e.node_id, e);
+
+  return (
+    <div className="flex h-full">
+      <div className="flex-1 flex flex-col min-w-0">
+        <div className="px-4 py-2 border-b border-fox-border bg-fox-surface flex items-center gap-3 flex-wrap">
+          <Activity size={16} className="text-fox-accent" />
+          <span className="font-semibold text-sm">
+            {detail
+              ? `Replay: ${detail.workflow_name} (${detail.status})`
+              : runId
+                ? `Run ${runId.slice(0, 8)}…`
+                : "No active run — press Run in the Canvas"}
+          </span>
+          {detail && (
+            <button onClick={() => { setDetail(null); setSelectedId(null); }}
+              className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-0.5 hover:bg-fox-high">
+              back to live
+            </button>
+          )}
+          <span className="flex-1" />
+          {(Object.entries(PLANE_COLORS) as [Plane, string][]).map(([plane, color]) => (
+            <span key={plane} className="flex items-center gap-1 text-xs text-fox-muted">
+              <span className="w-2 h-2 rounded-full" style={{ background: color }} /> {plane}
+            </span>
+          ))}
+        </div>
+
+        <div className="px-4 py-2 border-b border-fox-border bg-fox-ink/40">
+          <Topology workflow={effectiveWorkflow} events={effectiveEvents} />
+        </div>
+
+        <div className="px-4 py-2 flex gap-2 flex-wrap border-b border-fox-border">
+          {[...latestByNode.entries()].map(([node, ev]) => (
+            <span key={node} className="text-xs bg-fox-alt border border-fox-border rounded-full px-2 py-1">
+              <span className="font-semibold">{node}</span>{" "}
+              <span style={{ color: PLANE_COLORS[ev.plane] }}>{ev.plane}</span> · {ev.kind}
+            </span>
+          ))}
+          {latestByNode.size === 0 && <span className="text-xs text-fox-faint">node states appear here as events stream in (SSE /api/runs/stream)</span>}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-1 font-mono text-xs">
+          {effectiveEvents.length === 0 && (
+            <p className="text-fox-faint">Waiting for SwarmCollector plane events…</p>
+          )}
+          {effectiveEvents.map((e, i) => (
+            <div key={i} className="flex gap-2">
+              <span className="text-fox-faint shrink-0">{e.ts.slice(11, 19)}</span>
+              <span className="shrink-0 w-24" style={{ color: PLANE_COLORS[e.plane] }}>{e.plane}</span>
+              <span className="shrink-0 w-28 text-fox-amber">{e.node_id}</span>
+              <span className="shrink-0 w-24 text-fox-muted">{e.kind}</span>
+              <span className="text-fox-text break-all">{e.message}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <aside className="w-72 shrink-0 border-l border-fox-border flex flex-col min-h-0">
+        {pending.length > 0 && (
+          <div className="border-b-2 border-fox-amber bg-fox-surface p-3">
+            <h3 className="flex items-center gap-2 font-semibold text-fox-amber text-sm">
+              <ShieldAlert size={16} /> HITL Approval Drawer
+            </h3>
+            {pending.map((a) => (
+              <div key={a.id} className="mt-3 bg-fox-alt border border-fox-border rounded-lg p-3">
+                <div className="text-sm font-semibold">{a.node_id} → {a.action}</div>
+                <p className="text-xs text-fox-muted mt-1">{a.detail}</p>
+                <p className="text-[11px] text-fox-faint mt-1 font-mono">{a.id.slice(0, 8)} · {a.ts}</p>
+                <div className="flex gap-2 mt-3">
+                  <button onClick={() => onDecide(a.id, "approve")}
+                    className="flex items-center gap-1 text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1.5 hover:bg-fox-amber">
+                    <Check size={12} /> Approve once
+                  </button>
+                  <button onClick={() => onDecide(a.id, "deny")}
+                    className="flex items-center gap-1 text-xs bg-fox-danger text-white font-semibold rounded px-3 py-1.5">
+                    <X size={12} /> Deny
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="p-3 overflow-y-auto">
+          <h3 className="flex items-center gap-2 font-semibold text-sm mb-2">
+            <History size={14} className="text-fox-accent" /> Past runs
+          </h3>
+          {pastRuns.length === 0 && (
+            <p className="text-xs text-fox-faint">No runs yet this session — history resets when fox-agentd restarts.</p>
+          )}
+          {pastRuns.map((r) => (
+            <button key={r.run_id} onClick={() => void selectPast(r.run_id)}
+              className={`w-full text-left text-xs rounded px-2 py-1.5 mb-1 border ${
+                selectedId === r.run_id ? "border-fox-accent bg-fox-alt" : "border-transparent hover:bg-fox-alt"}`}>
+              <span className="font-semibold">{r.workflow_name}</span>{" "}
+              <span style={{ color: r.status === "complete" ? "#8fbf6f" : r.status === "denied" ? "#ff5347" : "#ffb43a" }}>
+                {r.status}
+              </span>
+              <span className="block text-fox-faint font-mono mt-0.5">
+                {r.run_id.slice(0, 8)} · {r.started_at.slice(11, 19)} · {r.event_count} events
+              </span>
+            </button>
+          ))}
+        </div>
+      </aside>
+    </div>
+  );
+}

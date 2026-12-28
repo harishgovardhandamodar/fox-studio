@@ -1,0 +1,24 @@
+[package]
+name = "fox-agentd"
+version = "0.1.0"
+edition = "2021"
+description = "Fox OS agent control plane: workflow REST+SSE API on 127.0.0.1:5171, HITL approvals, serves fox-ui on :5170"
+
+[[bin]]
+name = "fox-agentd"
+path = "src/main.rs"
+
+[dependencies]
+fox-core = { path = "../fox-core" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

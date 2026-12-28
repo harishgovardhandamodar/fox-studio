@@ -1,0 +1,103 @@
+import type { AgentWorkflow, ApprovalRequest, EvalRunRecord, EvalRunRequest, EvalRunResponse, EvalSample, PentestAsset, PentestFinding, PentestTask, PentestTool, RunEvent, TrafficEntry, WorkflowRunDetail, WorkflowRunSummary } from "./types";
+import { HELLO_WORKFLOW } from "./types";
+
+// fox-agentd HTTP API base. Override with window.__FOX_API__ or
+// localStorage "fox.api" (e.g. when served from :5170 behind Tailscale).
+declare global {
+  interface Window { __FOX_API__?: string }
+}
+
+export const API_BASE: string =
+  window.__FOX_API__ ||
+  localStorage.getItem("fox.api") ||
+  "http://127.0.0.1:5171";
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(`${API_BASE}${path}`, {
+    headers: { "content-type": "application/json" },
+    ...init,
+  });
+  if (!r.ok) throw new Error(`${r.status} ${path}`);
+  return (await r.json()) as T;
+}
+
+export const api = {
+  health: () => req<{ status: string }>(`/healthz`),
+  listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
+  getWorkflow: (name: string) =>
+    req<{ workflow: AgentWorkflow }>(`/api/workflows/${encodeURIComponent(name)}`),
+  validateYaml: (yaml: string) =>
+    req<{ valid: boolean; errors: string[] }>(`/api/workflows/validate`, {
+      method: "POST", body: JSON.stringify({ yaml }),
+    }),
+  saveWorkflow: (name: string, yaml: string) =>
+    req<{ saved: string }>(`/api/workflows`, {
+      method: "POST", body: JSON.stringify({ name, yaml }),
+    }),
+  palette: (text: string) =>
+    req<{ workflow: AgentWorkflow; yaml: string }>(`/api/palette`, {
+      method: "POST", body: JSON.stringify({ text }),
+    }),
+  startRun: (workflow: AgentWorkflow) =>
+    req<{ run_id: string }>(`/api/runs`, {
+      method: "POST", body: JSON.stringify({ workflow }),
+    }),
+  listApprovals: () => req<{ approvals: ApprovalRequest[] }>(`/api/approvals`),
+  listRuns: () => req<{ runs: WorkflowRunSummary[] }>(`/api/runs`),
+  getRun: (id: string) => req<WorkflowRunDetail>(`/api/runs/${id}`),
+  decideApproval: (id: string, decision: "approve" | "deny") =>
+    req(`/api/approvals/${id}/${decision}`, { method: "POST" }),
+  cluster: () => req<Record<string, unknown>>(`/api/cluster`),
+  preflight: (level: string) =>
+    req<Record<string, unknown>>(`/api/eval/preflight`, {
+      method: "POST", body: JSON.stringify({ level }),
+    }),
+  evalCatalog: () => req<{ available: boolean; counts?: Record<string, unknown> }>(`/api/eval/catalog`),
+  evalSamples: () => req<{ samples: EvalSample[] }>(`/api/eval/samples`),
+  evalRun: (body: EvalRunRequest) =>
+    req<EvalRunResponse>(`/api/eval/run`, { method: "POST", body: JSON.stringify(body) }),
+  evalRuns: () => req<{ runs: EvalRunRecord[] }>(`/api/eval/runs`),
+  evalRunDetail: (id: string) => req<{ summary: unknown; report: unknown }>(`/api/eval/runs/${id}`),
+  evalReplay: (bundle: string) =>
+    req<{ output: string }>(`/api/eval/replay`, { method: "POST", body: JSON.stringify({ bundle }) }),
+  pentestTools: () => req<{ tools: PentestTool[] }>(`/api/pentest/tools`),
+  pentestSkills: () => req<{ skills: { name: string; description: string; path: string }[] }>(`/api/pentest/skills`),
+  pentestProfiles: () => req<{ profiles: { name: string; base_url: string; kind: string }[] }>(`/api/pentest/llm-profiles`),
+  pentestCreateTask: (body: Record<string, unknown>) =>
+    req<{ task_id: string; intents: number }>(`/api/pentest/tasks`, { method: "POST", body: JSON.stringify(body) }),
+  pentestTasks: () => req<{ tasks: Record<string, unknown>[] }>(`/api/pentest/tasks`),
+  pentestTask: (id: string) => req<{ task: PentestTask }>(`/api/pentest/tasks/${id}`),
+  pentestStart: (id: string) => req(`/api/pentest/tasks/${id}/start`, { method: "POST" }),
+  pentestPause: (id: string) => req(`/api/pentest/tasks/${id}/pause`, { method: "POST" }),
+  pentestFindings: () => req<{ findings: PentestFinding[] }>(`/api/pentest/findings`),
+  pentestRetest: (id: string) =>
+    req(`/api/pentest/findings/${id}/retest`, { method: "POST", body: "{}" }),
+  pentestAssets: () => req<{ assets: PentestAsset[] }>(`/api/pentest/assets`),
+  pentestTraffic: () => req<{ traffic: TrafficEntry[] }>(`/api/pentest/traffic`),
+  pentestClearTraffic: () => req(`/api/pentest/traffic`, { method: "DELETE" }),
+  securityStatus: () =>
+    req<{ reachable: boolean; status?: number; url: string; product: string }>(`/api/security/status`),
+  eventsSource: () => new EventSource(`${API_BASE}/api/runs/stream`),
+};
+
+export function parseEvents(e: MessageEvent): RunEvent | null {
+  try { return JSON.parse(e.data) as RunEvent; } catch { return null; }
+}
+
+/** Offline fallback mirroring fox-core::nl_to_workflow's keyword planner. */
+export function localPalette(text: string): AgentWorkflow {
+  const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "workflow";
+  const airgapped = /no network|airgap|offline/i.test(text);
+  return {
+    ...structuredClone(HELLO_WORKFLOW),
+    metadata: { name: slug, description: text, tags: ["generated", "palette"] },
+    trigger: /watch|monitor/i.test(text)
+      ? { type: "fs_watch", path: "~/Downloads", glob: "*.pdf" }
+      : { type: "manual" },
+    policy: {
+      spectrum_level: airgapped ? "L1" : "L2",
+      network: airgapped ? "airgapped" : "lan_only",
+      eval_gate: { require_preflight: true },
+    },
+  };
+}

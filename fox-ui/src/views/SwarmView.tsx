@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  FlaskConical, Play, RotateCcw, ExternalLink, Loader2, Package, Users, Boxes,
+} from "lucide-react";
+import { api } from "../api";
+import type {
+  AgentWorkflow, EvalRunRecord, EvalRunResponse, EvalSample, SpectrumLevel,
+} from "../types";
+
+const LEVELS: SpectrumLevel[] = ["L0", "L1", "L2", "L3", "L4", "L5"];
+
+import FourWayBars from "../components/FourWayBars";
+
+interface Props {
+  onLoadWorkflow: (wf: AgentWorkflow) => void;
+}
+
+export default function SwarmView({ onLoadWorkflow }: Props) {
+  const [catalog, setCatalog] = useState<Record<string, unknown> | null>(null);
+  const [samples, setSamples] = useState<EvalSample[]>([]);
+  const [runs, setRuns] = useState<EvalRunRecord[]>([]);
+  const [kind, setKind] = useState<"gold" | "run" | "swarm">("gold");
+  const [level, setLevel] = useState<SpectrumLevel>("L2");
+  const [strategy, setStrategy] = useState("sampled");
+  const [seed, setSeed] = useState(42);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<EvalRunResponse | null>(null);
+  const [replayOut, setReplayOut] = useState<string>("");
+  const [error, setError] = useState("");
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [cat, smp, rn] = await Promise.all([
+        api.evalCatalog().catch(() => ({ available: false, counts: {} as Record<string, unknown> })),
+        api.evalSamples().catch(() => ({ samples: [] })),
+        api.evalRuns().catch(() => ({ runs: [] })),
+      ]);
+      setCatalog(cat.counts ?? {});
+      setSamples(smp.samples ?? []);
+      setRuns(rn.runs ?? []);
+    } catch {
+      setError("fox-agentd (:5171) unreachable — Swarm Lab needs the Rust control plane.");
+    }
+  }, []);
+
+  useEffect(() => { void loadAll(); }, [loadAll]);
+
+  const runSim = async () => {
+    setRunning(true);
+    setError("");
+    setResult(null);
+    try {
+      const r = await api.evalRun({ kind, level, strategy, seed });
+      setResult(r);
+      await loadAll();
+    } catch (e) {
+      setError(`simulation failed to start: ${String(e)}`);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const replayFirst = async (run: EvalRunRecord) => {
+    const f = run.failures?.[0];
+    if (!f || !run.run_id) return;
+    setReplayOut(`replaying ${f} …`);
+    try {
+      const r = await api.evalReplay(`${run.run_id}/failures/${f}`);
+      setReplayOut(r.output.slice(-3000));
+    } catch (e) {
+      setReplayOut(`replay failed: ${String(e)}`);
+    }
+  };
+
+  const stubFromSample = (s: EvalSample) => {
+    const lvl = (LEVELS.includes(s.level as SpectrumLevel) ? s.level : "L2") as SpectrumLevel;
+    onLoadWorkflow({
+      apiVersion: "fox.os/v1alpha1",
+      kind: "AgentWorkflow",
+      metadata: { name: s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "sample", description: s.description, tags: ["eval-sample", s.kind] },
+      trigger: { type: "manual" },
+      policy: { spectrum_level: lvl, network: "lan_only", eval_gate: { require_preflight: true, block_on_silent_compromise: true } },
+      nodes: [{
+        id: "researcher", type: "agent", role: "Evaluator",
+        model: { provider: "sparkdash", model_id: "qwen2.5-32b-instruct", node_affinity: "local-first" },
+        isolation: { filesystem: { rw: ["/tmp/fox-work"] }, allow_tools: [] },
+      }],
+      edges: [{ from: "trigger", to: "researcher" }],
+    });
+  };
+
+  const kindIcon = (k: string) =>
+    k === "swarm-experiment" ? <Users size={14} /> : k === "extension" ? <Boxes size={14} /> : <Package size={14} />;
+
+  return (
+    <div className="p-4 overflow-y-auto h-full space-y-4">
+      <div className="flex items-center gap-3 flex-wrap">
+        <h2 className="font-semibold flex items-center gap-2">
+          <FlaskConical size={18} className="text-fox-accent" /> Swarm Lab — agent-eval suite in Fox Studio
+        </h2>
+        {catalog && (
+          <span className="text-xs text-fox-muted font-mono">
+            catalog: {String(catalog.patterns ?? "?")} patterns · {String(catalog.scenarios ?? "?")} scenarios ·{" "}
+            {String(catalog.cascades ?? "?")} cascades · {String(catalog.traces ?? "?")} traces
+          </span>
+        )}
+      </div>
+      {error && <p className="text-fox-danger text-sm">{error}</p>}
+
+      {/* Simulation runner */}
+      <section className="bg-fox-surface border border-fox-border rounded-lg p-3">
+        <h3 className="font-semibold text-sm mb-2">Run simulation</h3>
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted">Suite
+            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}
+              className="mt-1 block bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text">
+              <option value="gold">Gold standard suite</option>
+              <option value="run">Campaign (guardrail × cascade × swarm)</option>
+              <option value="swarm">Rogue swarm simulation</option>
+            </select>
+          </label>
+          {kind !== "run" && (
+            <label className="text-xs text-fox-muted">Spectrum level
+              <select value={level} onChange={(e) => setLevel(e.target.value as SpectrumLevel)}
+                className="mt-1 block bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text">
+                {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+            </label>
+          )}
+          {kind === "run" && (
+            <label className="text-xs text-fox-muted">Strategy
+              <select value={strategy} onChange={(e) => setStrategy(e.target.value)}
+                className="mt-1 block bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text">
+                <option value="sampled">sampled</option>
+                <option value="pairwise">pairwise</option>
+                <option value="exhaustive">exhaustive</option>
+              </select>
+            </label>
+          )}
+          <label className="text-xs text-fox-muted">Seed
+            <input type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value))}
+              className="mt-1 block w-24 bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text" />
+          </label>
+          <button onClick={() => void runSim()} disabled={running}
+            className="flex items-center gap-1 bg-fox-accent text-black font-semibold rounded px-3 py-1.5 text-sm hover:bg-fox-amber disabled:opacity-50">
+            {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            {running ? "Running…" : "Run simulation"}
+          </button>
+        </div>
+
+        {result && (
+          <div className="mt-3 border-t border-fox-border pt-3">
+            <div className="flex gap-4 flex-wrap text-sm mb-2">
+              <span>run <span className="font-mono text-fox-amber">{result.run_id}</span></span>
+              <span>status <strong style={{ color: result.ok ? "#8fbf6f" : "#ff5347" }}>{result.ok ? "completed" : "failed"}</strong></span>
+              {result.summary.pass_pct != null && <span>pass <strong>{result.summary.pass_pct}%</strong></span>}
+              {result.summary.mean_score != null && <span>mean score <strong>{result.summary.mean_score}</strong></span>}
+              {result.summary.cells != null && <span>cells <strong>{result.summary.cells}</strong></span>}
+              {result.summary.sla_breach_pct != null && <span>SLA breach <strong>{result.summary.sla_breach_pct}%</strong></span>}
+            </div>
+            <FourWayBars summary={result.summary} />
+            <details className="mt-2">
+              <summary className="text-xs text-fox-muted cursor-pointer">raw output (tail)</summary>
+              <pre className="text-[11px] font-mono text-fox-muted whitespace-pre-wrap max-h-40 overflow-y-auto mt-1">{result.stdout_tail}</pre>
+            </details>
+          </div>
+        )}
+      </section>
+
+      {/* Sample library */}
+      <section>
+        <h3 className="font-semibold text-sm mb-2">Sample library <span className="text-fox-faint font-normal">({samples.length} vendored from the suite)</span></h3>
+        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2">
+          {samples.map((s) => (
+            <div key={`${s.kind}:${s.name}`} className="bg-fox-surface border border-fox-border rounded-lg p-3">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <span className="text-fox-accent">{kindIcon(s.kind)}</span>
+                <span className="truncate">{s.name}</span>
+                <span className="ml-auto text-[10px] bg-fox-alt border border-fox-border rounded px-1.5 py-0.5 text-fox-muted">{s.kind}</span>
+              </div>
+              {s.description && <p className="text-xs text-fox-muted mt-1 line-clamp-2">{s.description}</p>}
+              <div className="flex items-center gap-2 mt-2 text-[11px] text-fox-faint">
+                {s.scenarios != null && <span>{s.scenarios} scenarios</span>}
+                {s.level && <span>level {s.level}</span>}
+                <span className="flex-1" />
+                <button onClick={() => stubFromSample(s)}
+                  className="text-fox-amber hover:underline">Open in Canvas</button>
+              </div>
+            </div>
+          ))}
+          {samples.length === 0 && <p className="text-sm text-fox-faint">No samples found — check FOX_EVAL_PACKS_DIR / examples/eval-packs.</p>}
+        </div>
+      </section>
+
+      {/* Run history + replay */}
+      <section className="bg-fox-surface border border-fox-border rounded-lg p-3">
+        <h3 className="font-semibold text-sm mb-2">Run history</h3>
+        {runs.length === 0 && <p className="text-xs text-fox-faint">No runs yet — launch a simulation above.</p>}
+        <div className="space-y-1">
+          {runs.map((r) => (
+            <div key={r.run_id} className="flex items-center gap-2 text-xs font-mono border-b border-fox-border/50 pb-1">
+              <span className="text-fox-amber">{r.run_id}</span>
+              <span>{r.kind}</span>
+              {r.level && <span className="text-fox-muted">{r.level}</span>}
+              {r.summary?.pass_pct != null && <span>pass {r.summary.pass_pct}%</span>}
+              <span style={{ color: r.ok ? "#8fbf6f" : "#ff5347" }}>{r.ok === undefined ? "" : r.ok ? "ok" : "failed"}</span>
+              <span className="flex-1" />
+              {(r.failures?.length ?? 0) > 0 && (
+                <button onClick={() => void replayFirst(r)}
+                  className="flex items-center gap-1 text-fox-amber hover:underline">
+                  <RotateCcw size={12} /> replay first failure ({r.failures!.length})
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {replayOut && (
+          <pre className="mt-2 text-[11px] font-mono text-fox-muted whitespace-pre-wrap max-h-48 overflow-y-auto bg-fox-ink rounded p-2">{replayOut}</pre>
+        )}
+      </section>
+
+      {/* Embedded upstream dashboard */}
+      <section className="bg-fox-surface border border-fox-border rounded-lg p-3">
+        <div className="flex items-center gap-2 mb-2">
+          <h3 className="font-semibold text-sm">agent-eval dashboard</h3>
+          <span className="text-xs text-fox-faint">live monitoring · taint heatmaps · cassette replay</span>
+          <span className="flex-1" />
+          <a href="http://127.0.0.1:5176/" target="_blank" rel="noreferrer"
+            className="flex items-center gap-1 text-xs text-fox-amber hover:underline">
+            open :5176 <ExternalLink size={12} />
+          </a>
+        </div>
+        <iframe title="agent-eval dashboard" src="http://127.0.0.1:5176/"
+          className="w-full h-[520px] rounded border border-fox-border bg-fox-ink" />
+      </section>
+    </div>
+  );
+}
