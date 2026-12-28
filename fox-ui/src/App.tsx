@@ -49,6 +49,7 @@ export default function App() {
     try { localStorage.setItem("fox.workflow", JSON.stringify(workflow)); } catch { /* quota */ }
   }, [workflow]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [runId, setRunId] = useState<string | null>(null);
@@ -92,7 +93,24 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+        return;
       }
+      if (e.altKey && /^[1-7]$/.test(e.key)) {
+        const nav = NAV[Number(e.key) - 1];
+        if (nav) {
+          e.preventDefault();
+          setView(nav.id);
+        }
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" || target.isContentEditable);
+      if (!typing && e.key === "?") {
+        e.preventDefault();
+        setShowShortcuts((v) => !v);
+      }
+      if (e.key === "Escape") setShowShortcuts(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -194,6 +212,26 @@ export default function App() {
         onNavigate={(v) => setView(v as View)}
         onRunCurrent={() => void startRun()}
       />
+
+      {showShortcuts && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setShowShortcuts(false)}>
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-5 w-[440px] max-w-[92vw]" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-semibold mb-3">Keyboard shortcuts</h3>
+            <div className="space-y-1.5 text-sm font-mono">
+              <div className="flex justify-between"><span className="text-fox-muted">Command palette</span><span>Ctrl+Space</span></div>
+              {NAV.map((n, i) => (
+                <div key={n.id} className="flex justify-between">
+                  <span className="text-fox-muted">Go to {n.label}</span><span>Alt+{i + 1}</span>
+                </div>
+              ))}
+              <div className="flex justify-between"><span className="text-fox-muted">This overlay</span><span>?</span></div>
+              <div className="flex justify-between"><span className="text-fox-muted">Close overlay</span><span>Esc</span></div>
+            </div>
+            <button onClick={() => setShowShortcuts(false)}
+              className="mt-4 text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:bg-fox-high">Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
