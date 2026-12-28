@@ -161,6 +161,24 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
     const el = listRef.current;
     if (el && autoScroll && !frozen) el.scrollTop = el.scrollHeight;
   }, [displayEvents, autoScroll, frozen]);
+
+  const nodeDurations = useMemo(() => {
+    const span = new Map<string, { first: number; last: number }>();
+    for (const e of effectiveEvents) {
+      const t = Date.parse(e.ts);
+      if (Number.isNaN(t)) continue;
+      const cur = span.get(e.node_id);
+      if (!cur) span.set(e.node_id, { first: t, last: t });
+      else {
+        cur.first = Math.min(cur.first, t);
+        cur.last = Math.max(cur.last, t);
+      }
+    }
+    return [...span.entries()]
+      .map(([id, s]) => ({ id, secs: (s.last - s.first) / 1000 }))
+      .sort((a, b) => b.secs - a.secs);
+  }, [effectiveEvents]);
+  const maxDur = Math.max(1, ...nodeDurations.map((d) => d.secs));
   const pending = approvals.filter((a) => a.status === "pending");
   const latestByNode = new Map<string, RunEvent>();
   for (const e of effectiveEvents) latestByNode.set(e.node_id, e);
@@ -194,6 +212,21 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
         <div className="px-4 py-2 border-b border-fox-border bg-fox-ink/40">
           <Topology workflow={effectiveWorkflow} events={effectiveEvents} />
         </div>
+
+        {nodeDurations.length > 0 && (
+          <div className="px-4 py-2 border-b border-fox-border space-y-1">
+            <div className="text-[11px] text-fox-muted uppercase tracking-wide">node durations (first→last event)</div>
+            {nodeDurations.map((d) => (
+              <div key={d.id} className="flex items-center gap-2 text-[11px] font-mono">
+                <span className="w-28 shrink-0 truncate text-fox-amber">{d.id}</span>
+                <div className="flex-1 h-2.5 bg-fox-alt border border-fox-border rounded overflow-hidden">
+                  <div className="h-full" style={{ width: `${Math.max(2, (d.secs / maxDur) * 100)}%`, background: "#ff7a29" }} />
+                </div>
+                <span className="w-16 shrink-0 text-right text-fox-muted">{d.secs < 1 ? `${Math.round(d.secs * 1000)}ms` : `${d.secs.toFixed(1)}s`}</span>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="px-4 py-2 flex gap-2 flex-wrap border-b border-fox-border">
           {[...latestByNode.entries()].map(([node, ev]) => (
