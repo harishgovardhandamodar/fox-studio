@@ -1,0 +1,50 @@
+# AOS SRS v1.0 — Traceability Matrix
+
+Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-ui`) and to external Fox OS runtime components where enforcement lives.
+
+## Codebase anchors
+
+| Anchor | Where |
+|---|---|
+| `SpectrumLevel` (L0..L5), `Policy`, `IsolationPolicy`, `EvalGate`, `AgentWorkflow::validate` | `fox-core/src/lib.rs` |
+| REST/SSE control plane, approvals, runs, preflight, eval catalog, security status | `fox-agentd/src/main.rs` (`app()` router, ~L2409) |
+| Workflow canvas, live run view, swarm/eval/cluster/logs views | `fox-ui/src/views/`, `fox-ui/src/App.tsx`, `fox-ui/src/api.ts` |
+| Tauri native shell + web-mode dist | `fox-ui/src-tauri/`, `fox-ui/dist/` |
+
+## Requirement mapping
+
+| Requirement | Baseline anchor | Status | Follow-up |
+|---|---|---|---|
+| REQ-ISO-01 | `fox_core::SpectrumLevel`, `Policy` | Partial | Dynamic level resolver driven by trust score + criticality; tests. |
+| REQ-ISO-02 | Fox OS Python `fox-agentd` sandbox launcher (external) | Partial | Strict `bwrap` profile + negative FS/network tests. |
+| REQ-ISO-03 | Fox OS nftables UID/cgroup fencing (external) | Partial | Default-DROP rules + RFC1918/Tailscale allowlist conformance tests. |
+| REQ-ISO-04 | — | Gap | Firecracker/qemu L4/L5 runner; cgroup v2 + seccomp + AppArmor. |
+| REQ-ISO-05 | `IsolationPolicy` | Gap | Hash-address profiles, include profile hash in `RunRecord`. |
+| REQ-SWARM-01 | `NodeKind::McpTool`, UDS control plane | Partial | Formal A2A/MCP UDS envelope + peercred/mTLS auth. |
+| REQ-SWARM-02 | — | Gap | Capability token issue/attenuate/expire/revoke model. |
+| REQ-SWARM-03 | — | Gap | Signed module format + local keyring verification. |
+| REQ-SWARM-04 | `/api/runs/stream`, `/api/cluster` | Partial | Swarm topology + resource rollup SSE fields. |
+| REQ-SWARM-05 | — | Gap | `max_agents`, `max_depth`, `max_fanout`, budget checks. |
+| REQ-SAFE-01 | `/api/eval/preflight`, `EvalGate` | Partial | Make pre-flight compulsory before run promotion. |
+| REQ-SAFE-02 | `/api/logs`, `/api/metrics` | Gap | eBPF probes (Tetragon/Cilium) + anomaly policy engine. |
+| REQ-SAFE-03 | `/api/approvals`, `ApprovalGate` | Partial | Policy-driven HITL triggers for all high-criticality classes. |
+| REQ-SAFE-04 | — | Gap | Atomic kill-switch orchestrator: nftables + cgroup.freeze + SIGKILL + token revoke. |
+| REQ-SAFE-05 | `RunRecord` persistence (`~/.local/share/fox/runs`) | Gap | Forensic snapshot + append-only hash-chained ledger entry. |
+| REQ-SAFE-06 | — | Gap | Bounded SLA timers + idempotent kill-switch retry tests. |
+| REQ-PRIV-01 | `NetworkMode`, `Policy` | Partial | Kernel default-deny WAN + per-workflow approval. |
+| REQ-PRIV-02 | Pentest traffic proxy (`/api/pentest/traffic`) | Gap | `fox-proxy` DLP/PII redaction for approved WAN egress. |
+| REQ-PRIV-03 | `FilesystemScope` | Gap | Scrubbed env + read-only tmpfs secret injection. |
+| REQ-PRIV-04 | `RunEvent` | Partial | Hash-only payload policy + automated secret-scan. |
+| REQ-OBS-01 | `state_dir()` / runs JSON | Gap | Hash-chained append-only ledger (`/var/lib/aos/ledger` or `FOX_LEDGER_DIR`) + verifier. |
+| REQ-OBS-02 | — | Gap | Taint Heatmap view driven by ledger/anomaly signals. |
+| REQ-OBS-03 | `/api/health`, `/api/metrics`, `/api/logs`, `/api/runs/stream` | Partial | Versioned event schemas + compatibility tests. |
+| REQ-OBS-04 | `RunRecord` | Partial | Add manifest/policy/model hashes to persisted run record. |
+
+## Suggested implementation order
+
+1. **REQ-OBS-01 / REQ-SAFE-05 / REQ-SAFE-04**: hash-chained ledger + atomic kill switch (highest safety leverage; also produces evidence for every other requirement).
+2. **REQ-SWARM-02 / REQ-SWARM-03 / REQ-SWARM-05**: scoped capability tokens, signed extensions, swarm bounds.
+3. **REQ-ISO-05 / REQ-ISO-01**: profile hashing + dynamic isolation-level assignment.
+4. **REQ-SAFE-01 / REQ-SAFE-03 enforcement**: compulsory preflight + policy-driven HITL expansion.
+5. **REQ-ISO-04 / REQ-SAFE-02 / REQ-PRIV-02**: microVM backend, eBPF probes, redaction proxy (kernel-level work).
+6. **REQ-OBS-02 / REQ-SWARM-04**: UI taint heatmap + swarm telemetry stream.

@@ -37,6 +37,19 @@ cargo tauri build                  # release binary/bundles
 In Fox OS the desktop entry launches the Tauri binary (`fox-ui`); the
 image's primary path is web mode through fox-agentd.
 
+## Build (macOS / Apple Silicon)
+
+Native arm64 `.app` + `.dmg` (WKWebView/Metal on macOS 13+):
+`./scripts/build-macos-arm64.sh` on a Mac. See [docs/MACOS.md](docs/MACOS.md)
+for Xcode/rustup prerequisites, launchd setup for `fox-agentd`, and signing.
+macOS builds cannot be cross-compiled from Linux.
+
+## AOS System Requirements (branch `aos-srs-foundation`)
+
+- [AOS SRS v1.0](docs/srs/AOS-SRS-v1.md) — full requirements specification.
+- [Machine-readable registry](docs/srs/requirements.yaml) — `REQ-*` IDs, priorities, status.
+- [Traceability matrix](docs/srs/TRACEABILITY.md) — mapping to Fox Studio code and follow-up work.
+
 ## Relation to Fox OS
 
 Fox OS (`../fox-os`) treats this repo like its other sibling checkouts:

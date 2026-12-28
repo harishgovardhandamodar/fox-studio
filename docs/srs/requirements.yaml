@@ -1,0 +1,144 @@
+# Machine-readable AOS SRS v1.0 requirement registry.
+# status: specified | partially_implemented | gap
+# priority: MUST | SHOULD
+version: "1.0"
+baseline: "Fox OS architecture (fox-core, fox-agentd, fox-ui)"
+
+requirements:
+  - id: REQ-ISO-01
+    category: isolation
+    priority: MUST
+    title: Tiered isolation L0-L5
+    status: partially_implemented
+    notes: "SpectrumLevel L0..L5 exists in fox-core; dynamic assignment by trust/criticality pending."
+  - id: REQ-ISO-02
+    category: isolation
+    priority: MUST
+    title: Ephemeral tmpfs-only L0/L1
+    status: partially_implemented
+    notes: "bwrap runner path exists in Fox OS daemon; strict negative tests pending."
+  - id: REQ-ISO-03
+    category: isolation
+    priority: MUST
+    title: nftables network fencing for L2/L3
+    status: partially_implemented
+    notes: "Default-drop UID/cgroup fence in Fox OS policy; allowlist conformance tests pending."
+  - id: REQ-ISO-04
+    category: isolation
+    priority: MUST
+    title: Hardware-backed L4/L5 (microVM/slice + cgroup v2 + seccomp + MAC)
+    status: gap
+    notes: "Firecracker/qemu L5 documented but not wired."
+  - id: REQ-ISO-05
+    category: isolation
+    priority: MUST
+    title: Declarative hash-addressed isolation profiles
+    status: gap
+
+  - id: REQ-SWARM-01
+    category: swarm
+    priority: MUST
+    title: Native secure A2A/MCP over UDS or mTLS gRPC
+    status: partially_implemented
+    notes: "UDS control plane + MCP tool nodes exist; formal A2A token/transport spec pending."
+  - id: REQ-SWARM-02
+    category: swarm
+    priority: MUST
+    title: Hierarchical swarm with scoped time-bound capability tokens
+    status: gap
+  - id: REQ-SWARM-03
+    category: swarm
+    priority: MUST
+    title: Cryptographically signed extension modules + keyring verification
+    status: gap
+  - id: REQ-SWARM-04
+    category: swarm
+    priority: MUST
+    title: Real-time swarm SSE telemetry (topology, routing, resources)
+    status: partially_implemented
+    notes: "SSE run events + cluster view exist; topology/resource rollup stream pending."
+  - id: REQ-SWARM-05
+    category: swarm
+    priority: MUST
+    title: Bounded swarm expansion (max_agents/depth/fanout/budget)
+    status: gap
+
+  - id: REQ-SAFE-01
+    category: safety
+    priority: MUST
+    title: Compulsory pre-flight evaluation gate
+    status: partially_implemented
+    notes: "agent-eval preflight endpoint exists; enforce on run promotion."
+  - id: REQ-SAFE-02
+    category: safety
+    priority: MUST
+    title: Real-time eBPF behavioral monitoring
+    status: gap
+    notes: "Tetragon/Cilium integration not yet present."
+  - id: REQ-SAFE-03
+    category: safety
+    priority: MUST
+    title: HITL gate for high-criticality actions
+    status: partially_implemented
+    notes: "Approval queue exists; expand action classes + policy triggers."
+  - id: REQ-SAFE-04
+    category: safety
+    priority: MUST
+    title: Atomic multi-tier Hard Kill Switch (fence, freeze, kill, revoke)
+    status: gap
+  - id: REQ-SAFE-05
+    category: safety
+    priority: MUST
+    title: Kill-switch forensics snapshot + hash-chained ledger entry
+    status: gap
+  - id: REQ-SAFE-06
+    category: safety
+    priority: SHOULD
+    title: Bounded SLA & idempotent kill-switch actions
+    status: gap
+
+  - id: REQ-PRIV-01
+    category: privacy
+    priority: MUST
+    title: Local-first inference default; kernel-level WAN deny by default
+    status: partially_implemented
+    notes: "Local model routing exists; kernel default-deny egress pending."
+  - id: REQ-PRIV-02
+    category: privacy
+    priority: MUST
+    title: Mandatory redaction proxy (fox-proxy) for approved WAN egress
+    status: gap
+  - id: REQ-PRIV-03
+    category: privacy
+    priority: MUST
+    title: No inherited host env; scoped read-only tmpfs secrets, wiped on exit
+    status: gap
+  - id: REQ-PRIV-04
+    category: privacy
+    priority: MUST
+    title: No prompts/secrets in logs or ledger (hash-only sensitive data)
+    status: partially_implemented
+    notes: "Hash-only ledger design specified; enforce with log scans."
+
+  - id: REQ-OBS-01
+    category: observability
+    priority: MUST
+    title: Append-only hash-chained audit ledger with verifier
+    status: gap
+  - id: REQ-OBS-02
+    category: observability
+    priority: SHOULD
+    title: Taint Heatmap dashboard
+    status: gap
+  - id: REQ-OBS-03
+    category: observability
+    priority: MUST
+    title: Versioned health/metrics/logs/SSE schemas
+    status: partially_implemented
+    notes: "/api/health, /api/metrics, /api/logs, /api/runs/stream exist."
+  - id: REQ-OBS-04
+    category: observability
+    priority: MUST
+    title: Reproducible run records (manifest/policy hashes, tools, approvals)
+    status: partially_implemented
+    notes: "RunRecord persists workflow + events; profile/model hashes pending."
