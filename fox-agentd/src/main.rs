@@ -41,6 +41,7 @@ struct RunRecord {
 
 #[derive(Clone)]
 struct AppState {
+    started: std::time::Instant,
     events: broadcast::Sender<RunEvent>,
     approvals: Arc<Mutex<HashMap<String, ApprovalRequest>>>,
     approval_senders: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
@@ -417,6 +418,72 @@ async fn decide_approval(
     } else {
         (StatusCode::NOT_FOUND, Json(json!({"error": "no pending approval"}))).into_response()
     }
+}
+
+/// Aggregate counters for the Studio KPI cards (roadmap item 13).
+async fn metrics(State(state): State<AppState>) -> Json<Value> {
+    let mut runs_by_status: std::collections::HashMap<String, usize> = Default::default();
+    let mut events_total = 0usize;
+    if let Ok(runs) = state.runs.lock() {
+        for r in runs.values() {
+            *runs_by_status.entry(r.status.clone()).or_default() += 1;
+            events_total += r.events.len();
+        }
+    }
+    let mut tasks_by_status: std::collections::HashMap<String, usize> = Default::default();
+    let mut findings_by_severity: std::collections::HashMap<String, usize> = Default::default();
+    let mut findings_total = 0usize;
+    let mut tokens_used = 0u64;
+    if let Ok(tasks) = state.pentest_tasks.lock() {
+        for t in tasks.values() {
+            *tasks_by_status.entry(t.status.clone()).or_default() += 1;
+            tokens_used += t.tokens_used;
+            findings_total += t.findings.len();
+            for f in &t.findings {
+                *findings_by_severity.entry(f.severity.clone()).or_default() += 1;
+            }
+        }
+    }
+    let (approvals_pending, approvals_total) = {
+        let m = state.approvals.lock().await;
+        (
+            m.values().filter(|a| matches!(&a.status, ApprovalStatus::Pending)).count(),
+            m.len(),
+        )
+    };
+    let traffic_len = state.traffic.lock().map(|t| t.len()).unwrap_or(0);
+    // Eval aggregates from persisted run sidecars (same dir as /api/eval/runs).
+    let mut eval_runs = 0usize;
+    let mut pass_sum = 0.0f64;
+    let mut pass_n = 0usize;
+    if let Ok(rd) = std::fs::read_dir(eval_runs_dir()) {
+        for e in rd.flatten() {
+            if !e.path().is_dir() { continue; }
+            eval_runs += 1;
+            if let Ok(t) = std::fs::read_to_string(e.path().join("summary.json")) {
+                if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                    let p = v.get("pass_pct")
+                        .or_else(|| v.get("summary").and_then(|s| s.get("pass_pct")))
+                        .and_then(|x| x.as_f64());
+                    if let Some(p) = p { pass_sum += p; pass_n += 1; }
+                }
+            }
+        }
+    }
+    Json(json!({
+        "uptime_secs": state.started.elapsed().as_secs(),
+        "runs_by_status": runs_by_status,
+        "events_total": events_total,
+        "pentest_tasks_by_status": tasks_by_status,
+        "findings_total": findings_total,
+        "findings_by_severity": findings_by_severity,
+        "pentest_tokens_used": tokens_used,
+        "approvals_pending": approvals_pending,
+        "approvals_total": approvals_total,
+        "traffic_entries": traffic_len,
+        "eval_runs_total": eval_runs,
+        "eval_pass_pct_avg": if pass_n > 0 { Some((pass_sum / pass_n as f64 * 10.0).round() / 10.0) } else { None },
+    }))
 }
 
 async fn cluster(State(state): State<AppState>) -> Json<Value> {
@@ -2023,6 +2090,7 @@ fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/api/health", get(healthz))
+        .route("/api/metrics", get(metrics))
         .route("/api/workflows", get(list_workflows).post(save_workflow))
         .route("/api/workflows/validate", post(validate_workflow))
         .route("/api/workflows/{name}/run", post(run_named))
@@ -2068,6 +2136,7 @@ async fn main() -> anyhow::Result<()> {
     let bind = std::env::var("FOX_AGENTD_HTTP").unwrap_or_else(|_| "127.0.0.1:5171".into());
     let (tx, _rx) = broadcast::channel::<RunEvent>(1024);
     let state = AppState {
+        started: std::time::Instant::now(),
         events: tx,
         approvals: Arc::new(Mutex::new(HashMap::new())),
         approval_senders: Arc::new(Mutex::new(HashMap::new())),
