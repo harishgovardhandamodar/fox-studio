@@ -3,7 +3,8 @@ import { ShieldAlert, Check, X, Activity, History, Pause, Play } from "lucide-re
 import type {
   AgentWorkflow, ApprovalRequest, RunEvent, Plane, WorkflowRunDetail, WorkflowRunSummary,
 } from "../types";
-import { api } from "../api";
+import { api, type ReplaySession } from "../api";
+import ReplayTimeline from "../components/ReplayTimeline";
 
 const PLANE_COLORS: Record<Plane, string> = {
   thinking: "#b79ced",
@@ -115,6 +116,8 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
   const [query, setQuery] = useState("");
   const [frozen, setFrozen] = useState<RunEvent[] | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [recordedSession, setRecordedSession] = useState<ReplaySession | null>(null);
   const [hudWallet, setHudWallet] = useState<{ spent: number; total: number; state: string } | null>(null);
   const [hudCritic, setHudCritic] = useState<{ score: number; verdict: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -130,6 +133,17 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
     const label = s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
     return { label, overdue: s > 300, warn: s >= 60 && s <= 300 };
   };
+
+  // Recorded replay manifest (model-router cache) when available.
+  useEffect(() => {
+    let alive = true;
+    const target = detail?.run_id ?? runId;
+    if (!target) { setRecordedSession(null); return; }
+    api.aosReplay(target)
+      .then((s) => { if (alive) setRecordedSession(s); })
+      .catch(() => { if (alive) setRecordedSession(null); });
+    return () => { alive = false; };
+  }, [runId, detail?.run_id]);
 
   const loadRuns = useCallback(async () => {
     try {
@@ -175,6 +189,31 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
 
   const effectiveEvents = detail ? detail.events : events.filter((e) => !runId || e.run_id === runId);
   const effectiveWorkflow = detail?.workflow ?? workflow;
+
+  // Event-synthesized replay session (fallback when nothing was recorded).
+  const synthesizedSession = useMemo<ReplaySession>(() => ({
+    session_id: detail?.run_id ?? runId ?? "live",
+    workflow_name: detail?.workflow_name ?? workflow.metadata.name,
+    total_steps: effectiveEvents.length,
+    total_tokens: hudWallet?.spent ?? 0,
+    total_duration_ms: effectiveEvents.length > 1
+      ? Math.max(0, Date.parse(effectiveEvents[effectiveEvents.length - 1].ts) - Date.parse(effectiveEvents[0].ts))
+      : 0,
+    kill_reason: null,
+    steps: effectiveEvents.map((e, i) => ({
+      step_id: i,
+      timestamp: Date.parse(e.ts) / 1000 || 0,
+      node_id: e.node_id,
+      node_type: e.kind,
+      action: e.kind,
+      llm_request_hash: "",
+      llm_response_preview: e.message.slice(0, 300),
+      duration_ms: i + 1 < effectiveEvents.length
+        ? Math.max(0, Date.parse(effectiveEvents[i + 1].ts) - Date.parse(e.ts))
+        : 0,
+      token_cost: 0,
+    })),
+  }), [effectiveEvents, detail, runId, workflow.metadata.name, hudWallet]);
 
   const kinds = useMemo(
     () => [...new Set(effectiveEvents.map((e) => e.kind))].sort(),
@@ -290,9 +329,20 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
                 </strong>
               ) : <span className="text-fox-faint">no assessment yet</span>}
             </span>
+            <button onClick={() => setReplayOpen(!replayOpen)}
+              className={`flex items-center gap-1 rounded px-2 py-1 border text-xs font-semibold ${
+                replayOpen ? "bg-fox-accent text-black border-fox-accent" : "bg-fox-alt border-fox-border hover:bg-fox-high"}`}>
+              🕰 Replay
+            </button>
             <span className="ml-auto text-fox-faint font-mono" title="Change-detected snapshot stream from fox-agentd">
               /sse/execution/{(detail?.run_id ?? runId ?? "")}
             </span>
+          </div>
+        )}
+
+        {replayOpen && effectiveEvents.length > 0 && (
+          <div className="px-4 py-2 border-b border-fox-border">
+            <ReplayTimeline session={recordedSession ?? synthesizedSession} />
           </div>
         )}
 

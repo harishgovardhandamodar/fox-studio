@@ -140,6 +140,28 @@ export interface AosTrust {
   ledger: { verified: boolean; count: number; tip_hash: string };
 }
 
+export interface ReplayStep {
+  step_id: number;
+  timestamp: number;
+  node_id: string;
+  node_type: string;
+  action: string;
+  llm_request_hash: string;
+  llm_response_preview: string;
+  duration_ms: number;
+  token_cost: number;
+}
+
+export interface ReplaySession {
+  session_id: string;
+  workflow_name: string;
+  total_steps: number;
+  total_tokens: number;
+  total_duration_ms: number;
+  kill_reason?: string | null;
+  steps: ReplayStep[];
+}
+
 export interface ResourceLimits {
   cpu_quota_pct: number;
   memory_max_mb: number;
@@ -261,6 +283,8 @@ export const api = {
   },
   aosStatus: () => req<AosStatus>(`/api/aos/status`),
   aosTrust: () => req<AosTrust>(`/api/aos/trust`),
+  aosReplay: (sessionId: string) =>
+    req<ReplaySession>(`/api/aos/replay/${encodeURIComponent(sessionId)}`),
   aosLedger: () => req<AosLedgerResponse>(`/api/aos/ledger`),
   aosLedgerVerify: () => req<{ verified: boolean; path: string; error?: string }>(
     `/api/aos/ledger/verify`, { method: "POST" },

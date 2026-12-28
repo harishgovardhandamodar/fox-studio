@@ -110,7 +110,8 @@ requirements:
     category: privacy
     priority: MUST
     title: Mandatory redaction proxy (fox-proxy) for approved WAN egress
-    status: gap
+    status: partially_implemented
+    notes: "WAN egress PII-redacted pre-send (model_router redact_pii); input-side Prompt Airlock (fox-os airlockd: hidden-unicode/ChatML/role-override/jailbreak sanitization, redact or reject modes) wired into model_router behind FOX_AIRLOCK=1."
   - id: REQ-PRIV-03
     category: privacy
     priority: MUST
@@ -200,7 +201,8 @@ requirements:
     category: state
     priority: SHOULD
     title: Time-travel debugging via recorded UDS/MCP streams
-    status: gap
+    status: partially_implemented
+    notes: "fox-os replay.py records router request/response pairs (hash-keyed cache + manifest steps) and serves cached responses on X-Fox-Replay; fox-agentd GET /api/aos/replay/{session_id}; Fox Studio ReplayTimeline scrubber in LiveRun (manifest-backed, event-synthesized fallback). UDS/MCP stream capture pending."
   - id: REQ-FED-01
     category: federation
     priority: MUST
@@ -213,3 +215,15 @@ requirements:
     title: Distributed consensus for destructive multi-node swarm actions
     status: partially_implemented
     notes: "fox-os daemons/fox/consensus.py: stdlib Raft core (crash-fault majority, hash-only HITL vote entries, deterministic replayable decisions, persisted log) + foxctl consensus-demo; cross-node ledger correlation detects split-brain after the fact. True BFT (3f+1 signed votes) pending."
+  - id: REQ-MEM-01
+    category: privacy
+    priority: MUST
+    title: Capability-scoped encrypted agent memory (Hippocampus)
+    status: partially_implemented
+    notes: "fox-os memoryd.py: per-SPIFFE-ID Fernet stores, keys HMAC-derived from TPM-unsealed (or env) master key, namespace isolation, revocation shreds the store and blocks access. TPM sealing provisioning pending."
+  - id: REQ-SUPPLY-01
+    category: trust
+    priority: MUST
+    title: AI supply-chain model attestation (Notary)
+    status: partially_implemented
+    notes: "fox-os model_attest.py + fox-model-attest.service: streaming SHA-256 vs manifest, hash-only ledgering, deterministic PCR 11 extension order (tamper extends actual hash); evald preflight model_attestation check. Operator manifest population + SPIRE PCR policy pending."

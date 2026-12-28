@@ -67,6 +67,13 @@ Implements the first executable slices of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
 - **UI**: `AOS Safety & Ledger` view with five tabs (Kill Switch & Ledger,
   Compute Wallets, Snapshots & Rollback, Semantic Critic, Hardware Trust)
   and two-step arming for hard kill.
+- **Phase 4 (fox-os companions):** encrypted per-agent memory (`memoryd`,
+  TPM-unsealed master key, revocation shredding), prompt-injection airlock
+  (`airlockd`, wired into the model router behind `FOX_AIRLOCK=1`),
+  deterministic replay (`fox.replay` record/cache/serve + the LiveRun
+  ReplayTimeline scrubber), and model supply-chain attestation
+  (`model_attest` + `fox-model-attest.service`, PCR 11 extension,
+  evald preflight check).
 
 ## API
 
@@ -91,6 +98,7 @@ Implements the first executable slices of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
 | `GET /sse/ledger` | SSE bridge: ledger tail + tip hash + verification |
 | `GET /sse/approvals` | SSE bridge: pending HITL approvals (consumed by the approval drawer) |
 | `GET /sse/execution/{run_id}` | SSE bridge: per-run status, node states, wallet burn, critic score |
+| `GET /api/aos/replay/{session_id}` | recorded replay manifest (steps, request hashes, redacted previews, kill reason) |
 
 Example (dry-run by default):
 
@@ -117,6 +125,7 @@ curl -fsS -X POST http://127.0.0.1:5171/api/aos/ledger/verify
 | `FOX_SPIRE_SOCKET` | `/run/spire/sockets/agent.sock` | SPIRE agent Workload API socket probed by `/api/aos/trust` |
 | `FOX_TETRAGON_LOG` | `/var/log/tetragon/tetragon.log` | Tetragon ndjson log parsed for the eBPF feed |
 | `FOX_TPM_BASELINE` | `/etc/fox/tpm-baseline.json` | expected PCR 0-7 baseline (`scripts/tpm-enroll.sh` in fox-os) |
+| `FOX_REPLAY_DIR` | `$HOME/.local/share/fox/replay` | replay manifests written by the fox-os model router (`fox.replay`) |
 | `FOX_AGENTD_HTTP` | `127.0.0.1:5171` | control-plane bind address |
 
 ## Known limits (see TRACEABILITY.md)

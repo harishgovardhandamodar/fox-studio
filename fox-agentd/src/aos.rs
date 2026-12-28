@@ -574,6 +574,38 @@ fn tpm_status(baseline_path: &Path) -> Value {
     })
 }
 
+/// Replay session dir (REQ-STATE-03): manifests written by the fox-os
+/// model router's recorder (`fox.replay`), one `manifest.json` per session.
+pub(crate) fn replay_dir() -> PathBuf {
+    std::env::var("FOX_REPLAY_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| crate::state_dir("replay"))
+}
+
+/// GET /api/aos/replay/{session_id} — deterministic time-travel session:
+/// recorded steps with request hashes, redacted response previews, token
+/// costs, and kill reason. Session ids are path-traversal-proofed.
+pub async fn replay_session(
+    axum::extract::Path(session_id): axum::extract::Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if session_id.is_empty() || session_id.len() > 128
+        || !session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "invalid session_id"}))));
+    }
+    let path = replay_dir().join(&session_id).join("manifest.json");
+    let text = std::fs::read_to_string(&path).map_err(|_| {
+        (StatusCode::NOT_FOUND, Json(json!({"error": "replay session not found"})))
+    })?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("corrupt manifest: {e}")})))
+    })?;
+    if !value.is_object() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": "corrupt manifest: not an object"}))));
+    }
+    Ok(Json(value))
+}
+
 pub async fn trust_status(State(state): State<AppState>) -> Json<Value> {
     let spiffe_id = std::env::var("FOX_SPIFFE_ID").unwrap_or_default();
     let spire_socket = std::env::var("FOX_SPIRE_SOCKET")
