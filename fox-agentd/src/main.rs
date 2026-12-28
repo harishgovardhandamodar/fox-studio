@@ -420,6 +420,62 @@ async fn decide_approval(
     }
 }
 
+/// Observed-agent registry derived from run events (roadmap item 15):
+/// every node_id ever seen, with plane/kind activity and last-seen.
+async fn agents(State(state): State<AppState>) -> Json<Value> {
+    #[derive(Default)]
+    struct Agg {
+        events: usize,
+        planes: std::collections::HashSet<String>,
+        kinds: std::collections::HashSet<String>,
+        runs: std::collections::HashSet<String>,
+        first_ts: String,
+        last_ts: String,
+        last_kind: String,
+        last_plane: String,
+        last_message: String,
+    }
+    let mut map: std::collections::HashMap<String, Agg> = Default::default();
+    if let Ok(runs) = state.runs.lock() {
+        for rec in runs.values() {
+            for ev in &rec.events {
+                let a = map.entry(ev.node_id.clone()).or_default();
+                a.events += 1;
+                a.planes.insert(format!("{:?}", ev.plane).to_lowercase());
+                a.kinds.insert(ev.kind.clone());
+                a.runs.insert(rec.run_id.clone());
+                if a.first_ts.is_empty() || ev.ts < a.first_ts { a.first_ts = ev.ts.clone(); }
+                if ev.ts >= a.last_ts {
+                    a.last_ts = ev.ts.clone();
+                    a.last_kind = ev.kind.clone();
+                    a.last_plane = format!("{:?}", ev.plane).to_lowercase();
+                    a.last_message = ev.message.clone();
+                }
+            }
+        }
+    }
+    let mut agents: Vec<Value> = map.into_iter().map(|(node_id, a)| {
+        let mut planes: Vec<_> = a.planes.into_iter().collect();
+        planes.sort();
+        let mut kinds: Vec<_> = a.kinds.into_iter().collect();
+        kinds.sort();
+        json!({
+            "node_id": node_id,
+            "events": a.events,
+            "planes": planes,
+            "kinds": kinds,
+            "runs": a.runs.len(),
+            "first_ts": a.first_ts,
+            "last_ts": a.last_ts,
+            "last_kind": a.last_kind,
+            "last_plane": a.last_plane,
+            "last_message": a.last_message.chars().take(300).collect::<String>(),
+        })
+    }).collect();
+    agents.sort_by(|x, y| y["last_ts"].as_str().cmp(&x["last_ts"].as_str()));
+    Json(json!({"agents": agents}))
+}
+
 /// Aggregate counters for the Studio KPI cards (roadmap item 13).
 async fn metrics(State(state): State<AppState>) -> Json<Value> {
     let mut runs_by_status: std::collections::HashMap<String, usize> = Default::default();
@@ -2091,6 +2147,7 @@ fn app(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/health", get(healthz))
         .route("/api/metrics", get(metrics))
+        .route("/api/agents", get(agents))
         .route("/api/workflows", get(list_workflows).post(save_workflow))
         .route("/api/workflows/validate", post(validate_workflow))
         .route("/api/workflows/{name}/run", post(run_named))
