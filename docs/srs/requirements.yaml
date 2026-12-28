@@ -27,8 +27,8 @@ requirements:
     category: isolation
     priority: MUST
     title: Hardware-backed L4/L5 (microVM/slice + cgroup v2 + seccomp + MAC)
-    status: gap
-    notes: "Firecracker/qemu L5 documented but not wired."
+    status: partially_implemented
+    notes: "fox-os daemons/fox/microvmd.py: Firecracker CPU-isolated config (no VFIO — unsupported upstream) and QEMU VFIO GPU passthrough plans, dry-run by default with fail-closed live preflight; configs/vfio template. Live boot pending a VM host."
   - id: REQ-ISO-05
     category: isolation
     priority: MUST
@@ -158,7 +158,8 @@ requirements:
     category: cognitive
     priority: SHOULD
     title: Formal verification / action graphs for L4/L5 critical actions
-    status: gap
+    status: partially_implemented
+    notes: "Deterministic graph proofs (reachability, acyclicity/bounded loops, unguarded egress, token budget; Z3 when available): fox-os daemons/fox/verifyd.py + evald preflight formal_verification check; mirrored in fox-core AgentWorkflow::validate (surfaced via POST /api/workflows/validate)."
   - id: REQ-ECON-01
     category: economics
     priority: MUST
@@ -211,4 +212,4 @@ requirements:
     priority: MUST
     title: Distributed consensus for destructive multi-node swarm actions
     status: partially_implemented
-    notes: "Cross-node ledger correlation detects split-brain/tampering after the fact; Raft/BFT pre-execution consensus gate pending."
+    notes: "fox-os daemons/fox/consensus.py: stdlib Raft core (crash-fault majority, hash-only HITL vote entries, deterministic replayable decisions, persisted log) + foxctl consensus-demo; cross-node ledger correlation detects split-brain after the fact. True BFT (3f+1 signed votes) pending."

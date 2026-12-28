@@ -308,6 +308,79 @@ impl AgentWorkflow {
         if self.policy.network == NetworkMode::WanApproved && !self.policy.eval_gate.require_preflight {
             errors.push("wan_approved network requires eval_gate.require_preflight".into());
         }
+
+        // Formal-verification gate (REQ-COG-02): reachability, acyc-licity,
+        // and unguarded-egress proofs over the workflow graph. Mirrors
+        // fox-os daemons/fox/verifyd.py so CLI and API agree.
+        {
+            let mut adj: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+            for e in &self.edges { adj.entry(e.from.as_str()).or_default().push(e.to.as_str()); }
+            let reachable_from = |start: &str| -> HashSet<String> {
+                let mut seen = HashSet::new();
+                let mut stack = vec![start.to_string()];
+                while let Some(cur) = stack.pop() {
+                    if seen.insert(cur.clone()) {
+                        if let Some(next) = adj.get(cur.as_str()) {
+                            stack.extend(next.iter().map(|s| s.to_string()));
+                        }
+                    }
+                }
+                seen
+            };
+            let reach = reachable_from("trigger");
+            for n in &self.nodes {
+                if !reach.contains(n.id.as_str()) {
+                    errors.push(format!("unreachable node {:?} from trigger", n.id));
+                }
+            }
+            // Cycle detection (iterative DFS with colors).
+            #[derive(PartialEq, Clone, Copy)]
+            enum Color { White, Grey, Black }
+            let mut color: std::collections::HashMap<String, Color> =
+                self.nodes.iter().map(|n| (n.id.clone(), Color::White)).collect();
+            fn dfs(u: &str, adj: &std::collections::HashMap<&str, Vec<&str>>,
+                   color: &mut std::collections::HashMap<String, Color>) -> bool {
+                color.insert(u.to_string(), Color::Grey);
+                if let Some(nexts) = adj.get(u) {
+                    for v in nexts {
+                        match color.get(*v) {
+                            Some(Color::Grey) => return true,
+                            Some(Color::White) => { if dfs(v, adj, color) { return true; } }
+                            _ => {}
+                        }
+                    }
+                }
+                color.insert(u.to_string(), Color::Black);
+                false
+            }
+            let has_cycle = self.nodes.iter().any(|n| {
+                color.get(n.id.as_str()) == Some(&Color::White) && dfs(&n.id, &adj, &mut color)
+            });
+            if has_cycle {
+                errors.push("unbounded loop risk: workflow graph contains a cycle".into());
+            }
+            let hitl_enabled = |n: &WorkflowNode| {
+                n.node_type == NodeKind::ApprovalGate
+                    || n.approval_gate.as_ref().map(|g| g.enabled).unwrap_or(false)
+            };
+            let by_id: std::collections::HashMap<&str, &WorkflowNode> =
+                self.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+            for n in &self.nodes {
+                let hay = format!("{} {}", n.tool.clone().unwrap_or_default(),
+                                  n.command.clone().unwrap_or_default()).to_ascii_lowercase();
+                let exfil_hint = ["http", "network", "upload", "fetch", "curl", "wget"]
+                    .iter().any(|h| hay.contains(h));
+                if n.node_type == NodeKind::McpTool && exfil_hint {
+                    let downstream = reachable_from(n.id.as_str());
+                    let gated = downstream.iter().any(|id| by_id.get(id.as_str()).map(|n| hitl_enabled(n)).unwrap_or(false));
+                    if !gated {
+                        errors.push(format!(
+                            "data exfiltration risk: node {:?} can reach the network without a downstream HITL gate",
+                            n.id));
+                    }
+                }
+            }
+        }
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
 
@@ -635,6 +708,40 @@ edges:
         wf.edges.push(Edge { from: "ghost".into(), to: "agent".into(), condition: None });
         let errs = wf.validate().unwrap_err();
         assert!(errs.iter().any(|e| e.contains("ghost")), "{errs:?}");
+    }
+
+    #[test]
+    fn formal_gate_catches_unreachable_cycle_and_unguarded_egress() {
+        let mut wf = nl_to_workflow("watch ~/Downloads for invoices every day, no network access");
+        // Unreachable node.
+        let mut orphan = wf.nodes[0].clone();
+        orphan.id = "orphan".into();
+        wf.nodes.push(orphan);
+        let errs = wf.validate().unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("unreachable")), "{errs:?}");
+        wf.nodes.retain(|n| n.id != "orphan");
+        // Cycle.
+        let (a, b) = (wf.nodes[0].id.clone(), wf.nodes[1].id.clone());
+        wf.edges.push(Edge { from: b.clone(), to: a.clone(), condition: None });
+        let errs = wf.validate().unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("cycle")), "{errs:?}");
+        wf.edges.retain(|e| !(e.from == b && e.to == a));
+        // Unguarded network tool, then gated by an approval node downstream.
+        let mut tool = wf.nodes[0].clone();
+        tool.id = "poster".into();
+        tool.node_type = NodeKind::McpTool;
+        tool.tool = Some("http_post".into());
+        tool.approval_gate = None;
+        wf.nodes.push(tool);
+        wf.edges.push(Edge { from: a.clone(), to: "poster".into(), condition: None });
+        let errs = wf.validate().unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("exfiltration")), "{errs:?}");
+        let mut gate = wf.nodes[1].clone();
+        gate.id = "gate".into();
+        gate.node_type = NodeKind::ApprovalGate;
+        wf.nodes.push(gate);
+        wf.edges.push(Edge { from: "poster".into(), to: "gate".into(), condition: None });
+        assert!(wf.validate().is_ok(), "{:?}", wf.validate());
     }
 
     #[test]

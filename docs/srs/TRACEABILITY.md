@@ -18,7 +18,7 @@ Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-
 | REQ-ISO-01 | `fox_core::SpectrumLevel`, `Policy` | Partial | Dynamic level resolver driven by trust score + criticality; tests. |
 | REQ-ISO-02 | Fox OS Python `fox-agentd` sandbox launcher (external) | Partial | Strict `bwrap` profile + negative FS/network tests. |
 | REQ-ISO-03 | Fox OS nftables UID/cgroup fencing (external) | Partial | Default-DROP rules + RFC1918/Tailscale allowlist conformance tests. |
-| REQ-ISO-04 | — | Gap | Firecracker/qemu L4/L5 runner; cgroup v2 + seccomp + AppArmor. |
+| REQ-ISO-04 | fox-os `daemons/fox/microvmd.py` (`foxctl microvm-plan`), `configs/vfio/` | Partial | Live Firecracker/QEMU boot conformance tests; cgroup v2 + seccomp + AppArmor on the VM path. |
 | REQ-ISO-05 | `IsolationPolicy` | Gap | Hash-address profiles, include profile hash in `RunRecord`. |
 | REQ-SWARM-01 | `NodeKind::McpTool`, UDS control plane | Partial | Formal A2A/MCP UDS envelope + peercred/mTLS auth. |
 | REQ-SWARM-02 | — | Gap | Capability token issue/attenuate/expire/revoke model. |
@@ -45,13 +45,13 @@ Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-
 | Requirement | Anchor | Status | Follow-up |
 |---|---|---|---|
 | REQ-COG-01 | `fox_core::critic`, `fox-agentd/src/advanced.rs::CriticClient`, `POST /api/aos/critic/evaluate`, `AosView` Critic tab | Partial | Tune small local model + adversarial eval corpus; stream batch evaluation off UDS/MCP bus. |
-| REQ-COG-02 | — | Gap | Structured verifiable action graph + policy prover for L4/L5. |
+| REQ-COG-02 | fox-os `daemons/fox/verifyd.py` + evald `formal_verification` check; `fox_core::AgentWorkflow::validate` formal gate; `POST /api/workflows/validate` | Partial | Richer temporal/budget proofs (Z3 when available); gate workflow promotion on the check. |
 | REQ-ECON-01 | `fox_core::wallet::ComputeWallet`, `/api/aos/wallets/*`, `AosView` Wallets tab | Partial | Bind wallet to `systemd-run` transient cgroup v2 scope with real CPU/mem/Tasks accounting. |
 | REQ-ECON-02 | `ComputeWallet::preempt`, `/api/aos/wallets/{id}/preempt` | Partial | cgroup v2 CPU weight throttling / BPF sched-ext preemption. |
 | REQ-TRUST-01/02 | fox-os `fleet.tpm_status`, `scripts/tpm-enroll.sh`, `foxctl trust --require-tpm`, `configs/spire/` (tpm NodeAttestor), `GET /api/aos/trust` | Partial | AK quote signature verification + measured `fox-agentd` hash; validate with swtpm/QEMU. |
 | REQ-STATE-01/02 | `fox_core::snapshot`, `advanced::{BtrfsSnapshotDriver, create_snapshot, rollback_snapshot}`, `KillSwitchRequest.snapshot_id`, `AosView` Snapshots tab | Partial | Validate on a Btrfs host; ZFS backend; integrate rollback into all kill triggers. |
 | REQ-STATE-03 | `fox_core::ledger` | Gap | Record UDS/MCP message stream hashes + offline replay sandbox. |
-| REQ-FED-01/02 | fox-os `fleet.MeshNode`/`delegate` (`foxctl delegate|mesh-serve|make-dev-certs`), `ledger.verify_correlated_ledgers`, `configs/spire/{server,agent}` + systemd units | Partial | Run live SPIRE server/agent; Raft/BFT consensus gate before destructive actions. |
+| REQ-FED-01/02 | fox-os `fleet.MeshNode`/`delegate` (`foxctl delegate|mesh-serve|make-dev-certs`), `ledger.verify_correlated_ledgers`, `configs/spire/{server,agent}` + systemd units; `consensus.py` Raft core (`foxctl consensus-demo`) | Partial | Run live SPIRE server/agent; wire consensus decisions into HITL; true BFT (3f+1 signed votes). |
 
 ## Suggested implementation order
 
