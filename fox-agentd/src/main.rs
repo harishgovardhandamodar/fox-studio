@@ -330,7 +330,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
                     id: id.clone(), run_id: run_id.clone(), node_id: node.id.clone(),
                     action: action.clone(), detail: format!("node {} requests {}", node.id, action),
                     status: ApprovalStatus::Pending,
-                    ts: chrono::Utc::now().to_rfc3339(),
+                    ts: chrono::Utc::now().to_rfc3339(), timeout_seconds: 300,
                 };
                 state.approvals.lock().await.insert(id.clone(), req);
                 state.approval_senders.lock().await.insert(id.clone(), tx);
@@ -420,6 +420,132 @@ async fn run_events(State(state): State<AppState>) -> impl IntoResponse {
         }
     });
     Sse::new(ReceiverStream::new(stream_rx)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+/// SSE snapshot kinds for the Fox Studio bridge endpoints (`/sse/*`).
+/// `fox-agentd` itself is the Tauri sidecar (loopback :5171) — a separate
+/// sidecar binary would only collide with it — so the bridge lives here and
+/// reuses the trust/wallet/ledger/approval state behind change detection.
+#[derive(Clone)]
+enum SseSnapshot {
+    Ebf,
+    Wallets,
+    Ledger,
+    Approvals,
+    Execution(String),
+}
+
+async fn sse_snapshot_value(state: &AppState, kind: &SseSnapshot) -> Value {
+    match kind {
+        SseSnapshot::Ebf => aos::tetragon_events(&aos::tetragon_log_path()),
+        SseSnapshot::Wallets => {
+            let wallets: Vec<_> = advanced::wallet_map(state)
+                .lock().unwrap_or_else(|e| e.into_inner())
+                .values().cloned().collect();
+            let (spent, total): (u64, u64) = wallets.iter().fold((0, 0), |(s, t), w| {
+                (s + w.usage.inference_tokens, t + w.limits.inference_tokens)
+            });
+            json!({"wallets": wallets, "tokens_spent": spent, "tokens_total": total})
+        }
+        SseSnapshot::Ledger => {
+            let ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
+            let tail: Vec<_> = ledger.entries().iter().rev().take(20).cloned().collect();
+            json!({
+                "verified": ledger.verify().is_ok(),
+                "count": ledger.entries().len(),
+                "tip_hash": ledger.tip_hash(),
+                "entries": tail.into_iter().rev().collect::<Vec<_>>(),
+            })
+        }
+        SseSnapshot::Approvals => {
+            let map = state.approvals.lock().await;
+            let pending: Vec<_> = map.values()
+                .filter(|a| matches!(a.status, fox_core::ApprovalStatus::Pending))
+                .collect();
+            json!({"approvals": pending, "pending": pending.len()})
+        }
+        SseSnapshot::Execution(run_id) => {
+            let (status, wf_name, started_at, events_tail, node_statuses) = {
+                let runs = state.runs.lock().unwrap_or_else(|e| e.into_inner());
+                match runs.get(run_id) {
+                    Some(rec) => {
+                        let mut nodes = serde_json::Map::new();
+                        for e in &rec.events {
+                            nodes.insert(e.node_id.clone(), json!({
+                                "kind": e.kind, "message": e.message, "ts": e.ts,
+                                "plane": e.plane.to_string(),
+                            }));
+                        }
+                        let tail: Vec<_> = rec.events.iter().rev().take(20).cloned().collect();
+                        (rec.status.clone(), rec.workflow_name.clone(), rec.started_at.clone(),
+                         tail.into_iter().rev().collect::<Vec<_>>(), Value::Object(nodes))
+                    }
+                    None => ("unknown".to_string(), String::new(), String::new(), Vec::new(), json!({})),
+                }
+            };
+            let elapsed = chrono::DateTime::parse_from_rfc3339(&started_at)
+                .map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc))
+                    .num_seconds().max(0))
+                .unwrap_or(0);
+            let wallet = advanced::wallet_map(state)
+                .lock().unwrap_or_else(|e| e.into_inner())
+                .values()
+                .find(|w| w.owner == *run_id || w.id == *run_id)
+                .map(|w| json!({
+                    "id": w.id, "spent": w.usage.inference_tokens,
+                    "total": w.limits.inference_tokens, "state": w.state,
+                }));
+            let critic = state.critic_assessments
+                .lock().unwrap_or_else(|e| e.into_inner())
+                .iter().rev().find(|a| a.run_id == *run_id)
+                .map(|a| json!({"score": a.risk_score, "verdict": a.verdict.as_str()}));
+            json!({
+                "run_id": run_id, "workflow_name": wf_name, "status": status,
+                "started_at": started_at, "elapsed_seconds": elapsed,
+                "events": events_tail, "nodes": node_statuses,
+                "wallet": wallet, "critic": critic,
+            })
+        }
+    }
+}
+
+async fn sse_bridge(state: AppState, kind: SseSnapshot) -> impl IntoResponse {
+    let (tx, stream_rx) =
+        tokio::sync::mpsc::channel::<Result<Event, std::convert::Infallible>>(64);
+    tokio::spawn(async move {
+        let mut last_hash = String::new();
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            tick.tick().await;
+            let snap = sse_snapshot_value(&state, &kind).await;
+            let payload = serde_json::to_string(&snap).unwrap_or_default();
+            let hash = fox_core::sha256_hex(payload.as_bytes());
+            if hash != last_hash {
+                last_hash = hash;
+                if tx.send(Ok(Event::default().data(payload))).await.is_err() { break; }
+            }
+        }
+    });
+    Sse::new(ReceiverStream::new(stream_rx)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+async fn sse_ebf(State(state): State<AppState>) -> impl IntoResponse {
+    sse_bridge(state, SseSnapshot::Ebf).await
+}
+async fn sse_wallets(State(state): State<AppState>) -> impl IntoResponse {
+    sse_bridge(state, SseSnapshot::Wallets).await
+}
+async fn sse_ledger(State(state): State<AppState>) -> impl IntoResponse {
+    sse_bridge(state, SseSnapshot::Ledger).await
+}
+async fn sse_approvals(State(state): State<AppState>) -> impl IntoResponse {
+    sse_bridge(state, SseSnapshot::Approvals).await
+}
+async fn sse_execution(
+    State(state): State<AppState>,
+    AxumPath(run_id): AxumPath<String>,
+) -> impl IntoResponse {
+    sse_bridge(state, SseSnapshot::Execution(run_id)).await
 }
 
 async fn list_approvals(State(state): State<AppState>) -> Json<Value> {
@@ -1775,7 +1901,7 @@ async fn pentest_gate(state: &AppState, task_id: &str, intent_id: &str, action: 
     let req = ApprovalRequest {
         id: id.clone(), run_id: task_id.to_string(), node_id: intent_id.to_string(),
         action: action.into(), detail: detail.into(),
-        status: ApprovalStatus::Pending, ts: chrono::Utc::now().to_rfc3339(),
+        status: ApprovalStatus::Pending, ts: chrono::Utc::now().to_rfc3339(), timeout_seconds: 300,
     };
     state.approvals.lock().await.insert(id.clone(), req);
     state.approval_senders.lock().await.insert(id.clone(), tx);
@@ -2441,6 +2567,11 @@ fn app(state: AppState) -> Router {
         .route("/api/palette", post(palette))
         .route("/api/runs", get(list_runs).post(start_run))
         .route("/api/runs/stream", get(run_events))
+        .route("/sse/ebf", get(sse_ebf))
+        .route("/sse/wallets", get(sse_wallets))
+        .route("/sse/ledger", get(sse_ledger))
+        .route("/sse/approvals", get(sse_approvals))
+        .route("/sse/execution/{run_id}", get(sse_execution))
         .route("/api/runs/{id}", get(get_run))
         .route("/api/approvals", get(list_approvals))
         .route("/api/approvals/{id}/resolve", post(resolve_approval))

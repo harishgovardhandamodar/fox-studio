@@ -115,6 +115,8 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
   const [query, setQuery] = useState("");
   const [frozen, setFrozen] = useState<RunEvent[] | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [hudWallet, setHudWallet] = useState<{ spent: number; total: number; state: string } | null>(null);
+  const [hudCritic, setHudCritic] = useState<{ score: number; verdict: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -137,6 +139,30 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
   }, []);
 
   useEffect(() => { void loadRuns(); }, [loadRuns, runId]);
+
+  // Live execution HUD data: wallet burn + latest critic score for this run.
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const target = detail?.run_id ?? runId;
+        const [w, c] = await Promise.all([api.wallets(), api.criticAssessments()]);
+        if (!alive) return;
+        const wallet = (w.wallets ?? []).find((x) => !target || x.owner === target || x.id === target);
+        setHudWallet(wallet ? {
+          spent: wallet.usage.inference_tokens,
+          total: wallet.limits.inference_tokens,
+          state: wallet.state,
+        } : null);
+        const mine = (c.assessments ?? []).filter((a) => !target || a.run_id === target);
+        const last = mine[mine.length - 1];
+        setHudCritic(last ? { score: last.risk_score, verdict: last.verdict } : null);
+      } catch { /* HUD is additive; topology below still streams fine */ }
+    };
+    void poll();
+    const t = setInterval(poll, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, [runId, detail?.run_id]);
 
   const selectPast = async (id: string) => {
     setSelectedId(id);
@@ -220,6 +246,55 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
             </span>
           ))}
         </div>
+
+        {effectiveEvents.length > 0 && (
+          <div className="px-4 py-2 border-b border-fox-border bg-fox-surface flex items-center gap-4 flex-wrap text-xs">
+            <span className="rounded-full px-2.5 py-1 border font-bold uppercase tracking-wide"
+              style={{
+                color: pending.length > 0 ? "#ffb43a" : "#8fbf6f",
+                borderColor: pending.length > 0 ? "#ffb43a" : "#8fbf6f",
+                background: pending.length > 0 ? "rgba(255,180,58,.12)" : "rgba(143,191,111,.12)",
+              }}>
+              {pending.length > 0 ? "paused — HITL awaiting decision" : detail ? `replay · ${detail.status}` : "running"}
+            </span>
+            <span className="font-mono text-fox-muted">
+              elapsed{" "}
+              <strong className="text-fox-amber">
+                {(() => {
+                  const t0 = Date.parse(effectiveEvents[0].ts);
+                  const s = Number.isNaN(t0) ? 0 : Math.max(0, Math.floor((now - t0) / 1000));
+                  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+                })()}
+              </strong>
+            </span>
+            <span className="flex items-center gap-2 font-mono text-fox-muted">
+              token burn
+              {hudWallet ? (
+                <>
+                  <span className="w-28 h-1.5 bg-fox-alt rounded overflow-hidden inline-block">
+                    <span className="block h-full" style={{
+                      width: `${Math.min(100, (100 * hudWallet.spent) / Math.max(1, hudWallet.total))}%`,
+                      background: hudWallet.spent / Math.max(1, hudWallet.total) > 0.8 ? "#ff5347" : "#ff7a29",
+                    }} />
+                  </span>
+                  <strong className="text-fox-amber">{hudWallet.spent}/{hudWallet.total}</strong>
+                  <span>({hudWallet.state})</span>
+                </>
+              ) : <span className="text-fox-faint">no wallet for this run</span>}
+            </span>
+            <span className="font-mono text-fox-muted">
+              critic{" "}
+              {hudCritic ? (
+                <strong style={{ color: hudCritic.score >= 70 ? "#ff5347" : hudCritic.score >= 40 ? "#ffb43a" : "#8fbf6f" }}>
+                  {hudCritic.score}/100 · {hudCritic.verdict}
+                </strong>
+              ) : <span className="text-fox-faint">no assessment yet</span>}
+            </span>
+            <span className="ml-auto text-fox-faint font-mono" title="Change-detected snapshot stream from fox-agentd">
+              /sse/execution/{(detail?.run_id ?? runId ?? "")}
+            </span>
+          </div>
+        )}
 
         <div className="px-4 py-2 border-b border-fox-border bg-fox-ink/40">
           <Topology workflow={effectiveWorkflow} events={effectiveEvents} />

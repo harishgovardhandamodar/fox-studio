@@ -54,6 +54,7 @@ export interface ApprovalRequest {
   detail: string;
   status: "pending" | "approved" | "denied" | "expired";
   ts: string;
+  timeout_seconds?: number;
 }
 
 export interface EvalSample {

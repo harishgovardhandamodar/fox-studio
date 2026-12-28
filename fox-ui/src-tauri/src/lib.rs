@@ -4,7 +4,10 @@
 //! 127.0.0.1:5170 in headless/web mode; here Tauri embeds it. The only
 //! native command exposed today is a health/version probe — all control
 //! plane traffic goes over the fox-agentd HTTP/SSE API (:5171), keeping
-//! the desktop and web builds behaviourally identical.
+//! the desktop and web builds behaviourally identical. fox-agentd is the
+//! sidecar: it serves `/api/runs/stream` plus the `/sse/ebf|wallets|ledger|
+//! approvals|execution/{run_id}` bridge endpoints, so no second SSE binary
+//! (or port) is needed.
 
 #[tauri::command]
 fn fox_versions() -> serde_json::Value {

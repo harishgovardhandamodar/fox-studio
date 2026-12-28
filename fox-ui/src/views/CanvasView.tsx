@@ -54,6 +54,8 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents }: Pro
   const [status, setStatus] = useState<string>("");
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [saved, setSaved] = useState<SavedEntry[]>([]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryQuery, setLibraryQuery] = useState("");
 
   // Saved-workflow picker (files on disk via agentd) + position memory.
   useEffect(() => {
@@ -270,11 +272,43 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents }: Pro
             );
           })}
         <span className="flex-1" />
+        <button onClick={() => setLibraryOpen(!libraryOpen)}
+          className={`text-xs border rounded px-2 py-1 ${libraryOpen ? "bg-fox-accent text-black font-semibold border-fox-accent" : "bg-fox-alt border-fox-border hover:bg-fox-high"}`}>
+          Template Library
+        </button>
         <button onClick={() => setYamlOpen(!yamlOpen)} className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high">YAML</button>
         <button onClick={validate} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><FileCheck2 size={12} /> Validate</button>
         <button onClick={save} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><Save size={12} /> Save</button>
         <button onClick={onRun} className="flex items-center gap-1 text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1 hover:bg-fox-amber"><Play size={12} /> Run</button>
       </div>
+
+      {libraryOpen && (
+        <div className="border-b border-fox-border bg-fox-surface px-4 py-3">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="font-semibold text-sm">Template Library</span>
+            <span className="text-[11px] text-fox-muted">saved workflows from ~/.config/fox/workflows (validation runs via fox-agentd; signing is operator-side)</span>
+            <input value={libraryQuery} onChange={(e) => setLibraryQuery(e.target.value)}
+              placeholder="Search name or level…"
+              className="ml-auto bg-fox-alt border border-fox-border rounded px-2 py-1 text-xs w-52" />
+          </div>
+          <div className="flex gap-2 flex-wrap">
+            {saved
+              .filter((s) => {
+                const q = libraryQuery.trim().toLowerCase();
+                return !q || s.label.toLowerCase().includes(q) || s.stem.toLowerCase().includes(q) || s.level.toLowerCase().includes(q);
+              })
+              .map((s) => (
+                <button key={s.stem}
+                  onClick={() => { void loadSaved(s.stem); setLibraryOpen(false); }}
+                  className="text-left bg-fox-alt border border-fox-border hover:border-fox-accent rounded-lg px-3 py-2 min-w-44">
+                  <div className="text-sm text-fox-accent font-mono">{s.label}</div>
+                  <div className="text-[11px] text-fox-muted font-mono">{s.stem}.yaml{s.level ? ` · ${s.level}` : ""}</div>
+                </button>
+              ))}
+            {saved.length === 0 && <span className="text-xs text-fox-faint">No saved workflows yet — use Save to add one.</span>}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-1 min-h-0">
         <div className="flex-1 min-w-0">

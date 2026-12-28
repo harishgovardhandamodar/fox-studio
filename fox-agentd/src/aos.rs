@@ -465,7 +465,13 @@ pub async fn aos_status(State(state): State<AppState>) -> Json<Value> {
 /// baseline, SPIRE agent socket presence, and this node's SPIFFE ID.
 /// Everything is read-only and fail-soft per-source: an absent daemon/TPM
 /// reports `available=false` instead of failing the whole endpoint.
-fn tetragon_events(path: &Path) -> Value {
+pub(crate) fn tetragon_log_path() -> PathBuf {
+    std::env::var("FOX_TETRAGON_LOG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/var/log/tetragon/tetragon.log"))
+}
+
+pub(crate) fn tetragon_events(path: &Path) -> Value {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(_) => return json!({"available": false, "path": path.to_string_lossy(), "events": [], "kills": 0}),
@@ -573,9 +579,7 @@ pub async fn trust_status(State(state): State<AppState>) -> Json<Value> {
     let spire_socket = std::env::var("FOX_SPIRE_SOCKET")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("/run/spire/sockets/agent.sock"));
-    let tetragon_log = std::env::var("FOX_TETRAGON_LOG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/var/log/tetragon/tetragon.log"));
+    let tetragon_log = tetragon_log_path();
     let tpm_baseline = std::env::var("FOX_TPM_BASELINE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("/etc/fox/tpm-baseline.json"));

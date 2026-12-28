@@ -86,6 +86,11 @@ Implements the first executable slices of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
 | `POST /api/aos/critic/evaluate` | local critic assessment + fail-closed containment |
 | `GET /api/aos/critic/assessments` | recent hash-only assessments |
 | `GET /api/aos/trust` | SPIFFE ID, SPIRE socket, Tetragon eBPF events, TPM PCRs vs baseline, ledger tip |
+| `GET /sse/ebf` | SSE bridge: Tetragon enforcement snapshots (change-detected, 2s) |
+| `GET /sse/wallets` | SSE bridge: compute wallet snapshots + token totals |
+| `GET /sse/ledger` | SSE bridge: ledger tail + tip hash + verification |
+| `GET /sse/approvals` | SSE bridge: pending HITL approvals (consumed by the approval drawer) |
+| `GET /sse/execution/{run_id}` | SSE bridge: per-run status, node states, wallet burn, critic score |
 
 Example (dry-run by default):
 

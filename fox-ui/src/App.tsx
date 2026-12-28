@@ -16,6 +16,7 @@ import ClusterView from "./views/ClusterView";
 import LogsView from "./views/LogsView";
 import AosView from "./views/AosView";
 import CommandPalette from "./components/CommandPalette";
+import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
 type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "aos" | "cluster" | "logs";
 
@@ -229,6 +230,11 @@ export default function App() {
           </button>
         ))}
       </div>
+
+      <HitlApprovalDrawer
+        approvals={approvals}
+        onDecide={(id, d) => void decide(id, d)}
+      />
 
       <CommandPalette
         open={paletteOpen}

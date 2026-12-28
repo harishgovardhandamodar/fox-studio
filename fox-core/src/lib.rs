@@ -384,6 +384,8 @@ pub enum ApprovalStatus {
     Expired,
 }
 
+fn default_approval_timeout() -> u64 { 300 }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApprovalRequest {
     pub id: String,
@@ -393,6 +395,9 @@ pub struct ApprovalRequest {
     pub detail: String,
     pub status: ApprovalStatus,
     pub ts: String,
+    /// Seconds before the gate auto-denies (matches the runner timeout).
+    #[serde(default = "default_approval_timeout")]
+    pub timeout_seconds: u64,
 }
 
 /// Default workflow directory: ~/.config/fox/workflows (FOX_WORKFLOWS_DIR override).
