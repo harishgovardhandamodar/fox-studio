@@ -35,6 +35,18 @@ export default function CommandPalette({ open, onClose, onApply, onNavigate, onR
     { label: "Go to Pentest", hint: "ARTEX-style tasks & findings", show: true, run: () => onNavigate?.("pentest") },
     { label: "Go to Security & Privacy", hint: "preflight gate", show: true, run: () => onNavigate?.("eval") },
     { label: "Go to Cluster Map", hint: "SparkDash nodes", show: true, run: () => onNavigate?.("cluster") },
+    { label: "Go to Logs & Agents", hint: "agentd tail + observed agents", show: true, run: () => onNavigate?.("logs") },
+    { label: "Copy diagnostics bundle", hint: "health+metrics+agents+logs JSON", show: true, run: async () => {
+      try {
+        const [health, metrics, agents, logs] = await Promise.all([
+          api.health().catch((e) => ({ error: String(e) })),
+          api.metrics().catch((e) => ({ error: String(e) })),
+          api.agents().catch((e) => ({ error: String(e) })),
+          api.logs({ limit: 50 }).catch((e) => ({ error: String(e) })),
+        ]);
+        await navigator.clipboard.writeText(JSON.stringify({ at: new Date().toISOString(), health, metrics, agents, logs }, null, 2));
+      } catch { /* clipboard unavailable */ }
+    } },
   ].filter((a) => a.show && a.label.toLowerCase().includes(query));
 
   const submit = async () => {
