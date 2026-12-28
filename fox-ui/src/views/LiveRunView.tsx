@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ShieldAlert, Check, X, Activity, History } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ShieldAlert, Check, X, Activity, History, Pause, Play } from "lucide-react";
 import type {
   AgentWorkflow, ApprovalRequest, RunEvent, Plane, WorkflowRunDetail, WorkflowRunSummary,
 } from "../types";
@@ -110,6 +110,12 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
   const [pastRuns, setPastRuns] = useState<WorkflowRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<WorkflowRunDetail | null>(null);
+  const [planeFilter, setPlaneFilter] = useState<Plane | "all">("all");
+  const [kindFilter, setKindFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [frozen, setFrozen] = useState<RunEvent[] | null>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const loadRuns = useCallback(async () => {
     try {
@@ -131,6 +137,30 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
 
   const effectiveEvents = detail ? detail.events : events.filter((e) => !runId || e.run_id === runId);
   const effectiveWorkflow = detail?.workflow ?? workflow;
+
+  const kinds = useMemo(
+    () => [...new Set(effectiveEvents.map((e) => e.kind))].sort(),
+    [effectiveEvents],
+  );
+  const filteredEvents = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return effectiveEvents.filter((e) =>
+      (planeFilter === "all" || e.plane === planeFilter) &&
+      (kindFilter === "all" || e.kind === kindFilter) &&
+      (!q || e.message.toLowerCase().includes(q) || e.node_id.toLowerCase().includes(q)));
+  }, [effectiveEvents, planeFilter, kindFilter, query]);
+  const displayEvents = frozen ?? filteredEvents;
+  const eventsPerMin = useMemo(() => {
+    if (effectiveEvents.length === 0) return 0;
+    const tmax = Math.max(...effectiveEvents.map((e) => Date.parse(e.ts) || 0));
+    if (!tmax) return 0;
+    return effectiveEvents.filter((e) => tmax - (Date.parse(e.ts) || 0) < 60000).length;
+  }, [effectiveEvents]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (el && autoScroll && !frozen) el.scrollTop = el.scrollHeight;
+  }, [displayEvents, autoScroll, frozen]);
   const pending = approvals.filter((a) => a.status === "pending");
   const latestByNode = new Map<string, RunEvent>();
   for (const e of effectiveEvents) latestByNode.set(e.node_id, e);
@@ -175,11 +205,41 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
           {latestByNode.size === 0 && <span className="text-xs text-fox-faint">node states appear here as events stream in (SSE /api/runs/stream)</span>}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-1 font-mono text-xs">
+        <div className="px-4 py-2 flex gap-2 flex-wrap items-center border-b border-fox-border">
+          {(["all", "thinking", "control", "action", "observation"] as const).map((p) => (
+            <button key={p} onClick={() => setPlaneFilter(p)}
+              className={`text-[11px] rounded-full px-2 py-0.5 border ${
+                planeFilter === p ? "bg-fox-accent text-black font-semibold border-fox-accent" : "bg-fox-alt border-fox-border hover:bg-fox-high"}`}>
+              {p === "all" ? "all planes" : p}
+            </button>
+          ))}
+          <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}
+            className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-xs text-fox-text">
+            <option value="all">all kinds</option>
+            {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="search message/node…"
+            className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-xs text-fox-text w-44" />
+          <button onClick={() => setFrozen((f) => (f ? null : filteredEvents))}
+            className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high">
+            {frozen ? <Play size={12} /> : <Pause size={12} />} {frozen ? "resume" : "pause"}
+          </button>
+          <label className="text-[11px] text-fox-muted flex items-center gap-1">
+            <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} /> autoscroll
+          </label>
+          <span className="text-[11px] text-fox-faint font-mono">
+            {displayEvents.length}/{effectiveEvents.length} events · ~{eventsPerMin}/min{frozen ? " · frozen" : ""}
+          </span>
+        </div>
+
+        <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-1 font-mono text-xs">
           {effectiveEvents.length === 0 && (
             <p className="text-fox-faint">Waiting for SwarmCollector plane events…</p>
           )}
-          {effectiveEvents.map((e, i) => (
+          {displayEvents.length === 0 && effectiveEvents.length > 0 && (
+            <p className="text-fox-faint">No events match the current filters.</p>
+          )}
+          {displayEvents.map((e, i) => (
             <div key={i} className="flex gap-2">
               <span className="text-fox-faint shrink-0">{e.ts.slice(11, 19)}</span>
               <span className="shrink-0 w-24" style={{ color: PLANE_COLORS[e.plane] }}>{e.plane}</span>
