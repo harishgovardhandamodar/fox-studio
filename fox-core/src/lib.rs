@@ -5,6 +5,18 @@
 //! the Rust `fox-agentd` HTTP/SSE backend and `foxctl` all compile to and
 //! from exactly the same graph. See plan.md §5/§6 and examples/workflows/.
 
+pub mod kill_switch;
+pub mod ledger;
+
+pub use kill_switch::{
+    execute_kill_switch, state_hash, ForensicSnapshot, KillError, KillMode, KillReport, KillStepKind,
+    KillStepResult, KillSwitchDriver, KillTarget, KillTrigger, StepStatus,
+};
+pub use ledger::{
+    safe_metadata, sha256_hex, verify_chain, Ledger, LedgerEntry, LedgerError, LedgerEventType,
+    GENESIS_HASH,
+};
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt;

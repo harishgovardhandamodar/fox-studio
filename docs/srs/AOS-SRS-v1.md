@@ -109,9 +109,11 @@ The system prioritizes:
 | REQ-SAFE-01 | `fox-evald` / agent-eval pre-flight gate. | Make gate compulsory in run promotion path. |
 | REQ-SAFE-02 | Partial logs/metrics; no full eBPF coverage. | Integrate Tetragon/Cilium or equivalent eBPF policy monitor. |
 | REQ-SAFE-03 | HITL approvals exist in control plane. | Expand to all high-criticality action classes; policy-driven. |
-| REQ-SAFE-04 | Process stop exists operationally; not a unified atomic kill switch. | Implement atomic kill-switch orchestrator (net freeze kill revoke). |
+| REQ-SAFE-04 | `fox-core/src/kill_switch.rs` + `fox-agentd/src/aos.rs` (`POST /api/aos/kill-switch`): concurrent 4-tier dispatch with dry-run default and opt-in live `nft`/`cgroup.freeze`/`SIGKILL`/token-revoke driver. | Validate live driver on privileged hosts; formal SLA timers and retry suite. |
+| REQ-SAFE-05 | `ForensicSnapshot` + `FOX_FORENSICS_DIR` + two hash-chained ledger entries per kill request. | WORM-sealed snapshots; richer host state capture. |
 | REQ-PRIV-01..02 | `fox-model-router` local-first; proxy/redaction concept. | Enforce mandatory proxy/DLP path for WAN-approved flows. |
-| REQ-OBS-01 | Audit/ledger concepts in Fox OS baseline. | Standardize hash-chained run ledger schema + verifier CLI. |
+| REQ-PRIV-04 | `fox-core/src/ledger.rs::safe_metadata` hashes sensitive keys and credential-shaped values; `action_hash` is always SHA-256. | Automated secret-scan for all log sinks. |
+| REQ-OBS-01 | Append-only JSONL hash chain in `FOX_LEDGER_DIR` (`fox-core::ledger::Ledger`), startup fail-closed verification, `GET /api/aos/ledger`, `POST /api/aos/ledger/verify`, UI view. | Retention/rotation, external WORM replica, standalone CLI verifier. |
 
 ## 9. Deliverables for this specification
 
@@ -119,11 +121,12 @@ The system prioritizes:
 - Machine-readable requirement registry (`docs/srs/requirements.yaml`).
 - Traceability matrix (`docs/srs/TRACEABILITY.md`).
 - Follow-up implementation issues/PRs mapped by `REQ-*` IDs.
+- Implemented foundation (branch `aos-srs-foundation`): hash-chained ledger, atomic kill-switch core, forensic snapshots, AOS control-plane API, and `AOS Safety & Ledger` UI view. See `docs/AOS.md` for operation.
 
 ## 10. Open decisions
 
 1. L4/L5 backend default: Firecracker vs qemu vs systemd+KVM abstraction.
 2. eBPF stack: Tetragon vs Cilium Tetragon-only vs custom bpftrace probes.
 3. Capability token format: Macaroon/Biscuit/PASETO/JWT-with-attenuation (must support attenuation + expiry).
-4. Ledger format: append-only JSONL hash chain vs Merkle log; retention/rotation policy.
+4. Ledger format: append-only JSONL hash chain (implemented for control-plane events) vs Merkle log; retention/rotation policy still open.
 5. A2A transport: UDS+peercred only, or mTLS gRPC for cross-node swarm.

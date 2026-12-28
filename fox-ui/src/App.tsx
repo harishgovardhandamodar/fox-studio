@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -14,9 +14,10 @@ import SwarmView from "./views/SwarmView";
 import PentestView from "./views/PentestView";
 import ClusterView from "./views/ClusterView";
 import LogsView from "./views/LogsView";
+import AosView from "./views/AosView";
 import CommandPalette from "./components/CommandPalette";
 
-type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "cluster" | "logs";
+type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "aos" | "cluster" | "logs";
 
 const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
   { id: "canvas", label: "Workflow Canvas", icon: Workflow },
@@ -24,6 +25,7 @@ const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
   { id: "swarm", label: "Swarm Lab", icon: FlaskConical },
   { id: "pentest", label: "Pentest", icon: Crosshair },
   { id: "eval", label: "Security & Privacy", icon: ShieldCheck },
+  { id: "aos", label: "AOS Safety & Ledger", icon: OctagonX },
   { id: "cluster", label: "Cluster Map", icon: Server },
   { id: "logs", label: "Logs & Agents", icon: Terminal },
 ];
@@ -96,7 +98,7 @@ export default function App() {
         setPaletteOpen((v) => !v);
         return;
       }
-      if (e.altKey && /^[1-7]$/.test(e.key)) {
+      if (e.altKey && /^[1-8]$/.test(e.key)) {
         const nav = NAV[Number(e.key) - 1];
         if (nav) {
           e.preventDefault();
@@ -213,6 +215,7 @@ export default function App() {
         {view === "eval" && (
           <EvalView level={workflow.policy.spectrum_level} onOpenSwarm={() => setView("swarm")} />
         )}
+        {view === "aos" && <AosView />}
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
         {view === "logs" && <LogsView />}
       </main>

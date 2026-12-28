@@ -85,17 +85,20 @@ requirements:
     category: safety
     priority: MUST
     title: Atomic multi-tier Hard Kill Switch (fence, freeze, kill, revoke)
-    status: gap
+    status: partially_implemented
+    notes: "fox-core::execute_kill_switch dispatches 4 steps concurrently; nft/cgroup/SIGKILL live driver opt-in via AOS_LIVE_ENFORCEMENT=1, dry-run by default."
   - id: REQ-SAFE-05
     category: safety
     priority: MUST
     title: Kill-switch forensics snapshot + hash-chained ledger entry
-    status: gap
+    status: partially_implemented
+    notes: "Sanitized pre/post state hashes, forensic JSON snapshot, and 2 hash-chained ledger entries per kill request."
   - id: REQ-SAFE-06
     category: safety
     priority: SHOULD
     title: Bounded SLA & idempotent kill-switch actions
-    status: gap
+    status: partially_implemented
+    notes: "total_duration_ms + per-step durations recorded; live nft rule checked before insert. Formal SLA timers/retry tests pending."
 
   - id: REQ-PRIV-01
     category: privacy
@@ -118,13 +121,14 @@ requirements:
     priority: MUST
     title: No prompts/secrets in logs or ledger (hash-only sensitive data)
     status: partially_implemented
-    notes: "Hash-only ledger design specified; enforce with log scans."
+    notes: "Ledger enforces sha256 action_hash + safe_metadata (sensitive keys and credential-shaped values hashed); full log-secret scan pending."
 
   - id: REQ-OBS-01
     category: observability
     priority: MUST
     title: Append-only hash-chained audit ledger with verifier
-    status: gap
+    status: partially_implemented
+    notes: "JSONL ledger in FOX_LEDGER_DIR with genesis-linked SHA-256 chain; verify endpoint + startup fail-closed check; retention/rotation pending."
   - id: REQ-OBS-02
     category: observability
     priority: SHOULD

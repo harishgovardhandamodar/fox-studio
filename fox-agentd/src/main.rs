@@ -8,6 +8,11 @@
 //! HITL approval queue, cluster status (via fox-model-router) and the
 //! agent-eval pre-flight gate.
 
+mod aos;
+
+use aos::{DryRunKillDriver, LiveKillDriver};
+use fox_core::{KillReport, KillSwitchDriver, Ledger};
+
 use axum::{
     extract::{Path as AxumPath, State},
     http::StatusCode,
@@ -21,7 +26,7 @@ use fox_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -48,6 +53,10 @@ struct AppState {
     runs: Arc<std::sync::Mutex<HashMap<String, RunRecord>>>,
     pentest_tasks: Arc<std::sync::Mutex<HashMap<String, PentestTask>>>,
     traffic: Arc<std::sync::Mutex<Vec<TrafficEntry>>>,
+    ledger: Arc<std::sync::Mutex<Ledger>>,
+    kill_reports: Arc<std::sync::Mutex<Vec<KillReport>>>,
+    revoked: Arc<std::sync::Mutex<HashSet<String>>>,
+    kill_driver: Arc<dyn KillSwitchDriver>,
     client: reqwest::Client,
 }
 
@@ -2447,6 +2456,11 @@ fn app(state: AppState) -> Router {
         .route("/api/pentest/assets", get(pentest_assets))
         .route("/api/pentest/traffic", get(pentest_traffic_list).delete(pentest_traffic_clear))
         .route("/api/security/status", get(security_status))
+        .route("/api/aos/status", get(aos::aos_status))
+        .route("/api/aos/ledger", get(aos::ledger_list))
+        .route("/api/aos/ledger/verify", post(aos::ledger_verify))
+        .route("/api/aos/kill-switch", post(aos::kill_switch_execute))
+        .route("/api/aos/kill-switch/reports", get(aos::kill_reports))
         // Loopback-only API consumed by the Tauri webview (tauri:// origin)
         // and browsers on :5170/:5173 — permissive CORS is appropriate here.
         .layer(tower_http::cors::CorsLayer::permissive())
@@ -2555,6 +2569,15 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let bind = std::env::var("FOX_AGENTD_HTTP").unwrap_or_else(|_| "127.0.0.1:5171".into());
     let (tx, _rx) = broadcast::channel::<RunEvent>(1024);
+    // AOS ledger fails closed: a tampered chain prevents service startup.
+    let ledger = Arc::new(std::sync::Mutex::new(aos::open_ledger()?));
+    let revoked = Arc::new(std::sync::Mutex::new(HashSet::new()));
+    let kill_driver: Arc<dyn KillSwitchDriver> =
+        if std::env::var("AOS_LIVE_ENFORCEMENT").ok().as_deref() == Some("1") {
+            Arc::new(LiveKillDriver::new(Arc::clone(&revoked)))
+        } else {
+            Arc::new(DryRunKillDriver::new(Arc::clone(&revoked)))
+        };
     let state = AppState {
         started: std::time::Instant::now(),
         events: tx,
@@ -2563,6 +2586,10 @@ async fn main() -> anyhow::Result<()> {
         runs: Arc::new(std::sync::Mutex::new(load_persisted_runs())),
         pentest_tasks: Arc::new(std::sync::Mutex::new(load_persisted_tasks())),
         traffic: Arc::new(std::sync::Mutex::new(Vec::new())),
+        ledger,
+        kill_reports: Arc::new(std::sync::Mutex::new(Vec::new())),
+        revoked,
+        kill_driver,
         client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
     };
 

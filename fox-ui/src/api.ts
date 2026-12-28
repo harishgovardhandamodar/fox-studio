@@ -56,6 +56,55 @@ export interface LogEntry {
   message: string;
 }
 
+export interface AosStatus {
+  mode: "dry_run" | "live";
+  ledger_path: string;
+  ledger_entries: number;
+  ledger_tip_hash: string;
+  forensics_dir: string;
+  revoked_targets: number;
+}
+
+export interface LedgerEntry {
+  seq: number;
+  ts: string;
+  event_type: string;
+  actor: string;
+  action_hash: string;
+  metadata: Record<string, string>;
+  prev_hash: string;
+  hash: string;
+}
+
+export interface AosLedgerResponse {
+  path: string;
+  verified: boolean;
+  count: number;
+  tip_hash: string;
+  entries: LedgerEntry[];
+}
+
+export interface KillReport {
+  target: { kind: "run" | "uid" | "cgroup"; run_id?: string; uid?: number; cgroup?: string };
+  trigger: string;
+  mode: "dry_run" | "live";
+  started_at: string;
+  finished_at: string;
+  success: boolean;
+  steps: { step: string; status: "ok" | "failed" | "skipped"; detail: string; duration_ms: number }[];
+  forensic: {
+    run_id: string;
+    trigger: string;
+    timestamp: string;
+    pre_state_hash: string;
+    post_state_hash: string;
+    artifacts: string[];
+    directory: string;
+  } | null;
+  ledger_hash: string | null;
+  total_duration_ms: number;
+}
+
 export const api = {
   health: () => req<{ status: string }>(`/healthz`),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
@@ -124,6 +173,20 @@ export const api = {
     const qs = p.toString();
     return req<{ logs: LogEntry[]; total: number; available: boolean }>(`/api/logs${qs ? `?${qs}` : ""}`);
   },
+  aosStatus: () => req<AosStatus>(`/api/aos/status`),
+  aosLedger: () => req<AosLedgerResponse>(`/api/aos/ledger`),
+  aosLedgerVerify: () => req<{ verified: boolean; path: string; error?: string }>(
+    `/api/aos/ledger/verify`, { method: "POST" },
+  ),
+  killSwitch: (body: {
+    target: KillReport["target"];
+    trigger?: string;
+    reason?: string;
+    steps?: string[];
+  }) => req<KillReport>(`/api/aos/kill-switch`, {
+    method: "POST", body: JSON.stringify(body),
+  }),
+  killReports: () => req<{ reports: KillReport[] }>(`/api/aos/kill-switch/reports`),
   eventsSource: () => new EventSource(`${API_BASE}/api/runs/stream`),
 };
 

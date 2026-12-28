@@ -49,6 +49,7 @@ macOS builds cannot be cross-compiled from Linux.
 - [AOS SRS v1.0](docs/srs/AOS-SRS-v1.md) — full requirements specification.
 - [Machine-readable registry](docs/srs/requirements.yaml) — `REQ-*` IDs, priorities, status.
 - [Traceability matrix](docs/srs/TRACEABILITY.md) — mapping to Fox Studio code and follow-up work.
+- [AOS control plane](docs/AOS.md) — ledger, kill switch, env vars, API usage.
 
 ## Relation to Fox OS
 

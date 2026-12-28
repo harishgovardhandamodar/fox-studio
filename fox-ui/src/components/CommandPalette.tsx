@@ -34,6 +34,7 @@ export default function CommandPalette({ open, onClose, onApply, onNavigate, onR
     { label: "Go to Swarm Lab", hint: "simulations & samples", show: true, run: () => onNavigate?.("swarm") },
     { label: "Go to Pentest", hint: "ARTEX-style tasks & findings", show: true, run: () => onNavigate?.("pentest") },
     { label: "Go to Security & Privacy", hint: "preflight gate", show: true, run: () => onNavigate?.("eval") },
+    { label: "Go to AOS Safety & Ledger", hint: "hard kill switch + hash chain", show: true, run: () => onNavigate?.("aos") },
     { label: "Go to Cluster Map", hint: "SparkDash nodes", show: true, run: () => onNavigate?.("cluster") },
     { label: "Go to Logs & Agents", hint: "agentd tail + observed agents", show: true, run: () => onNavigate?.("logs") },
     { label: "Copy diagnostics bundle", hint: "health+metrics+agents+logs JSON", show: true, run: async () => {

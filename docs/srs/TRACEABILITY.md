@@ -28,14 +28,14 @@ Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-
 | REQ-SAFE-01 | `/api/eval/preflight`, `EvalGate` | Partial | Make pre-flight compulsory before run promotion. |
 | REQ-SAFE-02 | `/api/logs`, `/api/metrics` | Gap | eBPF probes (Tetragon/Cilium) + anomaly policy engine. |
 | REQ-SAFE-03 | `/api/approvals`, `ApprovalGate` | Partial | Policy-driven HITL triggers for all high-criticality classes. |
-| REQ-SAFE-04 | — | Gap | Atomic kill-switch orchestrator: nftables + cgroup.freeze + SIGKILL + token revoke. |
-| REQ-SAFE-05 | `RunRecord` persistence (`~/.local/share/fox/runs`) | Gap | Forensic snapshot + append-only hash-chained ledger entry. |
-| REQ-SAFE-06 | — | Gap | Bounded SLA timers + idempotent kill-switch retry tests. |
+| REQ-SAFE-04 | `fox_core::execute_kill_switch`, `fox-agentd/src/aos.rs`, `POST /api/aos/kill-switch`, `AosView` | Partial | Live driver opt-in (`AOS_LIVE_ENFORCEMENT=1`); nested cgroup/UID namespace mapping and formal SLA timers. |
+| REQ-SAFE-05 | `ForensicSnapshot`, `FOX_FORENSICS_DIR`, `LedgerEventType::KillSwitch`/`Forensics` | Partial | Tamper-evident snapshot sealing (external WORM store) + richer host state capture. |
+| REQ-SAFE-06 | `total_duration_ms`, per-step `duration_ms`, nft rule dedupe | Partial | Bounded SLA timers + idempotent kill-switch retry tests. |
 | REQ-PRIV-01 | `NetworkMode`, `Policy` | Partial | Kernel default-deny WAN + per-workflow approval. |
 | REQ-PRIV-02 | Pentest traffic proxy (`/api/pentest/traffic`) | Gap | `fox-proxy` DLP/PII redaction for approved WAN egress. |
 | REQ-PRIV-03 | `FilesystemScope` | Gap | Scrubbed env + read-only tmpfs secret injection. |
-| REQ-PRIV-04 | `RunEvent` | Partial | Hash-only payload policy + automated secret-scan. |
-| REQ-OBS-01 | `state_dir()` / runs JSON | Gap | Hash-chained append-only ledger (`/var/lib/aos/ledger` or `FOX_LEDGER_DIR`) + verifier. |
+| REQ-PRIV-04 | `fox_core::ledger::{sha256_hex, safe_metadata, looks_sensitive_value}`, `Ledger` | Partial | Hash-only payload policy + automated secret-scan across all logs. |
+| REQ-OBS-01 | `fox_core::ledger::Ledger`, `fox-agentd/src/aos.rs`, `/api/aos/ledger`, `/api/aos/ledger/verify`, `AosView` | Partial | Retention/rotation, WORM replica, CLI verifier. |
 | REQ-OBS-02 | — | Gap | Taint Heatmap view driven by ledger/anomaly signals. |
 | REQ-OBS-03 | `/api/health`, `/api/metrics`, `/api/logs`, `/api/runs/stream` | Partial | Versioned event schemas + compatibility tests. |
 | REQ-OBS-04 | `RunRecord` | Partial | Add manifest/policy/model hashes to persisted run record. |
