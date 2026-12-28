@@ -140,6 +140,14 @@ export interface AosTrust {
   ledger: { verified: boolean; count: number; tip_hash: string };
 }
 
+export interface MemoryFragment {
+  v: number;
+  ns: string;
+  key: string;
+  value: string;
+  ts: number;
+}
+
 export interface ReplayStep {
   step_id: number;
   timestamp: number;
@@ -285,6 +293,14 @@ export const api = {
   aosTrust: () => req<AosTrust>(`/api/aos/trust`),
   aosReplay: (sessionId: string) =>
     req<ReplaySession>(`/api/aos/replay/${encodeURIComponent(sessionId)}`),
+  memoryQuery: (body: { spiffe_id: string; query?: string }) =>
+    req<{ spiffe_id: string; fragments: MemoryFragment[] }>(`/api/aos/memory/query`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  memoryRevoke: (body: { spiffe_id: string; confirm: boolean }) =>
+    req<{ revoked: string; shredded: boolean }>(`/api/aos/memory/revoke`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
   aosLedger: () => req<AosLedgerResponse>(`/api/aos/ledger`),
   aosLedgerVerify: () => req<{ verified: boolean; path: string; error?: string }>(
     `/api/aos/ledger/verify`, { method: "POST" },

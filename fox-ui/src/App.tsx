@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -15,14 +15,21 @@ import PentestView from "./views/PentestView";
 import ClusterView from "./views/ClusterView";
 import LogsView from "./views/LogsView";
 import AosView from "./views/AosView";
+import DenView from "./views/DenView";
+import AgentsView from "./views/AgentsView";
+import MemoryView from "./views/MemoryView";
 import CommandPalette from "./components/CommandPalette";
 import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
-type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "aos" | "cluster" | "logs";
+type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "aos" | "cluster" | "logs";
 
-const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
+const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; forensics?: boolean }[] = [
+  { id: "den", label: "Den", icon: Home },
+  { id: "agents", label: "Agents", icon: Bot },
   { id: "canvas", label: "Workflow Canvas", icon: Workflow },
-  { id: "live", label: "Live Swarm", icon: Activity },
+  { id: "live", label: "Theater", icon: Activity, badgeView: "live" },
+  { id: "live", label: "Forensics", icon: History, forensics: true },
+  { id: "memory", label: "Memory", icon: Brain },
   { id: "swarm", label: "Swarm Lab", icon: FlaskConical },
   { id: "pentest", label: "Pentest", icon: Crosshair },
   { id: "eval", label: "Security & Privacy", icon: ShieldCheck },
@@ -34,8 +41,11 @@ const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
 export default function App() {
   const [view, setView] = useState<View>(() => {
     const v = localStorage.getItem("fox.view");
-    return NAV.some((n) => n.id === v) ? (v as View) : "canvas";
+    return NAV.some((n) => n.id === v) ? (v as View) : "den";
   });
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [memorySpiffeId, setMemorySpiffeId] = useState<string>("");
+  const [replaySignal, setReplaySignal] = useState(0);
   const [workflow, setWorkflow] = useState<AgentWorkflow>(() => {
     try {
       const raw = localStorage.getItem("fox.workflow");
@@ -170,13 +180,17 @@ export default function App() {
         <nav className="px-2 space-y-1">
           {NAV.map((n) => {
             const Icon = n.icon;
-            const active = view === n.id;
+            const active = view === n.id && !n.forensics;
             return (
-              <button key={n.id} onClick={() => setView(n.id)}
+              <button key={`${n.id}-${n.label}`}
+                onClick={() => {
+                  if (n.forensics) { setView("live"); setReplaySignal((s) => s + 1); }
+                  else setView(n.id);
+                }}
                 className={`w-full flex items-center gap-2 rounded px-3 py-2 text-sm text-left ${
                   active ? "bg-fox-accent text-black font-semibold" : "hover:bg-fox-alt text-fox-text"}`}>
                 <Icon size={16} /> {n.label}
-                {n.id === "live" && pendingCount > 0 && (
+                {n.badgeView === "live" && pendingCount > 0 && (
                   <span className="ml-auto bg-fox-danger text-white text-[11px] rounded-full px-1.5">{pendingCount}</span>
                 )}
               </button>
@@ -201,11 +215,25 @@ export default function App() {
       </aside>
 
       <main className="flex-1 min-w-0 flex flex-col">
+        {view === "den" && (
+          <DenView
+            onOpenAgent={(id) => { setSelectedAgentId(id); setView("agents"); }}
+            onOpenLive={() => setView("canvas")}
+          />
+        )}
+        {view === "agents" && (
+          <AgentsView
+            initialAgentId={selectedAgentId}
+            onOpenMemory={(spiffeId) => { setMemorySpiffeId(spiffeId); setView("memory"); }}
+            onOpenForensics={() => { setView("live"); setReplaySignal((s) => s + 1); }}
+          />
+        )}
+        {view === "memory" && <MemoryView initialSpiffeId={memorySpiffeId} />}
         {view === "canvas" && (
           <CanvasView workflow={workflow} onChange={setWorkflow} onRun={() => void startRun()} runEvents={events} />
         )}
         {view === "live" && (
-          <LiveRunView events={events} approvals={approvals} onDecide={(id, d) => void decide(id, d)} runId={runId} workflow={workflow} />
+          <LiveRunView events={events} approvals={approvals} onDecide={(id, d) => void decide(id, d)} runId={runId} workflow={workflow} openReplaySignal={replaySignal} />
         )}
         {view === "swarm" && (
           <SwarmView onLoadWorkflow={(wf) => { setWorkflow(wf); setView("canvas"); }} />

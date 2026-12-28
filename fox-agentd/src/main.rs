@@ -2613,6 +2613,8 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/critic/assessments", get(advanced::critic_assessments))
         .route("/api/aos/trust", get(aos::trust_status))
         .route("/api/aos/replay/{session_id}", get(aos::replay_session))
+        .route("/api/aos/memory/query", post(aos::memory_query))
+        .route("/api/aos/memory/revoke", post(aos::memory_revoke))
         // Loopback-only API consumed by the Tauri webview (tauri:// origin)
         // and browsers on :5170/:5173 — permissive CORS is appropriate here.
         .layer(tower_http::cors::CorsLayer::permissive())

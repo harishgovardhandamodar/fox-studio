@@ -54,3 +54,31 @@ select option:hover { background-color: #3a2d24; }
 .rf-waiting > div { border-color: #ffb43a !important; }
 .rf-done > div { border-color: #8fbf6f !important; }
 .rf-denied > div { border-color: #ff5347 !important; }
+
+/* Ember Den motion language (spec §2.3): agents breathe. */
+@keyframes foxBreathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+.fox-breath { animation: foxBreathe 2s ease-in-out infinite; }
+.fox-breath-slow { animation: foxBreathe 4s ease-in-out infinite; }
+
+@keyframes foxDrawerIn {
+  from { transform: translateX(48px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.fox-drawer-in { animation: foxDrawerIn 500ms cubic-bezier(0.4, 0, 0.2, 1); }
+
+@keyframes foxShimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.fox-shimmer {
+  background: linear-gradient(90deg, #241d17 25%, #3a2d24 50%, #241d17 75%);
+  background-size: 800px 100%;
+  animation: foxShimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fox-breath, .fox-breath-slow, .fox-drawer-in, .fox-shimmer { animation: none !important; }
+}

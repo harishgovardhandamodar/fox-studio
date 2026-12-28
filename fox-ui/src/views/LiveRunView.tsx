@@ -105,9 +105,10 @@ interface Props {
   onDecide: (id: string, decision: "approve" | "deny") => void;
   runId: string | null;
   workflow: AgentWorkflow;
+  openReplaySignal?: number;
 }
 
-export default function LiveRunView({ events, approvals, onDecide, runId, workflow }: Props) {
+export default function LiveRunView({ events, approvals, onDecide, runId, workflow, openReplaySignal }: Props) {
   const [pastRuns, setPastRuns] = useState<WorkflowRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<WorkflowRunDetail | null>(null);
@@ -133,6 +134,11 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
     const label = s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
     return { label, overdue: s > 300, warn: s >= 60 && s <= 300 };
   };
+
+  // Forensics nav entry asks us to open the replay scrubber.
+  useEffect(() => {
+    if (openReplaySignal && openReplaySignal > 0) setReplayOpen(true);
+  }, [openReplaySignal]);
 
   // Recorded replay manifest (model-router cache) when available.
   useEffect(() => {

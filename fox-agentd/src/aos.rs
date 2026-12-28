@@ -606,6 +606,91 @@ pub async fn replay_session(
     Ok(Json(value))
 }
 
+/// Locate the fox-os python package for the Memory Inspector bridge.
+/// The master key itself never leaves the agentd process environment
+/// (FOX_MEMORY_MASTER_KEY / TPM unseal happens inside memoryd).
+fn fox_os_lib() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("FOX_OS_LIB") { return Some(PathBuf::from(p)); }
+    let home = std::env::var("HOME").unwrap_or_default();
+    for cand in [
+        format!("{home}/.local/lib/fox-os"),
+        "/usr/local/lib/fox-os".to_string(),
+        format!("{home}/WorkBook/fox-os/daemons"),
+    ] {
+        let p = PathBuf::from(&cand);
+        if p.join("fox/memoryd.py").exists() { return Some(p); }
+    }
+    None
+}
+
+#[derive(Deserialize)]
+pub struct MemoryQueryRequest {
+    pub spiffe_id: String,
+    #[serde(default)]
+    pub query: String,
+}
+
+#[derive(Deserialize)]
+pub struct MemoryRevokeRequest {
+    pub spiffe_id: String,
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+fn run_memory_cli(args: &[&str]) -> Result<Value, ApiError> {
+    let lib = fox_os_lib().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "fox-os python package not found (set FOX_OS_LIB)"})),
+    ))?;
+    let memory_dir = std::env::var("FOX_MEMORY_DIR")
+        .unwrap_or_else(|_| crate::state_dir("memory").to_string_lossy().into_owned());
+    let spiffe = args.iter().find(|a| a.starts_with("spiffe://")).copied().unwrap_or("");
+    let mut full: Vec<String> = vec![
+        "-m".into(), "fox.memoryd".into(),
+        args.first().copied().unwrap_or("list").into(),
+        "--spiffe-id".into(), spiffe.into(),
+        "--base-dir".into(), memory_dir,
+    ];
+    if args.first() == Some(&"list") {
+        let q = args.iter().find(|a| a.starts_with("--query=")).map(|a| a.trim_start_matches("--query=")).unwrap_or("");
+        full.push("--query".into());
+        full.push(q.into());
+    }
+    if let Ok(sealed) = std::env::var("FOX_MEMORY_TPM_SEALED") {
+        if !sealed.is_empty() { full.push("--tpm-sealed".into()); full.push(sealed); }
+    }
+    let out = Command::new("python3").env("PYTHONPATH", &lib).args(&full).output();
+    let out = out.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR,
+                                Json(json!({"error": format!("memory CLI failed: {e}")}))))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let value: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!({"error": "memory CLI returned non-JSON"}));
+    if !out.status.success() {
+        return Err((StatusCode::BAD_GATEWAY, Json(json!({"error": value}))));
+    }
+    Ok(value)
+}
+
+/// POST /api/aos/memory/query — operator Memory Inspector (loopback only).
+pub async fn memory_query(Json(req): Json<MemoryQueryRequest>) -> Result<Json<Value>, ApiError> {
+    if !req.spiffe_id.starts_with("spiffe://") {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "spiffe_id must start with spiffe://"}))));
+    }
+    let q = format!("--query={}", req.query);
+    let fragments = run_memory_cli(&["list", &req.spiffe_id, &q])?;
+    Ok(Json(json!({"spiffe_id": req.spiffe_id, "fragments": fragments})))
+}
+
+/// POST /api/aos/memory/revoke — cryptographic shredding (confirm required).
+pub async fn memory_revoke(Json(req): Json<MemoryRevokeRequest>) -> Result<Json<Value>, ApiError> {
+    if !req.confirm {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "confirm=true required"}))));
+    }
+    if !req.spiffe_id.starts_with("spiffe://") {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "spiffe_id must start with spiffe://"}))));
+    }
+    Ok(Json(run_memory_cli(&["revoke", &req.spiffe_id])?))
+}
+
 pub async fn trust_status(State(state): State<AppState>) -> Json<Value> {
     let spiffe_id = std::env::var("FOX_SPIFFE_ID").unwrap_or_default();
     let spire_socket = std::env::var("FOX_SPIRE_SOCKET")
