@@ -85,6 +85,22 @@ Tabs present in shipped bundle: Kill Switch & Ledger, Compute Wallets, Snapshots
 - **agent-eval gold** skipped in VM (binary not built into the image).
 - **macOS build** still blocked at `ring` C flags (pre-existing; untracked prep files kept separate).
 
+## Addendum — Phase 4 modules + Ember Den UI + GNOME integration (2026-12-29)
+
+| Area | Result |
+|---|---|
+| fox-os unit tests | **95 ran OK (1 skipped)** incl. new `test_phase4.py` (22: airlock patterns/reject/messages, encrypted memory roundtrip/isolation/revocation-shred, replay record/serve/traversal, model attestation good/tamper/missing/PCR-runner) and `test_gnome.py` (8: theme tokens, glyphs, sounds, extension metadata/polling, dconf defaults, desktop entries, installer wiring) |
+| Rust + UI build | 21 tests pass; `npm run build` clean (Den/Agents/Memory views, ReplayTimeline) |
+| Phase-4 E2E (host) | router replay-serve from cache without upstream ✓; airlock reject → HTTP 400 ✓; `/api/aos/replay/{id}` 200 + traversal 400 + missing 404 ✓; memory endpoint query→confirm-gated revoke→shredded→502 ✓; installed `foxctl` memory/airlock/model-attest/replay-show ✓ |
+| Host app | redeployed (`~/.local/bin`, ui-dist), `:5171`/`:5170` live, Den bundle present |
+| Desktop ISO (new sha256 `a280ce09…`, 5.1 GB) | rebuilt phases 4–5 with Phase-4 modules, Den UI, GTK theme, glyphs, topbar extension, dconf defaults — all verified present in rootfs |
+| VM (`foxos`) desktop boot | GDM → GNOME autologin → **Fox Studio opens on the Den** (screenshot `/tmp/opencode/foxos-ember-den.png`): Den/Agents/Theater/Forensics/Memory nav, greeting, `agentd: online`, quiet-den empty state; `fox-model-attest` + `fox-agentd-http` start OK |
+| VM vmtest (new ISO) | **`FOX_VM_TEST_PASS`** (pass=4 fail=0 skip=1, same assertions) |
+
+Defects found & fixed during this stage: `memoryd` CLI `__main__` guard placement (NameError); `install-daemons.sh` nesting `fox/fox/` on incremental rootfs reuse (now merges — would otherwise have shipped an image without Phase-4 modules).
+
+Known issues (addendum): fox-topbar extension is installed/enabled via dconf but its badge was not visually confirmed in the VM screenshot (no journal access without a seeded login); emoji glyphs render as tofu in the VM's WebKit (no emoji font in image); VM SSH password login still unavailable (no seeded user — see §7).
+
 ## 8. Reproduce
 
 ```bash
