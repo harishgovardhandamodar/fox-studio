@@ -19,7 +19,24 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use crate::{state_dir, AppState};
+use crate::{advanced, state_dir, AppState};
+
+pub type ApiError = (StatusCode, Json<Value>);
+
+impl AppState {
+    /// Append one hash-chained ledger entry (hash-only action + metadata).
+    pub(crate) fn append_ledger(
+        &self,
+        event_type: LedgerEventType,
+        actor: &str,
+        action: &Value,
+        metadata: BTreeMap<String, String>,
+    ) -> Result<fox_core::LedgerEntry, fox_core::LedgerError> {
+        let action_hash = sha256_hex(&serde_json::to_vec(action).unwrap_or_default());
+        let mut ledger = self.ledger.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(ledger.append(event_type, actor, action_hash, metadata)?.clone())
+    }
+}
 
 pub fn ledger_dir() -> PathBuf {
     std::env::var("FOX_LEDGER_DIR")
@@ -236,6 +253,8 @@ pub struct KillSwitchRequest {
     /// Optional operator note. Sensitive keys/values are hashed before logging.
     pub reason: Option<String>,
     pub steps: Option<Vec<KillStepKind>>,
+    /// Optional CoW snapshot to roll back deterministically after containment.
+    pub snapshot_id: Option<String>,
 }
 
 /// Sanitized state summary used for pre/post forensic hashes. Never includes
@@ -259,7 +278,11 @@ async fn sanitized_state(state: &AppState) -> Value {
 pub async fn kill_switch_execute(
     State(state): State<AppState>,
     Json(req): Json<KillSwitchRequest>,
-) -> Result<Json<KillReport>, (StatusCode, Json<Value>)> {
+) -> Result<Json<KillReport>, ApiError> {
+    Ok(Json(run_kill_switch(&state, req).await?))
+}
+
+pub async fn run_kill_switch(state: &AppState, req: KillSwitchRequest) -> Result<KillReport, ApiError> {
     let err = |msg: String| (StatusCode::BAD_REQUEST, Json(json!({"error": msg})));
     req.target.validate().map_err(err)?;
     let trigger = req.trigger.unwrap_or(KillTrigger::OperatorApi);
@@ -268,7 +291,7 @@ pub async fn kill_switch_execute(
         return Err(err("at least one kill-switch step is required".into()));
     }
 
-    let pre_hash = state_hash(&sanitized_state(&state).await);
+    let pre_hash = state_hash(&sanitized_state(state).await);
     let driver = Arc::clone(&state.kill_driver);
     let target = req.target.clone();
     let steps_for_driver = steps.clone();
@@ -291,7 +314,7 @@ pub async fn kill_switch_execute(
     ));
 
     let post_hash = state_hash(&json!({
-        "state": sanitized_state(&state).await,
+        "state": sanitized_state(state).await,
         "steps": report.steps.iter().map(|s| (s.step.as_str(), s.status.as_str_label())).collect::<Vec<_>>(),
     }));
 
@@ -344,23 +367,43 @@ pub async fn kill_switch_execute(
     let action_json = serde_json::to_vec(&json!({
         "target": req.target, "trigger": trigger, "steps": steps.iter().map(|s| s.as_str()).collect::<Vec<_>>()
     })).unwrap_or_default();
-    let mut ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
-    ledger.append(
-        LedgerEventType::KillSwitch,
-        req.target.key(),
-        sha256_hex(&action_json),
-        metadata,
-    ).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
-    let forensic_hash = ledger.append(
-        LedgerEventType::Forensics,
-        req.target.key(),
-        sha256_hex(&snapshot_bytes),
-        safe_metadata([
-            ("artifact", filename),
-            ("pre_state_hash", forensic.pre_state_hash.clone()),
-            ("post_state_hash", forensic.post_state_hash.clone()),
-        ]),
-    ).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?.hash.clone();
+    let forensic_hash = {
+        // Scope the guard: rollback_snapshot below appends to the same ledger.
+        let mut ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
+        ledger.append(
+            LedgerEventType::KillSwitch,
+            req.target.key(),
+            sha256_hex(&action_json),
+            metadata,
+        ).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        ledger.append(
+            LedgerEventType::Forensics,
+            req.target.key(),
+            sha256_hex(&snapshot_bytes),
+            safe_metadata([
+                ("artifact", filename),
+                ("pre_state_hash", forensic.pre_state_hash.clone()),
+                ("post_state_hash", forensic.post_state_hash.clone()),
+            ]),
+        ).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?.hash.clone()
+    };
+
+    // Revoke compute wallets bound to the killed target.
+    let key = req.target.key();
+    for w in advanced::wallet_map(state).lock().unwrap_or_else(|e| e.into_inner()).values_mut() {
+        if w.owner == key || w.id == key { w.revoke(); }
+    }
+
+    // REQ-STATE-01/02: optional deterministic CoW rollback after containment.
+    if let Some(snapshot_id) = req.snapshot_id.as_deref() {
+        match advanced::rollback_snapshot(state, snapshot_id, trigger.as_str()) {
+            Ok(rollback) => report.rollback = Some(rollback),
+            Err((status, body)) => {
+                report.success = false;
+                report.rollback_error = Some(format!("rollback failed (HTTP {}): {body:?}", status.as_u16()));
+            }
+        }
+    }
 
     report.forensic = Some(forensic);
     report.ledger_hash = Some(forensic_hash);
@@ -368,7 +411,7 @@ pub async fn kill_switch_execute(
     reports.push(report.clone());
     let excess = reports.len().saturating_sub(100);
     if excess > 0 { reports.drain(..excess); }
-    Ok(Json(report))
+    Ok(report)
 }
 
 pub async fn ledger_list(State(state): State<AppState>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -406,6 +449,14 @@ pub async fn aos_status(State(state): State<AppState>) -> Json<Value> {
         "ledger_tip_hash": ledger.tip_hash(),
         "forensics_dir": forensics_dir().to_string_lossy(),
         "revoked_targets": revoked.len(),
+        "snapshot_backend": state.snapshot_driver.kind().as_str(),
+        "snapshot_count": state.snapshots.lock().unwrap_or_else(|e| e.into_inner()).len(),
+        "wallet_count": state.wallets.lock().unwrap_or_else(|e| e.into_inner()).len(),
+        "critic_model": state.critic.config.model,
+        "critic_thresholds": {
+            "soft": state.critic.config.soft_threshold,
+            "hard": state.critic.config.hard_threshold,
+        },
     }))
 }
 

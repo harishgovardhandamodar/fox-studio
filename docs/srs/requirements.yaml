@@ -146,3 +146,65 @@ requirements:
     title: Reproducible run records (manifest/policy hashes, tools, approvals)
     status: partially_implemented
     notes: "RunRecord persists workflow + events; profile/model hashes pending."
+
+  # Advanced enhancements (v1.1 roadmap)
+  - id: REQ-COG-01
+    category: cognitive
+    priority: MUST
+    title: Local Critic Model semantic circuit breaker (fail-closed)
+    status: partially_implemented
+    notes: "fox-core::critic + /api/aos/critic/evaluate via loopback Ollama; soft/hard thresholds, hash-only reasons, fail-closed SoftKill on error."
+  - id: REQ-COG-02
+    category: cognitive
+    priority: SHOULD
+    title: Formal verification / action graphs for L4/L5 critical actions
+    status: gap
+  - id: REQ-ECON-01
+    category: economics
+    priority: MUST
+    title: Cryptographic compute wallets (token bucket + cgroup v2 limits)
+    status: partially_implemented
+    notes: "fox-core::wallet atomic charges, token-bucket refill, soft-kill on exhaustion; cgroup v2 runner binding pending."
+  - id: REQ-ECON-02
+    category: economics
+    priority: SHOULD
+    title: Priority-based preemption preserving agent state
+    status: partially_implemented
+    notes: "Logical wallet preemption (Orchestrator > Human > SwarmL3 > SwarmL4); BPF scheduler preemption pending."
+  - id: REQ-TRUST-01
+    category: trust
+    priority: MUST
+    title: TPM 2.0 / Secure Enclave measured boot + daemon integrity
+    status: gap
+  - id: REQ-TRUST-02
+    category: trust
+    priority: MUST
+    title: Remote attestation quotes before credential release / swarm join
+    status: gap
+  - id: REQ-STATE-01
+    category: state
+    priority: MUST
+    title: Pre-execution CoW workspace micro-snapshots (Btrfs/ZFS)
+    status: partially_implemented
+    notes: "fox-core::snapshot sibling read-only snapshot layout; BtrfsSnapshotDriver opt-in (AOS_SNAPSHOT_BACKEND=btrfs), dry-run default."
+  - id: REQ-STATE-02
+    category: state
+    priority: MUST
+    title: Deterministic atomic rollback with forensic evidence retention
+    status: partially_implemented
+    notes: "Atomic subvolume swap + corrupt-state quarantine; standalone endpoint and optional snapshot_id on kill switch."
+  - id: REQ-STATE-03
+    category: state
+    priority: SHOULD
+    title: Time-travel debugging via recorded UDS/MCP streams
+    status: gap
+  - id: REQ-FED-01
+    category: federation
+    priority: MUST
+    title: Zero-trust cross-node mTLS mesh (SPIFFE/SPIRE)
+    status: gap
+  - id: REQ-FED-02
+    category: federation
+    priority: MUST
+    title: Distributed consensus for destructive multi-node swarm actions
+    status: gap

@@ -8,10 +8,15 @@
 //! HITL approval queue, cluster status (via fox-model-router) and the
 //! agent-eval pre-flight gate.
 
+mod advanced;
 mod aos;
 
+use advanced::CriticClient;
 use aos::{DryRunKillDriver, LiveKillDriver};
-use fox_core::{KillReport, KillSwitchDriver, Ledger};
+use fox_core::{
+    ComputeWallet, CriticAssessment, KillReport, KillSwitchDriver, Ledger, RollbackReport,
+    SnapshotRecord,
+};
 
 use axum::{
     extract::{Path as AxumPath, State},
@@ -57,6 +62,12 @@ struct AppState {
     kill_reports: Arc<std::sync::Mutex<Vec<KillReport>>>,
     revoked: Arc<std::sync::Mutex<HashSet<String>>>,
     kill_driver: Arc<dyn KillSwitchDriver>,
+    wallets: Arc<std::sync::Mutex<HashMap<String, ComputeWallet>>>,
+    snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
+    snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
+    rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
+    critic: Arc<CriticClient>,
+    critic_assessments: Arc<std::sync::Mutex<Vec<CriticAssessment>>>,
     client: reqwest::Client,
 }
 
@@ -2461,6 +2472,14 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/ledger/verify", post(aos::ledger_verify))
         .route("/api/aos/kill-switch", post(aos::kill_switch_execute))
         .route("/api/aos/kill-switch/reports", get(aos::kill_reports))
+        .route("/api/aos/wallets", get(advanced::wallets_list).post(advanced::wallets_create))
+        .route("/api/aos/wallets/{id}/charge", post(advanced::wallet_charge))
+        .route("/api/aos/wallets/{id}/preempt", post(advanced::wallet_preempt))
+        .route("/api/aos/wallets/{id}/resume", post(advanced::wallet_resume))
+        .route("/api/aos/snapshots", get(advanced::snapshots_list).post(advanced::snapshots_create))
+        .route("/api/aos/snapshots/rollback", post(advanced::snapshots_rollback))
+        .route("/api/aos/critic/evaluate", post(advanced::critic_evaluate))
+        .route("/api/aos/critic/assessments", get(advanced::critic_assessments))
         // Loopback-only API consumed by the Tauri webview (tauri:// origin)
         // and browsers on :5170/:5173 — permissive CORS is appropriate here.
         .layer(tower_http::cors::CorsLayer::permissive())
@@ -2590,6 +2609,12 @@ async fn main() -> anyhow::Result<()> {
         kill_reports: Arc::new(std::sync::Mutex::new(Vec::new())),
         revoked,
         kill_driver,
+        wallets: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        snapshot_driver: advanced::snapshot_driver_from_env(),
+        snapshots: Arc::new(std::sync::Mutex::new(Vec::new())),
+        rollbacks: Arc::new(std::sync::Mutex::new(Vec::new())),
+        critic: Arc::new(CriticClient::from_env()?),
+        critic_assessments: Arc::new(std::sync::Mutex::new(Vec::new())),
         client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
     };
 

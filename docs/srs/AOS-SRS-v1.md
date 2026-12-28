@@ -123,7 +123,25 @@ The system prioritizes:
 - Follow-up implementation issues/PRs mapped by `REQ-*` IDs.
 - Implemented foundation (branch `aos-srs-foundation`): hash-chained ledger, atomic kill-switch core, forensic snapshots, AOS control-plane API, and `AOS Safety & Ledger` UI view. See `docs/AOS.md` for operation.
 
-## 10. Open decisions
+## 10. Advanced Enhancements (v1.1 roadmap, implemented top 3)
+
+Addresses emergent AI-swarm failure modes beyond classical OS security.
+
+| ID | Dimension | Requirement | Status |
+|---|---|---|---|
+| REQ-COG-01 | Cognitive circuit breaker | Local Critic Model (1–3B) asynchronously scores semantic output for goal drift, sycophancy, deception, and exfiltration; `SoftKill` ≥60, `HardKill` ≥85; **fail-closed** on timeout/unavailable/malformed response; reasoning stored only as hash. | Partial (`fox-core::critic`, `/api/aos/critic/evaluate`) |
+| REQ-COG-02 | Formal verification | L4/L5 high-stakes actions require a verifiable action graph / proof checked against safety policy before execution. | Gap |
+| REQ-ECON-01 | Compute wallets | Per-agent/swarm token bucket for inference tokens, steps, CPU time, memory-seconds, and cgroup v2 `CPUQuota`/`MemoryMax`/`MemorySwapMax=0`/`TasksMax`; exhaustion triggers Soft Kill. | Partial (`fox-core::wallet`, `/api/aos/wallets/*`; live cgroup binding pending) |
+| REQ-ECON-02 | Priority preemption | Human/L0 orchestrator tasks preempt L3/L4 swarm wallets without destroying state or remaining budget (`Orchestrator > Human > SwarmL3 > SwarmL4`). | Partial (logical wallet preemption; BPF scheduler preemption pending) |
+| REQ-TRUST-01 | Hardware-rooted trust | Measured/Secure Boot + `fox-agentd` binary integrity measurement via TPM 2.0 / Secure Enclave. | Gap |
+| REQ-TRUST-02 | Remote attestation | Cryptographic attestation quote required before credential release or federated swarm join. | Gap |
+| REQ-STATE-01 | CoW micro-snapshots | Pre-execution read-only workspace snapshot (Btrfs/ZFS) in a sibling directory; linked to kill-switch forensics. | Partial (`fox-core::snapshot`, `BtrfsSnapshotDriver` opt-in, dry-run default) |
+| REQ-STATE-02 | Deterministic rollback | Atomic subvolume swap on kill/failure; corrupt workspace quarantined as evidence, snapshot retained; optional `snapshot_id` on kill switch. | Partial (`/api/aos/snapshots/rollback`, `KillSwitchRequest.snapshot_id`) |
+| REQ-STATE-03 | Time-travel debugging | Replay recorded UDS/MCP message streams alongside the hash-chained ledger in an offline sandbox. | Gap |
+| REQ-FED-01 | Zero-trust mesh | Cross-node A2A/MCP over mTLS with short-lived SPIFFE/SPIRE workload identities. | Gap |
+| REQ-FED-02 | Distributed consensus | Raft/BFT consensus for destructive multi-node swarm actions. | Gap |
+
+## 11. Open decisions
 
 1. L4/L5 backend default: Firecracker vs qemu vs systemd+KVM abstraction.
 2. eBPF stack: Tetragon vs Cilium Tetragon-only vs custom bpftrace probes.

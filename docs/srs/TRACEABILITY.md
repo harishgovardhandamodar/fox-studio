@@ -40,6 +40,19 @@ Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-
 | REQ-OBS-03 | `/api/health`, `/api/metrics`, `/api/logs`, `/api/runs/stream` | Partial | Versioned event schemas + compatibility tests. |
 | REQ-OBS-04 | `RunRecord` | Partial | Add manifest/policy/model hashes to persisted run record. |
 
+## Advanced enhancements (v1.1 roadmap)
+
+| Requirement | Anchor | Status | Follow-up |
+|---|---|---|---|
+| REQ-COG-01 | `fox_core::critic`, `fox-agentd/src/advanced.rs::CriticClient`, `POST /api/aos/critic/evaluate`, `AosView` Critic tab | Partial | Tune small local model + adversarial eval corpus; stream batch evaluation off UDS/MCP bus. |
+| REQ-COG-02 | — | Gap | Structured verifiable action graph + policy prover for L4/L5. |
+| REQ-ECON-01 | `fox_core::wallet::ComputeWallet`, `/api/aos/wallets/*`, `AosView` Wallets tab | Partial | Bind wallet to `systemd-run` transient cgroup v2 scope with real CPU/mem/Tasks accounting. |
+| REQ-ECON-02 | `ComputeWallet::preempt`, `/api/aos/wallets/{id}/preempt` | Partial | cgroup v2 CPU weight throttling / BPF sched-ext preemption. |
+| REQ-TRUST-01/02 | — | Gap | TPM 2.0 PCR quote verification + measured `fox-agentd` hash. |
+| REQ-STATE-01/02 | `fox_core::snapshot`, `advanced::{BtrfsSnapshotDriver, create_snapshot, rollback_snapshot}`, `KillSwitchRequest.snapshot_id`, `AosView` Snapshots tab | Partial | Validate on a Btrfs host; ZFS backend; integrate rollback into all kill triggers. |
+| REQ-STATE-03 | `fox_core::ledger` | Gap | Record UDS/MCP message stream hashes + offline replay sandbox. |
+| REQ-FED-01/02 | `fox-agentd` UDS control plane | Gap | SPIFFE/SPIRE mTLS mesh + Raft/BFT consensus gate. |
+
 ## Suggested implementation order
 
 1. **REQ-OBS-01 / REQ-SAFE-05 / REQ-SAFE-04**: hash-chained ledger + atomic kill switch (highest safety leverage; also produces evidence for every other requirement).

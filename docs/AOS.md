@@ -1,7 +1,10 @@
 # AOS Control Plane (branch `aos-srs-foundation`)
 
-Implements the first executable slice of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
-REQ-OBS-01, REQ-SAFE-04, REQ-SAFE-05, REQ-SAFE-06 (partial), REQ-PRIV-04 (partial).
+Implements the first executable slices of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
+- Core: REQ-OBS-01, REQ-SAFE-04, REQ-SAFE-05, REQ-SAFE-06 (partial), REQ-PRIV-04 (partial).
+- Advanced (top 3): REQ-ECON-01/02 (compute wallets + preemption),
+  REQ-STATE-01/02 (CoW snapshots + deterministic rollback),
+  REQ-COG-01 (fail-closed local semantic critic).
 
 ## What is implemented
 
@@ -30,8 +33,30 @@ REQ-OBS-01, REQ-SAFE-04, REQ-SAFE-05, REQ-SAFE-06 (partial), REQ-PRIV-04 (partia
 - **Forensic snapshots**: sanitized pre/post state hashes plus a JSON artifact
   under `$FOX_FORENSICS_DIR`, linked into two ledger entries
   (`kill_switch` and `forensics`).
-- **UI**: `AOS Safety & Ledger` view with two-step arming for hard kill,
-  step status/report history, ledger table, and chain verification.
+- **Compute wallets** (`fox-core/src/wallet.rs`, `fox-agentd/src/advanced.rs`):
+  atomic charges against inference tokens, steps, CPU ms, and memory-seconds;
+  token-bucket refill optional; exhaustion triggers `Suspended` (soft-kill)
+  and a `BudgetExhausted` ledger entry. Priority preemption
+  (`Orchestrator > Human > SwarmL3 > SwarmL4`) freezes a wallet without
+  destroying its remaining budget.
+- **CoW snapshots & deterministic rollback** (`fox-core/src/snapshot.rs`,
+  `advanced::{DryRunSnapshotDriver, BtrfsSnapshotDriver}`): pre-execution
+  read-only snapshots in a sibling `<workspace>.fox-snapshots/` directory.
+  On rollback, the workspace is atomically renamed aside as
+  `.fox-corrupt-*` forensic evidence and the writable clone takes its place;
+  the read-only snapshot is retained. Opt in with
+  `AOS_SNAPSHOT_BACKEND=btrfs` (workspace must be a Btrfs subvolume).
+  `KillSwitchRequest.snapshot_id` links rollback to the atomic kill switch.
+- **Semantic circuit breaker** (`fox-core/src/critic.rs`,
+  `advanced::CriticClient`): loopback-only local Ollama critic model scores
+  agent output chunks; ≥60 → SoftKill (suspend wallets), ≥85 → HardKill
+  (atomic kill switch + optional rollback). **Fail-closed**: timeout,
+  unreachable model, or invalid JSON yields `SoftKill` (score 100), never
+  `Allow`. Critic reasons and input chunks are persisted only as SHA-256
+  hashes.
+- **UI**: `AOS Safety & Ledger` view with four tabs (Kill Switch & Ledger,
+  Compute Wallets, Snapshots & Rollback, Semantic Critic) and two-step
+  arming for hard kill.
 
 ## API
 
@@ -42,6 +67,14 @@ REQ-OBS-01, REQ-SAFE-04, REQ-SAFE-05, REQ-SAFE-06 (partial), REQ-PRIV-04 (partia
 | `GET /api/aos/kill-switch/reports` | last 100 kill reports |
 | `GET /api/aos/ledger` | verified ledger entries + tip hash |
 | `POST /api/aos/ledger/verify` | re-verify on-disk chain from genesis |
+| `GET/POST /api/aos/wallets` | list / issue compute wallets |
+| `POST /api/aos/wallets/{id}/charge` | atomic resource charge (soft-kill on exhaustion) |
+| `POST /api/aos/wallets/{id}/preempt` | higher-priority preemption preserving budget |
+| `POST /api/aos/wallets/{id}/resume` | resume suspended/preempted wallet |
+| `GET/POST /api/aos/snapshots` | list / create read-only CoW snapshot |
+| `POST /api/aos/snapshots/rollback` | atomic rollback + evidence retention |
+| `POST /api/aos/critic/evaluate` | local critic assessment + fail-closed containment |
+| `GET /api/aos/critic/assessments` | recent hash-only assessments |
 
 Example (dry-run by default):
 
@@ -59,11 +92,19 @@ curl -fsS -X POST http://127.0.0.1:5171/api/aos/ledger/verify
 | `FOX_LEDGER_DIR` | `$HOME/.local/share/fox/ledger` | append-only ledger directory |
 | `FOX_FORENSICS_DIR` | `$HOME/.local/share/fox/forensics` | forensic snapshot directory |
 | `AOS_LIVE_ENFORCEMENT` | unset (`dry_run`) | set to `1` to enable live nft/cgroup/SIGKILL driver |
+| `AOS_SNAPSHOT_BACKEND` | unset (`dry_run`) | set to `btrfs` for live CoW snapshots/rollback |
+| `AOS_CRITIC_MODEL` | `llama3.2:1b` | local loopback critic model |
+| `AOS_CRITIC_URL` | `http://127.0.0.1:11434/api/generate` | loopback-only Ollama endpoint |
+| `AOS_CRITIC_TIMEOUT_MS` | `2000` | critic timeout (fail-closed on expiry) |
+| `AOS_CRITIC_SOFT_THRESHOLD` / `AOS_CRITIC_HARD_THRESHOLD` | `60` / `85` | SoftKill / HardKill risk thresholds |
 | `FOX_AGENTD_HTTP` | `127.0.0.1:5171` | control-plane bind address |
 
 ## Known limits (see TRACEABILITY.md)
 
 Live host enforcement requires a privileged Linux host; kernel-level eBPF
 monitoring (REQ-SAFE-02), microVM isolation (REQ-ISO-04), signed extensions
-(REQ-SWARM-03), capability-token attenuation (REQ-SWARM-02), and the PII
-redaction proxy (REQ-PRIV-02) are not yet implemented.
+(REQ-SWARM-03), capability-token attenuation (REQ-SWARM-02), the PII
+redaction proxy (REQ-PRIV-02), formal action verification (REQ-COG-02),
+TPM attestation (REQ-TRUST-01/02), and federated mesh/consensus
+(REQ-FED-01/02) are not yet implemented. Compute wallet cgroup v2 binding
+and BPF preemption are also pending.

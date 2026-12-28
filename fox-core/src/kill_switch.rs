@@ -6,6 +6,7 @@
 //! when every step succeeds.
 
 use crate::ledger::sha256_hex;
+use crate::snapshot::RollbackReport;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::Arc;
@@ -143,6 +144,12 @@ pub struct KillReport {
     pub ledger_hash: Option<String>,
     /// Total elapsed time for all containment steps (REQ-SAFE-06 SLA).
     pub total_duration_ms: u64,
+    /// Optional deterministic CoW rollback attached to the kill switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback: Option<RollbackReport>,
+    /// Set when the requested rollback failed (fail-closed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback_error: Option<String>,
 }
 
 /// Hash canonical sanitized state for forensic pre/post comparison.
@@ -246,6 +253,8 @@ pub fn execute_kill_switch(
         forensic: None,
         ledger_hash: None,
         total_duration_ms: started.elapsed().as_millis() as u64,
+        rollback: None,
+        rollback_error: None,
     }
 }
 

@@ -90,6 +90,12 @@ pub enum LedgerEventType {
     Anomaly,
     KillSwitch,
     Forensics,
+    WalletCreated,
+    BudgetExhausted,
+    Preemption,
+    SnapshotCreated,
+    Rollback,
+    CriticAssessment,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

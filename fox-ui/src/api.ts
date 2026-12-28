@@ -56,15 +56,6 @@ export interface LogEntry {
   message: string;
 }
 
-export interface AosStatus {
-  mode: "dry_run" | "live";
-  ledger_path: string;
-  ledger_entries: number;
-  ledger_tip_hash: string;
-  forensics_dir: string;
-  revoked_targets: number;
-}
-
 export interface LedgerEntry {
   seq: number;
   ts: string;
@@ -103,6 +94,73 @@ export interface KillReport {
   } | null;
   ledger_hash: string | null;
   total_duration_ms: number;
+  rollback?: RollbackReport | null;
+  rollback_error?: string | null;
+}
+
+export interface AosStatus {
+  mode: "dry_run" | "live";
+  ledger_path: string;
+  ledger_entries: number;
+  ledger_tip_hash: string;
+  forensics_dir: string;
+  revoked_targets: number;
+  snapshot_backend: string;
+  snapshot_count: number;
+  wallet_count: number;
+  critic_model: string;
+  critic_thresholds: { soft: number; hard: number };
+}
+
+export interface ResourceLimits {
+  cpu_quota_pct: number;
+  memory_max_mb: number;
+  tasks_max: number;
+  inference_tokens: number;
+  steps: number;
+  memory_seconds: number;
+  refill_tokens_per_sec: number;
+}
+
+export interface ComputeWallet {
+  id: string;
+  owner: string;
+  priority: "swarm_l4" | "swarm_l3" | "human" | "orchestrator";
+  limits: ResourceLimits;
+  usage: { inference_tokens: number; steps: number; cpu_ms: number; memory_mb_seconds: number };
+  state: "active" | "suspended" | "preempted" | "exhausted" | "revoked";
+  last_refill_ts: number;
+  suspend_reason: string | null;
+}
+
+export interface SnapshotRecord {
+  id: string;
+  workspace: string;
+  backend: string;
+  snapshot_path: string;
+  created_at: string;
+  read_only: boolean;
+  label: string;
+}
+
+export interface RollbackReport {
+  snapshot_id: string;
+  workspace: string;
+  success: boolean;
+  rolled_back_at: string;
+  preserved_evidence: string[];
+  detail: string;
+}
+
+export interface CriticAssessment {
+  run_id: string;
+  model: string;
+  risk_score: number;
+  verdict: "allow" | "warn" | "soft_kill" | "hard_kill";
+  input_hash: string;
+  reason_hash: string;
+  ts: string;
+  fail_closed: boolean;
 }
 
 export const api = {
@@ -183,10 +241,51 @@ export const api = {
     trigger?: string;
     reason?: string;
     steps?: string[];
+    snapshot_id?: string;
   }) => req<KillReport>(`/api/aos/kill-switch`, {
     method: "POST", body: JSON.stringify(body),
   }),
   killReports: () => req<{ reports: KillReport[] }>(`/api/aos/kill-switch/reports`),
+  wallets: () => req<{ wallets: ComputeWallet[] }>(`/api/aos/wallets`),
+  createWallet: (body: {
+    id?: string;
+    owner: string;
+    priority?: ComputeWallet["priority"];
+    limits?: Partial<ResourceLimits>;
+  }) => req<ComputeWallet>(`/api/aos/wallets`, { method: "POST", body: JSON.stringify(body) }),
+  chargeWallet: (id: string, charge: Partial<ComputeWallet["usage"]>) =>
+    req<{ wallet: ComputeWallet; soft_kill: boolean; error?: string }>(
+      `/api/aos/wallets/${encodeURIComponent(id)}/charge`,
+      { method: "POST", body: JSON.stringify(charge) },
+    ),
+  preemptWallet: (id: string, preemptor_priority: ComputeWallet["priority"]) =>
+    req<ComputeWallet>(`/api/aos/wallets/${encodeURIComponent(id)}/preempt`, {
+      method: "POST", body: JSON.stringify({ preemptor_priority }),
+    }),
+  resumeWallet: (id: string) =>
+    req<ComputeWallet>(`/api/aos/wallets/${encodeURIComponent(id)}/resume`, { method: "POST" }),
+  snapshots: () => req<{
+    backend: string;
+    snapshots: SnapshotRecord[];
+    rollbacks: RollbackReport[];
+  }>(`/api/aos/snapshots`),
+  createSnapshot: (body: { workspace: string; label?: string }) =>
+    req<SnapshotRecord>(`/api/aos/snapshots`, { method: "POST", body: JSON.stringify(body) }),
+  rollbackSnapshot: (body: { snapshot_id: string; trigger?: string }) =>
+    req<RollbackReport>(`/api/aos/snapshots/rollback`, { method: "POST", body: JSON.stringify(body) }),
+  criticEvaluate: (body: { run_id: string; text: string; snapshot_id?: string; enforce?: boolean }) =>
+    req<{
+      assessment: CriticAssessment;
+      soft_kill: boolean;
+      kill_report: KillReport | null;
+      rollback: RollbackReport | null;
+    }>(`/api/aos/critic/evaluate`, { method: "POST", body: JSON.stringify(body) }),
+  criticAssessments: () => req<{
+    model: string;
+    soft_threshold: number;
+    hard_threshold: number;
+    assessments: CriticAssessment[];
+  }>(`/api/aos/critic/assessments`),
   eventsSource: () => new EventSource(`${API_BASE}/api/runs/stream`),
 };
 
