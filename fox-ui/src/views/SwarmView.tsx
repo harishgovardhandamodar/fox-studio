@@ -28,6 +28,7 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
   const [result, setResult] = useState<EvalRunResponse | null>(null);
   const [replayOut, setReplayOut] = useState<string>("");
   const [error, setError] = useState("");
+  const [opening, setOpening] = useState("");
 
   const loadAll = useCallback(async () => {
     try {
@@ -70,6 +71,22 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
       setReplayOut(r.output.slice(-3000));
     } catch (e) {
       setReplayOut(`replay failed: ${String(e)}`);
+    }
+  };
+
+  // Load the REAL catalog architecture for this sample from agentd
+  // (scenario-pack guard/detector chains, extension topologies);
+  // the single-node stub below is only a fallback if that fails.
+  const openInCanvas = async (s: EvalSample) => {
+    const key = `${s.kind}:${s.name}`;
+    setOpening(key);
+    try {
+      const wf = await api.evalSampleWorkflow(s.kind, s.name);
+      onLoadWorkflow(wf);
+    } catch {
+      stubFromSample(s);
+    } finally {
+      setOpening("");
     }
   };
 
@@ -184,8 +201,10 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
                 {s.scenarios != null && <span>{s.scenarios} scenarios</span>}
                 {s.level && <span>level {s.level}</span>}
                 <span className="flex-1" />
-                <button onClick={() => stubFromSample(s)}
-                  className="text-fox-amber hover:underline">Open in Canvas</button>
+                <button onClick={() => void openInCanvas(s)} disabled={opening === `${s.kind}:${s.name}`}
+                  className="text-fox-amber hover:underline disabled:opacity-50">
+                  {opening === `${s.kind}:${s.name}` ? "Opening…" : "Open in Canvas"}
+                </button>
               </div>
             </div>
           ))}

@@ -89,6 +89,8 @@ export const api = {
     }),
   evalCatalog: () => req<{ available: boolean; counts?: Record<string, unknown> }>(`/api/eval/catalog`),
   evalSamples: () => req<{ samples: EvalSample[] }>(`/api/eval/samples`),
+  evalSampleWorkflow: (kind: string, name: string) =>
+    req<AgentWorkflow>(`/api/eval/samples/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/workflow`),
   evalRun: (body: EvalRunRequest) =>
     req<EvalRunResponse>(`/api/eval/run`, { method: "POST", body: JSON.stringify(body) }),
   evalRuns: () => req<{ runs: EvalRunRecord[] }>(`/api/eval/runs`),

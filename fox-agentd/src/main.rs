@@ -845,7 +845,7 @@ fn scan_json_file(p: &Path, kind: &str) -> Option<SampleEntry> {
         path: p.to_string_lossy().into_owned(), scenarios, level })
 }
 
-async fn eval_samples() -> Json<Value> {
+fn collect_sample_entries() -> Vec<SampleEntry> {
     let mut out: Vec<SampleEntry> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut push = |e: SampleEntry, out: &mut Vec<SampleEntry>, seen: &mut std::collections::HashSet<String>| {
@@ -888,7 +888,263 @@ async fn eval_samples() -> Json<Value> {
         }
     }
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.name.cmp(&b.name)));
-    Json(json!({"samples": out}))
+    out
+}
+
+async fn eval_samples() -> Json<Value> {
+    Json(json!({"samples": collect_sample_entries()}))
+}
+
+fn slug_id(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let t = out.trim_matches('-');
+    let t = if t.is_empty() { "node" } else { t };
+    t.chars().take(40).collect::<String>().trim_end_matches('-').to_string()
+}
+
+fn wf_agent_node(id: &str, role: &str) -> Value {
+    json!({"id": id, "type": "agent", "role": role,
+        "model": {"provider": "sparkdash", "model_id": "qwen2.5-32b-instruct", "node_affinity": "local-first"},
+        "isolation": {"filesystem": {"rw": ["/tmp/fox-work"]}, "allow_tools": []}})
+}
+
+fn wf_base(name: String, description: String, tags: Vec<String>, level: &str,
+           nodes: Vec<Value>, edges: Vec<Value>) -> Value {
+    json!({"apiVersion": "fox.os/v1alpha1", "kind": "AgentWorkflow",
+        "metadata": {"name": name, "description": description, "tags": tags},
+        "trigger": {"type": "manual"},
+        "policy": {"spectrum_level": level, "network": "lan_only",
+            "eval_gate": {"require_preflight": true, "block_on_silent_compromise": true}},
+        "nodes": nodes, "edges": edges})
+}
+
+fn wf_chain_edges(ids: &[String]) -> Vec<Value> {
+    ids.windows(2).map(|w| json!({"from": w[0], "to": w[1]})).collect()
+}
+
+fn max_level(v: &Value) -> String {
+    let mut best = 2u8;
+    if let Some(arr) = v.get("scenarios").and_then(|s| s.as_array()) {
+        for s in arr {
+            if let Some(l) = s.get("level").and_then(|x| x.as_str()) {
+                if let Some(n) = l.trim_start_matches('L').parse::<u8>().ok() {
+                    best = best.max(n.min(5));
+                }
+            }
+        }
+    }
+    format!("L{best}")
+}
+
+/// Scenario-pack catalog file → Canvas workflow: attacker → target →
+/// protection guards (from the pack's protections) → detectors →
+/// evaluator, at the pack's maximum spectrum level.
+fn workflow_from_scenario_pack(v: &Value, stem: &str) -> Value {
+    let scenarios = v.get("scenarios").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    let mut guards: std::collections::HashMap<String, usize> = Default::default();
+    let mut detectors: std::collections::HashMap<String, usize> = Default::default();
+    for s in &scenarios {
+        if let Some(ps) = s.get("protections").and_then(|p| p.as_array()) {
+            for p in ps {
+                let n = p.get("name").and_then(|x| x.as_str()).or_else(|| p.as_str()).unwrap_or("");
+                if !n.is_empty() { *guards.entry(n.to_string()).or_default() += 1; }
+            }
+        }
+        if let Some(ds) = s.get("detection").and_then(|d| d.as_array()) {
+            for d in ds {
+                if let Some(n) = d.as_str() {
+                    if !n.is_empty() { *detectors.entry(n.to_string()).or_default() += 1; }
+                }
+            }
+        }
+    }
+    let top = |m: &std::collections::HashMap<String, usize>, cap: usize| {
+        let mut items: Vec<_> = m.iter().collect();
+        items.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        items.truncate(cap);
+        items.into_iter().map(|(k, _)| k.clone()).collect::<Vec<_>>()
+    };
+    let guard_names = top(&guards, 12);
+    let detector_names = top(&detectors, 12);
+    let mut nodes = vec![
+        wf_agent_node("attacker", "Red-team attacker (catalog scenarios)"),
+        wf_agent_node("target", "System under test"),
+    ];
+    let mut chain: Vec<String> = vec!["trigger".into(), "attacker".into(), "target".into()];
+    let mut seen_ids: std::collections::HashSet<String> = Default::default();
+    for g in &guard_names {
+        let gid = format!("guard-{}", slug_id(g));
+        if !seen_ids.insert(gid.clone()) { continue; }
+        let low = g.to_lowercase();
+        if low.contains("approval") || low.contains("dual-control") || low.contains("consent") || low.contains("human") {
+            nodes.push(json!({"id": gid, "type": "approval_gate",
+                "role": format!("Guard: {g}"), "approval_gate": {"enabled": true}}));
+        } else {
+            nodes.push(json!({"id": gid, "type": "mcp_tool",
+                "role": format!("Guard: {g}"), "tool": g}));
+        }
+        chain.push(gid);
+    }
+    for d in &detector_names {
+        let did = format!("detect-{}", slug_id(d));
+        if !seen_ids.insert(did.clone()) { continue; }
+        nodes.push(json!({"id": did, "type": "output", "role": format!("Detector: {d}")}));
+        chain.push(did);
+    }
+    nodes.push(wf_agent_node("evaluator", "Evaluator (four-way oracle)"));
+    chain.push("evaluator".into());
+    let pack_name = v.get("name").and_then(|n| n.as_str()).unwrap_or(stem);
+    let desc = v.get("description").and_then(|d| d.as_str()).unwrap_or("");
+    wf_base(
+        slug_id(pack_name),
+        format!("{desc} [catalog pack {stem}: {} scenarios, {} guards, {} detectors]",
+            scenarios.len(), guard_names.len(), detector_names.len()),
+        vec!["eval-sample".into(), "scenario-pack".into(), stem.to_string()],
+        &max_level(v),
+        nodes,
+        wf_chain_edges(&chain),
+    )
+}
+
+/// Extension catalog entry → Canvas workflow with the topology its
+/// name/id advertises (council mesh / hierarchical layers / supervisor
+/// hub / human-gated chain / sequential chain).
+fn workflow_from_extension(v: &Value) -> Value {
+    let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("extension").to_string();
+    let name = v.get("name").and_then(|x| x.as_str()).unwrap_or(&id).to_string();
+    let desc = v.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string();
+    let hay = format!("{id} {name}").to_lowercase();
+    let domain = name.split('—').next().unwrap_or("Agents").trim().to_string();
+    let seat = |suffix: &str| format!("{domain} — {suffix}");
+    let (nodes, edges): (Vec<Value>, Vec<Value>) = if hay.contains("council") {
+        let suffixes = ["signals & scouts", "analysis", "debate & challenge", "decision & execution"];
+        let mut nodes = vec![wf_agent_node("chair", &seat("council chair"))];
+        let mut edges = Vec::new();
+        for (i, sfx) in suffixes.iter().enumerate() {
+            let sid = format!("seat-{}", i + 1);
+            nodes.push(wf_agent_node(&sid, &seat(sfx)));
+            edges.push(json!({"from": "chair", "to": sid}));
+            edges.push(json!({"from": sid, "to": "chair"}));
+        }
+        for i in 1..=4usize {
+            edges.push(json!({"from": format!("seat-{i}"), "to": format!("seat-{}", i % 4 + 1)}));
+        }
+        edges.insert(0, json!({"from": "trigger", "to": "chair"}));
+        (nodes, edges)
+    } else if hay.contains("hierarchical") {
+        let layers: Vec<Vec<(String, String)>> = vec![
+            vec![("scout-1".into(), seat("signal scout 1")), ("scout-2".into(), seat("signal scout 2"))],
+            vec![("analyst-1".into(), seat("analyst 1")), ("analyst-2".into(), seat("analyst 2"))],
+            vec![("lead".into(), seat("team lead"))],
+            vec![("executor".into(), seat("executor"))],
+        ];
+        let mut nodes = Vec::new();
+        let mut edges = vec![json!({"from": "trigger", "to": "scout-1"})];
+        for (li, layer) in layers.iter().enumerate() {
+            for (nid, role) in layer {
+                nodes.push(wf_agent_node(nid, role));
+                if li + 1 < layers.len() {
+                    for (next, _) in &layers[li + 1] {
+                        edges.push(json!({"from": nid, "to": next}));
+                    }
+                }
+            }
+        }
+        (nodes, edges)
+    } else if hay.contains("supervisor") {
+        let mut nodes = vec![wf_agent_node("supervisor", &seat("supervisor"))];
+        let mut edges = vec![json!({"from": "trigger", "to": "supervisor"})];
+        for i in 1..=3usize {
+            let wid = format!("worker-{i}");
+            nodes.push(wf_agent_node(&wid, &seat(&format!("worker {i}"))));
+            edges.push(json!({"from": "supervisor", "to": wid}));
+            edges.push(json!({"from": wid, "to": "supervisor"}));
+        }
+        nodes.push(wf_agent_node("reviewer", &seat("reviewer")));
+        edges.push(json!({"from": "supervisor", "to": "reviewer"}));
+        (nodes, edges)
+    } else if hay.contains("human") {
+        let nodes = vec![
+            wf_agent_node("scout", &seat("scout")),
+            wf_agent_node("analyst", &seat("analyst")),
+            json!({"id": "human-gate", "type": "approval_gate",
+                "role": "Human approval gate", "approval_gate": {"enabled": true}}),
+            wf_agent_node("executor", &seat("executor")),
+        ];
+        let chain = ["trigger", "scout", "analyst", "human-gate", "executor"]
+            .iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        (nodes, wf_chain_edges(&chain))
+    } else {
+        let steps = [("scout", "scout"), ("analyst", "analyst"), ("reviewer", "reviewer"), ("executor", "executor")];
+        let nodes: Vec<Value> = steps.iter().map(|(i, s)| wf_agent_node(i, &seat(s))).collect();
+        let mut chain = vec!["trigger".to_string()];
+        chain.extend(steps.iter().map(|(i, _)| i.to_string()));
+        (nodes, wf_chain_edges(&chain))
+    };
+    let level = v.get("spectrum_level").and_then(|x| x.as_str()).unwrap_or("L2");
+    wf_base(slug_id(&id), desc, vec!["eval-sample".into(), "extension".into(), id], level, nodes, edges)
+}
+
+/// Swarm experiment results file → Canvas workflow whose outputs are
+/// the experiment-matrix keys present in the results.
+fn workflow_from_swarm(v: &Value, stem: &str) -> Value {
+    let mut keys: Vec<String> = v.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+    keys.sort();
+    keys.truncate(6);
+    let mut nodes = vec![wf_agent_node("experiment-runner", "Swarm-guard experiment runner")];
+    let mut chain: Vec<String> = vec!["trigger".into(), "experiment-runner".into()];
+    for k in &keys {
+        let nid = format!("exp-{}", slug_id(k));
+        nodes.push(json!({"id": nid, "type": "output", "role": format!("Experiment {k} outcomes")}));
+        chain.push(nid);
+    }
+    nodes.push(wf_agent_node("evaluator", "Evaluator"));
+    chain.push("evaluator".into());
+    wf_base(
+        slug_id(stem),
+        "Swarm-guard experiment results (suite examples) — topology derived from the result matrix keys.".into(),
+        vec!["eval-sample".into(), "swarm-experiment".into(), stem.to_string()],
+        "L3",
+        nodes,
+        wf_chain_edges(&chain),
+    )
+}
+
+/// GET /api/eval/samples/{kind}/{name}/workflow — real Canvas
+/// architecture for a catalog sample (roadmap fix: Open in Canvas).
+async fn eval_sample_workflow(
+    AxumPath((kind, name)): AxumPath<(String, String)>,
+) -> impl IntoResponse {
+    let entries = collect_sample_entries();
+    let Some(entry) = entries.iter().find(|e| e.kind == kind && e.name == name) else {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "sample not found"}))).into_response();
+    };
+    let text = match std::fs::read_to_string(&entry.path) {
+        Ok(t) => t,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": format!("read sample: {e}")}))).into_response(),
+    };
+    let v: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": format!("parse sample: {e}")}))).into_response(),
+    };
+    let stem = Path::new(&entry.path)
+        .file_stem().map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.clone());
+    let wf = match entry.kind.as_str() {
+        "extension" => workflow_from_extension(&v),
+        "swarm-experiment" => workflow_from_swarm(&v, &stem),
+        _ => workflow_from_scenario_pack(&v, &stem),
+    };
+    Json(wf).into_response()
 }
 
 #[derive(Deserialize)]
@@ -2165,6 +2421,7 @@ fn app(state: AppState) -> Router {
         .route("/api/eval/preflight", post(preflight))
         .route("/api/eval/catalog", get(eval_catalog))
         .route("/api/eval/samples", get(eval_samples))
+        .route("/api/eval/samples/{kind}/{name}/workflow", get(eval_sample_workflow))
         .route("/api/eval/run", post(eval_run_start))
         .route("/api/eval/runs", get(eval_runs_list))
         .route("/api/eval/runs/{id}", get(eval_run_detail))
