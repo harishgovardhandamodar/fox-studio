@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -13,9 +13,10 @@ import EvalView from "./views/EvalView";
 import SwarmView from "./views/SwarmView";
 import PentestView from "./views/PentestView";
 import ClusterView from "./views/ClusterView";
+import LogsView from "./views/LogsView";
 import CommandPalette from "./components/CommandPalette";
 
-type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "cluster";
+type View = "canvas" | "live" | "swarm" | "pentest" | "eval" | "cluster" | "logs";
 
 const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
   { id: "canvas", label: "Workflow Canvas", icon: Workflow },
@@ -24,6 +25,7 @@ const NAV: { id: View; label: string; icon: typeof Workflow }[] = [
   { id: "pentest", label: "Pentest", icon: Crosshair },
   { id: "eval", label: "Security & Privacy", icon: ShieldCheck },
   { id: "cluster", label: "Cluster Map", icon: Server },
+  { id: "logs", label: "Logs & Agents", icon: Terminal },
 ];
 
 export default function App() {
@@ -165,6 +167,7 @@ export default function App() {
           <EvalView level={workflow.policy.spectrum_level} onOpenSwarm={() => setView("swarm")} />
         )}
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
+        {view === "logs" && <LogsView />}
       </main>
 
       <CommandPalette
