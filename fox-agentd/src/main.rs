@@ -2148,6 +2148,7 @@ fn app(state: AppState) -> Router {
         .route("/api/health", get(healthz))
         .route("/api/metrics", get(metrics))
         .route("/api/agents", get(agents))
+        .route("/api/logs", get(logs))
         .route("/api/workflows", get(list_workflows).post(save_workflow))
         .route("/api/workflows/validate", post(validate_workflow))
         .route("/api/workflows/{name}/run", post(run_named))
@@ -2187,9 +2188,106 @@ fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// In-memory tracing capture for GET /api/logs (roadmap item 11).
+#[derive(Clone, Serialize)]
+struct LogEntry {
+    ts: String,
+    level: String,
+    target: String,
+    message: String,
+}
+
+#[derive(Default)]
+struct LogState {
+    entries: Arc<std::sync::Mutex<std::collections::VecDeque<LogEntry>>>,
+    partial: Arc<std::sync::Mutex<String>>,
+}
+
+static LOG_STATE: std::sync::OnceLock<Arc<LogState>> = std::sync::OnceLock::new();
+
+#[derive(Clone)]
+struct CaptureMakeWriter(Arc<LogState>);
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CaptureMakeWriter {
+    type Writer = CaptureWriter;
+    fn make_writer(&'a self) -> Self::Writer {
+        CaptureWriter(self.0.clone())
+    }
+}
+
+struct CaptureWriter(Arc<LogState>);
+
+impl std::io::Write for CaptureWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut partial = self.0.partial.lock().unwrap_or_else(|e| e.into_inner());
+        partial.push_str(&String::from_utf8_lossy(buf));
+        let mut lines: Vec<String> = Vec::new();
+        while let Some(idx) = partial.find('\n') {
+            let line: String = partial.drain(..=idx).collect();
+            lines.push(line.trim_end().to_string());
+        }
+        drop(partial);
+        if !lines.is_empty() {
+            let mut entries = self.0.entries.lock().unwrap_or_else(|e| e.into_inner());
+            for line in lines {
+                if line.is_empty() { continue; }
+                let level = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"]
+                    .into_iter()
+                    .find(|l| line.contains(&format!(" {l} ")))
+                    .unwrap_or("INFO")
+                    .to_string();
+                entries.push_back(LogEntry {
+                    ts: chrono::Utc::now().to_rfc3339(),
+                    level,
+                    target: String::new(),
+                    message: line,
+                });
+                while entries.len() > 1000 { entries.pop_front(); }
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+struct LogsQuery {
+    limit: Option<usize>,
+    level: Option<String>,
+    q: Option<String>,
+}
+
+async fn logs(axum::extract::Query(q): axum::extract::Query<LogsQuery>) -> Json<Value> {
+    let Some(state) = LOG_STATE.get() else {
+        return Json(json!({"logs": [], "available": false}));
+    };
+    let level = q.level.unwrap_or_default().to_uppercase();
+    let needle = q.q.unwrap_or_default().to_lowercase();
+    let limit = q.limit.unwrap_or(200).min(1000);
+    let guard = state.entries.lock().unwrap_or_else(|e| e.into_inner());
+    let filtered: Vec<LogEntry> = guard
+        .iter()
+        .filter(|e| level.is_empty() || e.level.eq_ignore_ascii_case(&level))
+        .filter(|e| needle.is_empty()
+            || e.message.to_lowercase().contains(&needle)
+            || e.target.to_lowercase().contains(&needle))
+        .cloned()
+        .collect();
+    let start = filtered.len().saturating_sub(limit);
+    Json(json!({"logs": filtered[start..], "total": filtered.len(), "available": true}))
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    let log_state = Arc::new(LogState::default());
+    let _ = LOG_STATE.set(log_state.clone());
+    tracing_subscriber::fmt()
+        .with_writer(CaptureMakeWriter(log_state))
+        .with_ansi(false)
+        .init();
     let bind = std::env::var("FOX_AGENTD_HTTP").unwrap_or_else(|_| "127.0.0.1:5171".into());
     let (tx, _rx) = broadcast::channel::<RunEvent>(1024);
     let state = AppState {
