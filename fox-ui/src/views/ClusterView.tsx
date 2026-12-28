@@ -98,10 +98,24 @@ export default function ClusterView({
       )}
 
       <div className="bg-fox-surface border border-fox-border rounded-lg p-3 text-sm">
-        <div className="font-semibold mb-1">fox-model-router</div>
-        <div className="font-mono text-xs text-fox-muted break-all">
-          {JSON.stringify(health).slice(0, 600) || "—"}
-        </div>
+        <div className="font-semibold mb-2">fox-model-router health</div>
+        {Object.keys(health).length === 0 ? (
+          <p className="text-xs text-fox-faint">no health payload reported</p>
+        ) : (
+          <div className="space-y-1">
+            {Object.entries(health).map(([k, v]) => {
+              const text = v != null && typeof v === "object" ? JSON.stringify(v).slice(0, 220) : String(v ?? "—");
+              const bad = /fail|down|error|unreach|timeout/i.test(text);
+              const good = /ok|up|healthy|ready|true/i.test(text) && !bad;
+              return (
+                <div key={k} className="flex items-baseline gap-3 text-xs font-mono">
+                  <span className="w-40 shrink-0 text-fox-muted truncate" title={k}>{k}</span>
+                  <span className="break-all" style={{ color: bad ? "#ff5347" : good ? "#8fbf6f" : undefined }}>{text}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="bg-fox-surface border border-fox-border rounded-lg p-3 text-sm">
