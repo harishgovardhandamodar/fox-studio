@@ -26,7 +26,7 @@ Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-
 | REQ-SWARM-04 | `/api/runs/stream`, `/api/cluster` | Partial | Swarm topology + resource rollup SSE fields. |
 | REQ-SWARM-05 | — | Gap | `max_agents`, `max_depth`, `max_fanout`, budget checks. |
 | REQ-SAFE-01 | `/api/eval/preflight`, `EvalGate` | Partial | Make pre-flight compulsory before run promotion. |
-| REQ-SAFE-02 | `/api/logs`, `/api/metrics` | Gap | eBPF probes (Tetragon/Cilium) + anomaly policy engine. |
+| REQ-SAFE-02 | fox-os `configs/tetragon/fox-agent-tp.yaml`, `daemons/fox/fleet.py::tetragon_events`, `GET /api/aos/trust`, AosView Hardware Trust tab | Partial | Validate policy live on a Tetragon host; anomaly policy engine. |
 | REQ-SAFE-03 | `/api/approvals`, `ApprovalGate` | Partial | Policy-driven HITL triggers for all high-criticality classes. |
 | REQ-SAFE-04 | `fox_core::execute_kill_switch`, `fox-agentd/src/aos.rs`, `POST /api/aos/kill-switch`, `AosView` | Partial | Live driver opt-in (`AOS_LIVE_ENFORCEMENT=1`); nested cgroup/UID namespace mapping and formal SLA timers. |
 | REQ-SAFE-05 | `ForensicSnapshot`, `FOX_FORENSICS_DIR`, `LedgerEventType::KillSwitch`/`Forensics` | Partial | Tamper-evident snapshot sealing (external WORM store) + richer host state capture. |
@@ -48,10 +48,10 @@ Maps each `REQ-*` ID to the Fox Studio checkout (`fox-core`, `fox-agentd`, `fox-
 | REQ-COG-02 | — | Gap | Structured verifiable action graph + policy prover for L4/L5. |
 | REQ-ECON-01 | `fox_core::wallet::ComputeWallet`, `/api/aos/wallets/*`, `AosView` Wallets tab | Partial | Bind wallet to `systemd-run` transient cgroup v2 scope with real CPU/mem/Tasks accounting. |
 | REQ-ECON-02 | `ComputeWallet::preempt`, `/api/aos/wallets/{id}/preempt` | Partial | cgroup v2 CPU weight throttling / BPF sched-ext preemption. |
-| REQ-TRUST-01/02 | — | Gap | TPM 2.0 PCR quote verification + measured `fox-agentd` hash. |
+| REQ-TRUST-01/02 | fox-os `fleet.tpm_status`, `scripts/tpm-enroll.sh`, `foxctl trust --require-tpm`, `configs/spire/` (tpm NodeAttestor), `GET /api/aos/trust` | Partial | AK quote signature verification + measured `fox-agentd` hash; validate with swtpm/QEMU. |
 | REQ-STATE-01/02 | `fox_core::snapshot`, `advanced::{BtrfsSnapshotDriver, create_snapshot, rollback_snapshot}`, `KillSwitchRequest.snapshot_id`, `AosView` Snapshots tab | Partial | Validate on a Btrfs host; ZFS backend; integrate rollback into all kill triggers. |
 | REQ-STATE-03 | `fox_core::ledger` | Gap | Record UDS/MCP message stream hashes + offline replay sandbox. |
-| REQ-FED-01/02 | `fox-agentd` UDS control plane | Gap | SPIFFE/SPIRE mTLS mesh + Raft/BFT consensus gate. |
+| REQ-FED-01/02 | fox-os `fleet.MeshNode`/`delegate` (`foxctl delegate|mesh-serve|make-dev-certs`), `ledger.verify_correlated_ledgers`, `configs/spire/{server,agent}` + systemd units | Partial | Run live SPIRE server/agent; Raft/BFT consensus gate before destructive actions. |
 
 ## Suggested implementation order
 

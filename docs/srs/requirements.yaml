@@ -73,8 +73,8 @@ requirements:
     category: safety
     priority: MUST
     title: Real-time eBPF behavioral monitoring
-    status: gap
-    notes: "Tetragon/Cilium integration not yet present."
+    status: partially_implemented
+    notes: "Tetragon TracingPolicy for fox-agent UID (fox-os configs/tetragon/fox-agent-tp.yaml: exec/openat/tcp_connect kills); fox-agentd GET /api/aos/trust + Hardware Trust tab surface the event feed when a Tetragon log exists. Live enforcement needs a Tetragon host."
   - id: REQ-SAFE-03
     category: safety
     priority: MUST
@@ -153,7 +153,7 @@ requirements:
     priority: MUST
     title: Local Critic Model semantic circuit breaker (fail-closed)
     status: partially_implemented
-    notes: "fox-core::critic + /api/aos/critic/evaluate via loopback Ollama; soft/hard thresholds, hash-only reasons, fail-closed SoftKill on error."
+    notes: "fox-core::critic + /api/aos/critic/evaluate via loopback Ollama; soft/hard thresholds, hash-only reasons, fail-closed SoftKill on error. fox-os foxctl run-safe streams agent output through the same fail-closed critic."
   - id: REQ-COG-02
     category: cognitive
     priority: SHOULD
@@ -164,7 +164,7 @@ requirements:
     priority: MUST
     title: Cryptographic compute wallets (token bucket + cgroup v2 limits)
     status: partially_implemented
-    notes: "fox-core::wallet atomic charges, token-bucket refill, soft-kill on exhaustion; cgroup v2 runner binding pending."
+    notes: "fox-core::wallet atomic charges, token-bucket refill, soft-kill on exhaustion. fox-os foxctl run-safe enforces a logical step budget in-process and optional systemd-run cgroup v2 scope (--systemd); live accounting binding pending."
   - id: REQ-ECON-02
     category: economics
     priority: SHOULD
@@ -175,12 +175,14 @@ requirements:
     category: trust
     priority: MUST
     title: TPM 2.0 / Secure Enclave measured boot + daemon integrity
-    status: gap
+    status: partially_implemented
+    notes: "TPM PCR 0-7 read + baseline compare (fox-os fleet.tpm_status / foxctl trust --require-tpm fail-closed locked_out; scripts/tpm-enroll.sh EK/AK + baseline). AK quote verification pending."
   - id: REQ-TRUST-02
     category: trust
     priority: MUST
     title: Remote attestation quotes before credential release / swarm join
-    status: gap
+    status: partially_implemented
+    notes: "SPIRE tpm NodeAttestor deployment configs (fox-os configs/spire/) + local PCR gate; cryptographic AK quote verification against fleet CA pending."
   - id: REQ-STATE-01
     category: state
     priority: MUST
@@ -192,7 +194,7 @@ requirements:
     priority: MUST
     title: Deterministic atomic rollback with forensic evidence retention
     status: partially_implemented
-    notes: "Atomic subvolume swap + corrupt-state quarantine; standalone endpoint and optional snapshot_id on kill switch."
+    notes: "Atomic subvolume swap + corrupt-state quarantine; standalone endpoint and optional snapshot_id on kill switch. fox-os run-safe applies the same sibling-snapshot/quarantine semantics in the CLI."
   - id: REQ-STATE-03
     category: state
     priority: SHOULD
@@ -202,9 +204,11 @@ requirements:
     category: federation
     priority: MUST
     title: Zero-trust cross-node mTLS mesh (SPIFFE/SPIRE)
-    status: gap
+    status: partially_implemented
+    notes: "fox-os fleet.MeshNode + foxctl delegate/mesh-serve: mTLS with SPIFFE SAN-URI pinning, caller allow-list, hash-only delegation ledgered on both nodes (verify_correlated_ledgers). Dev CA via openssl; SPIRE server/agent configs shipped, live SPIRE pending."
   - id: REQ-FED-02
     category: federation
     priority: MUST
     title: Distributed consensus for destructive multi-node swarm actions
-    status: gap
+    status: partially_implemented
+    notes: "Cross-node ledger correlation detects split-brain/tampering after the fact; Raft/BFT pre-execution consensus gate pending."

@@ -460,6 +460,142 @@ pub async fn aos_status(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+/// Hardware-trust telemetry (REQ-SAFE-02, REQ-TRUST-01/02, REQ-FED-01):
+/// Tetragon eBPF enforcement events, TPM measured-boot PCRs vs the on-disk
+/// baseline, SPIRE agent socket presence, and this node's SPIFFE ID.
+/// Everything is read-only and fail-soft per-source: an absent daemon/TPM
+/// reports `available=false` instead of failing the whole endpoint.
+fn tetragon_events(path: &Path) -> Value {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) => return json!({"available": false, "path": path.to_string_lossy(), "events": [], "kills": 0}),
+    };
+    let mut events: Vec<Value> = Vec::new();
+    for line in text.lines().rev().take(4000) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let inner = v.as_object().and_then(|o| o.values().find(|x| x.is_object())).cloned()
+            .unwrap_or_else(|| v.clone());
+        let get = |o: &Value, k: &str| o.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let proc = v.get("process").cloned()
+            .or_else(|| inner.get("process").cloned())
+            .unwrap_or_else(|| inner.clone());
+        let uid = proc.get("uid").and_then(|u| u.as_u64())
+            .or_else(|| v.get("user").and_then(|u| u.as_u64()))
+            .unwrap_or(0);
+        let action = {
+            let a = v.get("action").and_then(|x| x.as_str()).unwrap_or("")
+                .to_string();
+            if a.is_empty() {
+                let a2 = inner.get("action").and_then(|x| x.as_str()).unwrap_or("");
+                a2.to_string()
+            } else { a }
+        };
+        let or_empty = |a: String, b: &str| if a.is_empty() { b.to_string() } else { a };
+        events.push(json!({
+            "timestamp": or_empty(get(&v, "time"), &get(&inner, "time")),
+            "action": if action.is_empty() { "event".to_string() } else { action },
+            "policy": or_empty(get(&v, "policy"), "fox-agent-enforcement"),
+            "process": or_empty(get(&proc, "binary"), &get(&inner, "binary")),
+            "pid": proc.get("pid").and_then(|p| p.as_u64()).unwrap_or(0),
+            "uid": uid,
+            "syscall": or_empty(get(&inner, "syscall"), &get(&v, "syscall")),
+        }));
+        if events.len() >= 50 { break; }
+    }
+    events.reverse();
+    let kills = events.iter().filter(|e| e["action"] == "Kill").count();
+    json!({"available": true, "path": path.to_string_lossy(), "events": events, "kills": kills})
+}
+
+fn parse_pcr_read(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let Some((idx, val)) = line.trim().split_once(':') else { continue };
+        let val = val.trim();
+        if idx.trim().chars().all(|c| c.is_ascii_digit()) && !idx.trim().is_empty()
+            && !val.is_empty() && val.chars().all(|c| c.is_ascii_hexdigit()) {
+            out.insert(idx.trim().to_string(), val.to_ascii_lowercase());
+        }
+    }
+    out
+}
+
+fn tpm_status(baseline_path: &Path) -> Value {
+    let baseline: Option<BTreeMap<String, String>> = std::fs::read_to_string(baseline_path).ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|v| {
+            let src = v.get("pcrs").cloned().unwrap_or(v);
+            src.as_object().map(|o| o.iter()
+                .filter_map(|(k, val)| val.as_str().map(|s| (k.clone(), s.to_ascii_lowercase())))
+                .collect())
+            .unwrap_or_default()
+        });
+    let out = Command::new("tpm2_pcrread").args(["sha256:0,1,2,3,4,5,6,7"]).output();
+    let (available, pcrs, detail) = match out {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            (false, BTreeMap::new(), "tpm2_pcrread not found (install tpm2-tools + a TPM/swtpm)".to_string())
+        }
+        Err(e) => (false, BTreeMap::new(), format!("tpm2_pcrread failed: {e}")),
+        Ok(o) if !o.status.success() => (
+            false, BTreeMap::new(),
+            format!("tpm2_pcrread failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        ),
+        Ok(o) => {
+            let pcrs = parse_pcr_read(&String::from_utf8_lossy(&o.stdout));
+            let detail = if pcrs.is_empty() { "tpm2_pcrread returned no PCR values".to_string() } else { String::new() };
+            (!pcrs.is_empty(), pcrs, detail)
+        }
+    };
+    let (baseline_ok, mismatches): (Option<bool>, Vec<String>) = match &baseline {
+        None => (None, Vec::new()),
+        Some(base) => {
+            let bad: Vec<String> = base.iter()
+                .filter(|(k, want)| pcrs.get(*k).map(|g| g != *want).unwrap_or(true))
+                .map(|(k, _)| k.clone()).collect();
+            (Some(bad.is_empty()), bad)
+        }
+    };
+    json!({
+        "available": available,
+        "detail": if !detail.is_empty() { detail }
+            else if baseline.is_none() { "no baseline on disk".to_string() }
+            else if baseline_ok == Some(true) { "baseline match".to_string() }
+            else { format!("PCR mismatch: {mismatches:?}") },
+        "pcrs": pcrs,
+        "baseline_ok": baseline_ok,
+        "mismatches": mismatches,
+        "baseline_path": baseline_path.to_string_lossy(),
+    })
+}
+
+pub async fn trust_status(State(state): State<AppState>) -> Json<Value> {
+    let spiffe_id = std::env::var("FOX_SPIFFE_ID").unwrap_or_default();
+    let spire_socket = std::env::var("FOX_SPIRE_SOCKET")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/run/spire/sockets/agent.sock"));
+    let tetragon_log = std::env::var("FOX_TETRAGON_LOG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/var/log/tetragon/tetragon.log"));
+    let tpm_baseline = std::env::var("FOX_TPM_BASELINE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/etc/fox/tpm-baseline.json"));
+
+    let (verified, count, tip) = {
+        let ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
+        (ledger.verify().is_ok(), ledger.entries().len(), ledger.tip_hash().to_string())
+    };
+    Json(json!({
+        "spiffe_id": if spiffe_id.is_empty() { Value::Null } else { Value::String(spiffe_id) },
+        "spire_socket": {
+            "path": spire_socket.to_string_lossy(),
+            "available": spire_socket.exists(),
+        },
+        "tetragon": tetragon_events(&tetragon_log),
+        "tpm": tpm_status(&tpm_baseline),
+        "ledger": {"verified": verified, "count": count, "tip_hash": tip},
+    }))
+}
+
 // Local helper extensions to keep enum labels consistent across JSON/UI.
 trait Label { fn as_str_label(&self) -> &'static str; }
 impl Label for KillMode {

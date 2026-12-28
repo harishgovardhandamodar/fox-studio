@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { OctagonX, ShieldCheck, ShieldAlert, RefreshCw, FileCheck2, History, Wallet, Camera, BrainCircuit } from "lucide-react";
+import { OctagonX, ShieldCheck, ShieldAlert, RefreshCw, FileCheck2, History, Wallet, Camera, BrainCircuit, Fingerprint } from "lucide-react";
 import {
   api,
   type AosLedgerResponse,
   type AosStatus,
+  type AosTrust,
   type ComputeWallet,
   type CriticAssessment,
   type KillReport,
@@ -11,7 +12,7 @@ import {
   type SnapshotRecord,
 } from "../api";
 
-type Tab = "safety" | "wallets" | "snapshots" | "critic";
+type Tab = "safety" | "wallets" | "snapshots" | "critic" | "trust";
 type TargetKind = "run" | "uid" | "cgroup";
 type KillStep = "network_severance" | "resource_freeze" | "process_termination" | "capability_revocation";
 
@@ -27,6 +28,7 @@ const TABS: { id: Tab; label: string; icon: typeof ShieldCheck }[] = [
   { id: "wallets", label: "Compute Wallets", icon: Wallet },
   { id: "snapshots", label: "Snapshots & Rollback", icon: Camera },
   { id: "critic", label: "Semantic Critic", icon: BrainCircuit },
+  { id: "trust", label: "Hardware Trust", icon: Fingerprint },
 ];
 
 const short = (s: string | null | undefined, n = 12) => (s ? s.slice(0, n) : "—");
@@ -40,6 +42,7 @@ export default function AosView() {
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [rollbacks, setRollbacks] = useState<RollbackReport[]>([]);
   const [assessments, setAssessments] = useState<CriticAssessment[]>([]);
+  const [trust, setTrust] = useState<AosTrust | null>(null);
   const [error, setError] = useState("");
   const [verifyMsg, setVerifyMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,6 +84,7 @@ export default function AosView() {
       setSnapshots(snap.snapshots ?? []);
       setRollbacks(snap.rollbacks ?? []);
       setAssessments(crit.assessments ?? []);
+      setTrust(await api.aosTrust().catch(() => null));
       setError("");
     } catch (e) {
       setError(`AOS control plane unreachable (:5171) — ${String(e)}`);
@@ -549,6 +553,92 @@ export default function AosView() {
                 </div>
               ))}
               {assessments.length === 0 && <p className="text-fox-faint">No assessments yet.</p>}
+            </div>
+          </div>
+        </>
+      )}
+
+      {tab === "trust" && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              ["SPIFFE ID", trust?.spiffe_id ?? "(none set)"],
+              ["SPIRE socket", trust?.spire_socket.available ? "available" : "absent"],
+              ["TPM PCRs", trust?.tpm.available ? (trust.tpm.baseline_ok === true ? "baseline OK" : trust.tpm.baseline_ok === false ? "MISMATCH" : "no baseline") : "unavailable"],
+              ["eBPF kills", String(trust?.tetragon.kills ?? 0)],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-fox-surface border border-fox-border rounded-lg p-3">
+                <div className="text-xs text-fox-muted">{label}</div>
+                <div className="font-semibold font-mono mt-1 text-sm break-all">{value}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3">
+            <div className="font-semibold text-sm flex items-center gap-2 mb-2">
+              <Fingerprint size={15} className="text-fox-accent" /> Node Identity & Measured Boot
+              <span className="text-[11px] font-normal text-fox-muted ml-auto font-mono">
+                {trust?.spire_socket.path}
+              </span>
+            </div>
+            {!trust?.tpm.available && (
+              <p className="text-fox-faint text-xs">
+                TPM unavailable on this host — {trust?.tpm.detail ?? "…"}.
+                Install tpm2-tools (or swtpm in VM tests) and enroll via
+                <code className="mx-1">scripts/tpm-enroll.sh</code> in fox-os.
+              </p>
+            )}
+            {trust?.tpm.available && (
+              <div className="space-y-1">
+                {Object.entries(trust.tpm.pcrs).map(([idx, val]) => (
+                  <div key={idx} className="flex gap-2 items-center text-xs font-mono border-t border-fox-border pt-1">
+                    <span className="text-fox-amber w-10">PCR {idx}</span>
+                    <span className="text-fox-muted break-all" title={val}>{short(val, 16)}…</span>
+                    {trust.tpm.mismatches.includes(idx)
+                      ? <span className="text-fox-danger ml-auto">mismatch</span>
+                      : trust.tpm.baseline_ok === true && <span className="text-fox-accent ml-auto">ok</span>}
+                  </div>
+                ))}
+                <p className="text-[11px] text-fox-muted pt-1">
+                  {trust.tpm.detail} · baseline {trust.tpm.baseline_path}
+                </p>
+              </div>
+            )}
+            <p className="text-[11px] text-fox-muted mt-2">
+              Set <code>FOX_SPIFFE_ID</code> (e.g. spiffe://fox-os.local/fox-agent);
+              in production SPIRE issues the SVID — see fox-os/configs/spire/.
+            </p>
+          </div>
+
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3">
+            <div className="font-semibold text-sm flex items-center gap-2 mb-2">
+              <ShieldAlert size={15} className="text-fox-danger" /> eBPF Enforcement Feed (Tetragon)
+              <span className="text-[11px] font-normal text-fox-muted ml-auto font-mono">
+                {trust?.tetragon.path}
+              </span>
+            </div>
+            {!trust?.tetragon.available && (
+              <p className="text-fox-faint text-xs">
+                No Tetragon log on this host. Deploy
+                <code className="mx-1">configs/tetragon/fox-agent-tp.yaml</code> from
+                fox-os to enforce kernel-level kills for the fox-agent UID.
+              </p>
+            )}
+            <div className="space-y-1.5 max-h-80 overflow-y-auto">
+              {(trust?.tetragon.events ?? []).slice().reverse().map((e, i) => (
+                <div key={i} className="flex gap-2 flex-wrap items-center text-xs border-t border-fox-border pt-1.5">
+                  <span style={{
+                    color: e.action === "Kill" ? "#ff5347" : "#8fbf6f", fontWeight: "bold",
+                  }}>{e.action}</span>
+                  <span className="font-mono">{e.process || "—"}</span>
+                  <span className="text-fox-faint font-mono">pid:{e.pid} uid:{e.uid}</span>
+                  <span className="text-fox-muted">syscall: <code>{e.syscall || "—"}</code></span>
+                  <span className="text-fox-faint ml-auto font-mono">{e.policy} · {e.timestamp}</span>
+                </div>
+              ))}
+              {trust?.tetragon.available && (trust?.tetragon.events ?? []).length === 0 && (
+                <p className="text-fox-faint">No enforcement events — agents are well-behaved.</p>
+              )}
             </div>
           </div>
         </>

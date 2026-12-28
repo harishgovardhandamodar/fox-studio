@@ -112,6 +112,34 @@ export interface AosStatus {
   critic_thresholds: { soft: number; hard: number };
 }
 
+export interface AosTrust {
+  spiffe_id: string | null;
+  spire_socket: { path: string; available: boolean };
+  tetragon: {
+    available: boolean;
+    path: string;
+    kills: number;
+    events: {
+      timestamp: string;
+      action: string;
+      policy: string;
+      process: string;
+      pid: number;
+      uid: number;
+      syscall: string;
+    }[];
+  };
+  tpm: {
+    available: boolean;
+    detail: string;
+    pcrs: Record<string, string>;
+    baseline_ok: boolean | null;
+    mismatches: string[];
+    baseline_path: string;
+  };
+  ledger: { verified: boolean; count: number; tip_hash: string };
+}
+
 export interface ResourceLimits {
   cpu_quota_pct: number;
   memory_max_mb: number;
@@ -232,6 +260,7 @@ export const api = {
     return req<{ logs: LogEntry[]; total: number; available: boolean }>(`/api/logs${qs ? `?${qs}` : ""}`);
   },
   aosStatus: () => req<AosStatus>(`/api/aos/status`),
+  aosTrust: () => req<AosTrust>(`/api/aos/trust`),
   aosLedger: () => req<AosLedgerResponse>(`/api/aos/ledger`),
   aosLedgerVerify: () => req<{ verified: boolean; path: string; error?: string }>(
     `/api/aos/ledger/verify`, { method: "POST" },

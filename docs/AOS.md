@@ -54,9 +54,19 @@ Implements the first executable slices of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
   unreachable model, or invalid JSON yields `SoftKill` (score 100), never
   `Allow`. Critic reasons and input chunks are persisted only as SHA-256
   hashes.
-- **UI**: `AOS Safety & Ledger` view with four tabs (Kill Switch & Ledger,
-  Compute Wallets, Snapshots & Rollback, Semantic Critic) and two-step
-  arming for hard kill.
+- **Hardware trust telemetry** (`GET /api/aos/trust`): SPIFFE ID + SPIRE
+  socket presence, Tetragon eBPF kill feed, and TPM PCR 0-7 vs the enrolled
+  baseline. Field sources are per-source fail-soft (absent daemon/TPM ⇒
+  `available=false`). The enforcement side lives in the sibling `fox-os`
+  repo: `configs/tetragon/fox-agent-tp.yaml` (kernel kills for the
+  `fox-agent` UID), `configs/spire/` (+ systemd units; `tpm` NodeAttestor
+  after enrollment), `scripts/tpm-enroll.sh`, and the unified
+  `foxctl run-safe` orchestrator (wallet budget + fail-closed critic +
+  sibling CoW snapshot/rollback) plus `foxctl delegate`/`mesh-serve`
+  mTLS mesh with cross-node hash-only ledger correlation.
+- **UI**: `AOS Safety & Ledger` view with five tabs (Kill Switch & Ledger,
+  Compute Wallets, Snapshots & Rollback, Semantic Critic, Hardware Trust)
+  and two-step arming for hard kill.
 
 ## API
 
@@ -75,6 +85,7 @@ Implements the first executable slices of [AOS SRS v1.0](srs/AOS-SRS-v1.md):
 | `POST /api/aos/snapshots/rollback` | atomic rollback + evidence retention |
 | `POST /api/aos/critic/evaluate` | local critic assessment + fail-closed containment |
 | `GET /api/aos/critic/assessments` | recent hash-only assessments |
+| `GET /api/aos/trust` | SPIFFE ID, SPIRE socket, Tetragon eBPF events, TPM PCRs vs baseline, ledger tip |
 
 Example (dry-run by default):
 
@@ -97,6 +108,10 @@ curl -fsS -X POST http://127.0.0.1:5171/api/aos/ledger/verify
 | `AOS_CRITIC_URL` | `http://127.0.0.1:11434/api/generate` | loopback-only Ollama endpoint |
 | `AOS_CRITIC_TIMEOUT_MS` | `2000` | critic timeout (fail-closed on expiry) |
 | `AOS_CRITIC_SOFT_THRESHOLD` / `AOS_CRITIC_HARD_THRESHOLD` | `60` / `85` | SoftKill / HardKill risk thresholds |
+| `FOX_SPIFFE_ID` | unset | this node's SPIFFE ID shown in the trust tab (e.g. `spiffe://fox-os.local/fox-agent`) |
+| `FOX_SPIRE_SOCKET` | `/run/spire/sockets/agent.sock` | SPIRE agent Workload API socket probed by `/api/aos/trust` |
+| `FOX_TETRAGON_LOG` | `/var/log/tetragon/tetragon.log` | Tetragon ndjson log parsed for the eBPF feed |
+| `FOX_TPM_BASELINE` | `/etc/fox/tpm-baseline.json` | expected PCR 0-7 baseline (`scripts/tpm-enroll.sh` in fox-os) |
 | `FOX_AGENTD_HTTP` | `127.0.0.1:5171` | control-plane bind address |
 
 ## Known limits (see TRACEABILITY.md)
@@ -104,7 +119,10 @@ curl -fsS -X POST http://127.0.0.1:5171/api/aos/ledger/verify
 Live host enforcement requires a privileged Linux host; kernel-level eBPF
 monitoring (REQ-SAFE-02), microVM isolation (REQ-ISO-04), signed extensions
 (REQ-SWARM-03), capability-token attenuation (REQ-SWARM-02), the PII
-redaction proxy (REQ-PRIV-02), formal action verification (REQ-COG-02),
-TPM attestation (REQ-TRUST-01/02), and federated mesh/consensus
-(REQ-FED-01/02) are not yet implemented. Compute wallet cgroup v2 binding
-and BPF preemption are also pending.
+redaction proxy (REQ-PRIV-02), and formal action verification
+(REQ-COG-02) are not yet implemented. TPM AK quote verification
+(REQ-TRUST-02), a live SPIRE server/agent, Raft/BFT consensus
+(REQ-FED-02), and live-Tetragon validation (REQ-SAFE-02) are deployment
+steps pending target hosts; the configs, dev-CA mesh, and fail-closed
+gates are in place. Compute wallet cgroup v2 binding and BPF preemption
+are also pending.
