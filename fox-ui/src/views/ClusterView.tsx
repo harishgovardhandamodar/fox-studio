@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { Server, RefreshCw, BrainCircuit } from "lucide-react";
-import { api } from "../api";
+import { api, type Metrics } from "../api";
 import type { AgentWorkflow } from "../types";
+import TrendChart from "../components/TrendChart";
+
+function fmtUptime(s: number): string {
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+const sumObj = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
 interface ModelInfo { id: string; owned_by?: string }
 
@@ -14,6 +22,9 @@ export default function ClusterView({
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [affinity, setAffinity] = useState<Record<string, string>>({});
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [histEvents, setHistEvents] = useState<number[]>([]);
+  const [histPass, setHistPass] = useState<number[]>([]);
 
   const load = async () => {
     try {
@@ -22,9 +33,20 @@ export default function ClusterView({
     } catch (e) {
       setError(`cluster unreachable — start fox-model-router (:11434) and fox-agentd (:5171). (${String(e)})`);
     }
+    try {
+      const m = await api.metrics();
+      setMetrics(m);
+      setHistEvents((h) => [...h.slice(-39), m.events_total]);
+      if (m.eval_pass_pct_avg != null) setHistPass((h) => [...h.slice(-39), m.eval_pass_pct_avg as number]);
+    } catch { /* metrics optional */ }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 10000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const health = (data?.health ?? {}) as Record<string, unknown>;
   const models = (((data?.models ?? {}) as { data?: ModelInfo[] }).data) ?? [];
@@ -45,6 +67,35 @@ export default function ClusterView({
       </div>
 
       {error && <p className="text-fox-danger text-sm">{error}</p>}
+
+      {metrics && (
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
+          {[
+            { label: "agentd uptime", value: fmtUptime(metrics.uptime_secs) },
+            { label: "workflow runs", value: String(sumObj(metrics.runs_by_status)), sub: JSON.stringify(metrics.runs_by_status) },
+            { label: "events buffered", value: String(metrics.events_total) },
+            { label: "pentest tasks", value: String(sumObj(metrics.pentest_tasks_by_status)), sub: JSON.stringify(metrics.pentest_tasks_by_status) },
+            { label: "findings", value: String(metrics.findings_total), sub: `crit ${metrics.findings_by_severity.critical ?? 0} · high ${metrics.findings_by_severity.high ?? 0}` },
+            { label: "approvals pending", value: String(metrics.approvals_pending), sub: `of ${metrics.approvals_total} total` },
+            { label: "eval runs", value: String(metrics.eval_runs_total), sub: metrics.eval_pass_pct_avg != null ? `avg pass ${metrics.eval_pass_pct_avg}%` : "no scored runs" },
+            { label: "pentest tokens", value: metrics.pentest_tokens_used.toLocaleString(), sub: `${metrics.traffic_entries} traffic entries` },
+          ].map((c) => (
+            <div key={c.label} className="bg-fox-surface border border-fox-border rounded-lg p-3">
+              <div className="text-[11px] text-fox-muted uppercase tracking-wide">{c.label}</div>
+              <div className="text-lg font-bold text-fox-accent leading-tight">{c.value}</div>
+              {c.sub && <div className="text-[10px] text-fox-faint font-mono break-all">{c.sub}</div>}
+            </div>
+          ))}
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3 col-span-2">
+            <div className="text-[11px] text-fox-muted uppercase tracking-wide mb-1">events trend (10s polls)</div>
+            <TrendChart values={histEvents} label="buffered events" />
+          </div>
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3 col-span-2">
+            <div className="text-[11px] text-fox-muted uppercase tracking-wide mb-1">eval pass % trend</div>
+            <TrendChart values={histPass} color="#8fbf6f" label="avg pass %" />
+          </div>
+        </div>
+      )}
 
       <div className="bg-fox-surface border border-fox-border rounded-lg p-3 text-sm">
         <div className="font-semibold mb-1">fox-model-router</div>

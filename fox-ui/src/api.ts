@@ -21,6 +21,41 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (await r.json()) as T;
 }
 
+export interface Metrics {
+  uptime_secs: number;
+  runs_by_status: Record<string, number>;
+  events_total: number;
+  pentest_tasks_by_status: Record<string, number>;
+  findings_total: number;
+  findings_by_severity: Record<string, number>;
+  pentest_tokens_used: number;
+  approvals_pending: number;
+  approvals_total: number;
+  traffic_entries: number;
+  eval_runs_total: number;
+  eval_pass_pct_avg: number | null;
+}
+
+export interface ObservedAgent {
+  node_id: string;
+  events: number;
+  planes: string[];
+  kinds: string[];
+  runs: number;
+  first_ts: string;
+  last_ts: string;
+  last_kind: string;
+  last_plane: string;
+  last_message: string;
+}
+
+export interface LogEntry {
+  ts: string;
+  level: string;
+  target: string;
+  message: string;
+}
+
 export const api = {
   health: () => req<{ status: string }>(`/healthz`),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
@@ -77,6 +112,16 @@ export const api = {
   pentestClearTraffic: () => req(`/api/pentest/traffic`, { method: "DELETE" }),
   securityStatus: () =>
     req<{ reachable: boolean; status?: number; url: string; product: string }>(`/api/security/status`),
+  metrics: () => req<Metrics>(`/api/metrics`),
+  agents: () => req<{ agents: ObservedAgent[] }>(`/api/agents`),
+  logs: (opts?: { limit?: number; level?: string; q?: string }) => {
+    const p = new URLSearchParams();
+    if (opts?.limit) p.set("limit", String(opts.limit));
+    if (opts?.level) p.set("level", opts.level);
+    if (opts?.q) p.set("q", opts.q);
+    const qs = p.toString();
+    return req<{ logs: LogEntry[]; total: number; available: boolean }>(`/api/logs${qs ? `?${qs}` : ""}`);
+  },
   eventsSource: () => new EventSource(`${API_BASE}/api/runs/stream`),
 };
 
