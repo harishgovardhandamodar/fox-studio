@@ -10,6 +10,7 @@ import type {
 const LEVELS: SpectrumLevel[] = ["L0", "L1", "L2", "L3", "L4", "L5"];
 
 import FourWayBars from "../components/FourWayBars";
+import TrendChart from "../components/TrendChart";
 
 interface Props {
   onLoadWorkflow: (wf: AgentWorkflow) => void;
@@ -195,6 +196,28 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
       {/* Run history + replay */}
       <section className="bg-fox-surface border border-fox-border rounded-lg p-3">
         <h3 className="font-semibold text-sm mb-2">Run history</h3>
+        {(() => {
+          const passValues = runs
+            .map((r) => r.summary?.pass_pct)
+            .filter((v): v is number => typeof v === "number")
+            .reverse();
+          const delta = passValues.length > 1
+            ? Math.round((passValues[passValues.length - 1] - passValues[passValues.length - 2]) * 10) / 10
+            : null;
+          return passValues.length > 0 ? (
+            <div className="mb-3 max-w-md">
+              <div className="flex items-center gap-2 text-[11px] text-fox-muted mb-1">
+                <span className="uppercase tracking-wide">pass % trend (oldest → newest)</span>
+                {delta != null && (
+                  <span className="font-mono font-semibold" style={{ color: delta >= 0 ? "#8fbf6f" : "#ff5347" }}>
+                    {delta >= 0 ? "+" : ""}{delta} pts last run
+                  </span>
+                )}
+              </div>
+              <TrendChart values={passValues} color="#8fbf6f" label="pass %" height={44} />
+            </div>
+          ) : null;
+        })()}
         {runs.length === 0 && <p className="text-xs text-fox-faint">No runs yet — launch a simulation above.</p>}
         <div className="space-y-1">
           {runs.map((r) => (
