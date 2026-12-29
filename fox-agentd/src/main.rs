@@ -2613,6 +2613,7 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/critic/assessments", get(advanced::critic_assessments))
         .route("/api/aos/trust", get(aos::trust_status))
         .route("/api/aos/replay/{session_id}", get(aos::replay_session))
+        .route("/api/aos/obs/sla", post(aos::obs_sla))
         .route("/api/aos/models", get(aos::models_list))
         .route("/api/aos/models/add", post(aos::models_add))
         .route("/api/aos/models/remove", post(aos::models_remove))

@@ -57,6 +57,9 @@ export default function AosView() {
   const [mWan, setMWan] = useState(false);
   const [mWanConfirm, setMWanConfirm] = useState(false);
   const [trust, setTrust] = useState<AosTrust | null>(null);
+  const [slaSession, setSlaSession] = useState("");
+  const [slaPrivacy, setSlaPrivacy] = useState("0.0");
+  const [slaResult, setSlaResult] = useState<"" | "loading" | string>("");
   const [error, setError] = useState("");
   const [verifyMsg, setVerifyMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -276,6 +279,20 @@ export default function AosView() {
         ? `REJECTED (critical patterns): ${r.redactions.map((x) => x.pattern).join(", ")}`
         : `${r.text}${r.redactions.length ? `\n\nredactions: ${r.redactions.map((x) => `${x.pattern}×${x.count}`).join(", ")}` : "\n\nno redactions"}`);
     } catch (e) { setAirlockResult(`airlock failed: ${String(e)}`); }
+  };
+
+  const runSla = async () => {
+    setSlaResult("loading");
+    try {
+      const r = await api.aosObsSla({ session_id: slaSession.trim(), privacy_risk: Number(slaPrivacy) || 0 });
+      const lines = [
+        `${r.passed ? "✅ SLA PASSED" : "🚨 SLA BREACHED"} — ${r.trace.trace_name} (${r.trace.total_duration_ms}ms, ${r.trace.total_tokens} tokens)`,
+        ...r.checks.map((c) => `${c.breached ? "✗" : "✓"} ${c.metric}: actual ${c.actual} vs threshold ${c.threshold}`),
+        "",
+        "spans: " + r.trace.spans.map((s) => `${s.name} ${s.duration_ms}ms/${s.tokens}t`).join(" · "),
+      ];
+      setSlaResult(lines.join("\n"));
+    } catch (e) { setSlaResult(`sla eval failed: ${String(e)}`); }
   };
 
   const stateColor = (s: string) =>
@@ -628,6 +645,24 @@ export default function AosView() {
             </div>
             {airlockResult && (
               <pre className="text-xs font-mono text-fox-text bg-fox-ink border border-fox-border rounded p-2 whitespace-pre-wrap break-all max-h-36 overflow-y-auto">{airlockResult}</pre>
+            )}
+          </div>
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3 space-y-2">
+            <div className="font-semibold text-sm">📊 Observability &amp; SLA <span className="text-xs text-fox-muted font-normal">(distributed trace + p95/success/privacy targets over a replay session — fox.obs)</span></div>
+            <div className="flex gap-2 flex-wrap">
+              <input value={slaSession} onChange={(e) => setSlaSession(e.target.value)}
+                placeholder="replay session_id"
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm w-56 font-mono" />
+              <input value={slaPrivacy} onChange={(e) => setSlaPrivacy(e.target.value)}
+                placeholder="privacy risk 0.0"
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm w-32 font-mono" />
+              <button onClick={() => void runSla()} disabled={slaResult === "loading"}
+                className="bg-fox-accent text-black font-semibold rounded px-3 py-1.5 text-sm hover:bg-fox-amber disabled:opacity-50">
+                {slaResult === "loading" ? "Evaluating…" : "Evaluate SLA"}
+              </button>
+            </div>
+            {slaResult && slaResult !== "loading" && (
+              <pre className="text-xs font-mono text-fox-text bg-fox-ink border border-fox-border rounded p-2 whitespace-pre-wrap break-all max-h-36 overflow-y-auto">{slaResult}</pre>
             )}
           </div>
           <div className="bg-fox-surface border border-fox-border rounded-lg p-3">

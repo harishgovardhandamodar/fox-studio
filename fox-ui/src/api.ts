@@ -2,7 +2,7 @@ import type { AgentWorkflow, ApprovalRequest, EvalRunRecord, EvalRunRequest, Eva
 
 /** Product version (display form) — mirrors fox-core FOX_VERSION; the
  *  last component auto-increments on every feature jump. */
-export const FOX_VERSION = "beta_0.0.0.2";
+export const FOX_VERSION = "beta_0.0.0.3";
 import { HELLO_WORKFLOW } from "./types";
 
 // fox-agentd HTTP API base. Override with window.__FOX_API__ or
@@ -342,6 +342,9 @@ export const api = {
   aosAirlock: (body: { text: string; mode?: "redact" | "reject"; max_length?: number }) =>
     req<{ text: string; redactions: { pattern: string; count: number; critical: boolean }[]; rejected: boolean; truncated: boolean; original_hash: string; sanitized_hash: string }>(
       `/api/aos/airlock/sanitize`, { method: "POST", body: JSON.stringify(body) }),
+  aosObsSla: (body: { session_id: string; privacy_risk?: number }) =>
+    req<{ passed: boolean; metrics: Record<string, number>; checks: { metric: string; threshold: number; actual: number; breached: boolean; severity: string }[]; trace: { trace_name: string; total_duration_ms: number; total_tokens: number; spans: { name: string; duration_ms: number; tokens: number }[] } }>(
+      `/api/aos/obs/sla`, { method: "POST", body: JSON.stringify(body) }),
   memoryQuery: (body: { spiffe_id: string; query?: string }) =>
     req<{ spiffe_id: string; fragments: MemoryFragment[] }>(`/api/aos/memory/query`, {
       method: "POST", body: JSON.stringify(body),

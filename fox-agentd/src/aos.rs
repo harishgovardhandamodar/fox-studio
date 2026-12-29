@@ -607,6 +607,43 @@ pub async fn replay_session(
     Ok(Json(value))
 }
 
+#[derive(Deserialize)]
+pub struct ObsSlaRequest {
+    pub session_id: String,
+    #[serde(default)]
+    pub privacy_risk: f64,
+}
+
+/// POST /api/aos/obs/sla — distributed-trace + SLA evaluation over a replay
+/// session, computed by the canonical fox.obs implementation (bridged via
+/// PYTHONPATH like the Memory Inspector; stats never leave the loopback).
+pub async fn obs_sla(Json(req): Json<ObsSlaRequest>) -> Result<Json<Value>, ApiError> {
+    if req.session_id.is_empty() || req.session_id.len() > 128
+        || !req.session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "invalid session_id"}))));
+    }
+    let lib = fox_os_lib().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "fox-os python package not found (set FOX_OS_LIB)"})),
+    ))?;
+    let script = "import json,sys\nfrom pathlib import Path\nfrom fox.replay import load_session\nfrom fox.obs import build_trace, evaluate_sla\nsess = load_session(Path(sys.argv[1]), sys.argv[2])\ntr = build_trace(sess.get('steps', []), workflow_name=sess.get('workflow_name', ''))\nsla = {'targets': [{'metric': 'p95_latency_ms', 'threshold': 5000}, {'metric': 'success_rate', 'threshold': 0.99}, {'metric': 'error_rate', 'threshold': 0.01}, {'metric': 'privacy_risk_index', 'threshold': 0.0}]}\nr = evaluate_sla(tr, sla, privacy_risk=float(sys.argv[3]))\nr['trace'] = tr\nprint(json.dumps(r))";
+    let out = Command::new("python3")
+        .env("PYTHONPATH", &lib)
+        .args(["-c", script,
+               &replay_dir().to_string_lossy(),
+               &req.session_id,
+               &req.privacy_risk.to_string()])
+        .output()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR,
+                      Json(json!({"error": format!("sla eval failed: {e}")}))))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let value: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!({"error": "obs returned non-JSON: ".to_string() + stdout.trim()}));
+    if !out.status.success() {
+        return Err((StatusCode::BAD_GATEWAY, Json(json!({"error": value}))));
+    }
+    Ok(Json(value))
+}
+
 /// Locate the fox-os python package for the Memory Inspector bridge.
 /// The master key itself never leaves the agentd process environment
 /// (FOX_MEMORY_MASTER_KEY / TPM unseal happens inside memoryd).
