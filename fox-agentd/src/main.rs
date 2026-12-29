@@ -2618,6 +2618,7 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/models/remove", post(aos::models_remove))
         .route("/api/aos/models/test", post(aos::models_test))
         .route("/api/aos/memory/query", post(aos::memory_query))
+        .route("/api/aos/airlock/sanitize", post(aos::airlock_sanitize))
         .route("/api/aos/memory/revoke", post(aos::memory_revoke))
         // Loopback-only API consumed by the Tauri webview (tauri:// origin)
         // and browsers on :5170/:5173 — permissive CORS is appropriate here.
@@ -2719,6 +2720,13 @@ async fn logs(axum::extract::Query(q): axum::extract::Query<LogsQuery>) -> Json<
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Unified binary dispatch: `fox-server version` prints product version.
+    if let Some(arg) = std::env::args().nth(1) {
+        if arg == "version" || arg == "--version" || arg == "-V" {
+            println!("{}", fox_core::FOX_VERSION);
+            return Ok(());
+        }
+    }
     let log_state = Arc::new(LogState::default());
     let _ = LOG_STATE.set(log_state.clone());
     tracing_subscriber::fmt()

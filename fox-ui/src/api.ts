@@ -339,6 +339,9 @@ export const api = {
     req<{ removed: string }>(`/api/aos/models/remove`, { method: "POST", body: JSON.stringify({ id }) }),
   aosModelTest: (id: string) =>
     req<ModelHealth>(`/api/aos/models/test`, { method: "POST", body: JSON.stringify({ id }) }),
+  aosAirlock: (body: { text: string; mode?: "redact" | "reject"; max_length?: number }) =>
+    req<{ text: string; redactions: { pattern: string; count: number; critical: boolean }[]; rejected: boolean; truncated: boolean; original_hash: string; sanitized_hash: string }>(
+      `/api/aos/airlock/sanitize`, { method: "POST", body: JSON.stringify(body) }),
   memoryQuery: (body: { spiffe_id: string; query?: string }) =>
     req<{ spiffe_id: string; fragments: MemoryFragment[] }>(`/api/aos/memory/query`, {
       method: "POST", body: JSON.stringify(body),

@@ -8,6 +8,12 @@ description = "Fox OS agent control plane: workflow REST+SSE API on 127.0.0.1:51
 name = "fox-agentd"
 path = "src/main.rs"
 
+# Unified control-plane binary (Rust Core plan): same daemon, packaged
+# name for standalone installs (`fox-server`).
+[[bin]]
+name = "fox-server"
+path = "src/main.rs"
+
 [dependencies]
 fox-core = { path = "../fox-core" }
 axum = "0.8"

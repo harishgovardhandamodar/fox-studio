@@ -11,12 +11,14 @@
 /// 0.1.0 (build metadata, not the product version).
 pub const FOX_VERSION: &str = "beta_0.0.0.2";
 
+pub mod airlock;
 pub mod critic;
 pub mod kill_switch;
 pub mod ledger;
 pub mod snapshot;
 pub mod wallet;
 
+pub use airlock::{is_injection, sanitize, SanitizeResult};
 pub use critic::{
     fail_closed_assessment, parse_assessment, verdict_for, CriticAssessment, CriticConfig,
     CriticError, CriticVerdict,

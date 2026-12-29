@@ -265,6 +265,19 @@ export default function AosView() {
     finally { setBusy(false); }
   };
 
+  const [airlockText, setAirlockText] = useState("");
+  const [airlockMode, setAirlockMode] = useState<"redact" | "reject">("redact");
+  const [airlockResult, setAirlockResult] = useState<string>("");
+
+  const runAirlock = async () => {
+    try {
+      const r = await api.aosAirlock({ text: airlockText, mode: airlockMode });
+      setAirlockResult(r.rejected
+        ? `REJECTED (critical patterns): ${r.redactions.map((x) => x.pattern).join(", ")}`
+        : `${r.text}${r.redactions.length ? `\n\nredactions: ${r.redactions.map((x) => `${x.pattern}×${x.count}`).join(", ")}` : "\n\nno redactions"}`);
+    } catch (e) { setAirlockResult(`airlock failed: ${String(e)}`); }
+  };
+
   const stateColor = (s: string) =>
     s === "active" || s === "ok" ? "#8fbf6f" : s === "warn" ? "#ffb43a" : "#ff5347";
 
@@ -597,6 +610,25 @@ export default function AosView() {
             <div className="text-[11px] text-fox-muted">
               Fails closed: if the loopback critic model is unreachable or malformed, assessment is SoftKill (suspend wallets), never Allow.
             </div>
+          </div>
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3 space-y-2">
+            <div className="font-semibold text-sm">🛡️ Prompt Airlock <span className="text-xs text-fox-muted font-normal">(Rust port in fox-core — sanitize external input before it reaches an agent)</span></div>
+            <div className="flex gap-2 flex-wrap">
+              <input value={airlockText} onChange={(e) => setAirlockText(e.target.value)}
+                placeholder="External text to sanitize (web page, uploaded file…)"
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm flex-1 min-w-64" />
+              <select value={airlockMode} onChange={(e) => setAirlockMode(e.target.value as "redact" | "reject")}
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-sm">
+                <option value="redact">redact</option>
+                <option value="reject">reject on critical</option>
+              </select>
+              <button onClick={() => void runAirlock()} className="bg-fox-accent text-black font-semibold rounded px-3 py-1.5 text-sm hover:bg-fox-amber">
+                Sanitize
+              </button>
+            </div>
+            {airlockResult && (
+              <pre className="text-xs font-mono text-fox-text bg-fox-ink border border-fox-border rounded p-2 whitespace-pre-wrap break-all max-h-36 overflow-y-auto">{airlockResult}</pre>
+            )}
           </div>
           <div className="bg-fox-surface border border-fox-border rounded-lg p-3">
             <div className="font-semibold text-sm mb-2">Assessments</div>

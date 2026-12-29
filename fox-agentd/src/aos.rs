@@ -915,6 +915,31 @@ fn save_models_config(cfg: &ModelsConfig, path: &Path) -> Result<(), ApiError> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+pub struct AirlockRequest {
+    pub text: String,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub max_length: Option<usize>,
+}
+
+/// POST /api/aos/airlock/sanitize — Rust airlock (fox-core::airlock),
+/// parity with fox-os airlockd.py. Stateless; hashes returned for ledgering.
+pub async fn airlock_sanitize(Json(req): Json<AirlockRequest>) -> Json<Value> {
+    let reject = req.mode.as_deref() == Some("reject");
+    let max = req.max_length.unwrap_or(8000).clamp(100, 100_000);
+    let r = fox_core::sanitize(&req.text, max, reject);
+    Json(json!({
+        "text": r.text,
+        "redactions": r.redactions,
+        "rejected": r.rejected,
+        "truncated": r.truncated,
+        "original_hash": r.original_hash,
+        "sanitized_hash": r.sanitized_hash,
+    }))
+}
+
 pub async fn trust_status(State(state): State<AppState>) -> Json<Value> {
     let spiffe_id = std::env::var("FOX_SPIFFE_ID").unwrap_or_default();
     let spire_socket = std::env::var("FOX_SPIRE_SOCKET")

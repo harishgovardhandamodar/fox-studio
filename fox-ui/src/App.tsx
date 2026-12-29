@@ -223,6 +223,21 @@ export default function App() {
             {agentdOk === null ? "…" : agentdOk ? "online" : "offline"}
           </span>
           <br />dashboard :5176 · router :11434
+          <div className="mt-2 flex gap-1">
+            <input id="fox-api-base" placeholder="remote API base (optional)" defaultValue={localStorage.getItem("fox.api") ?? ""}
+              className="flex-1 min-w-0 bg-fox-alt border border-fox-border rounded px-1.5 py-1 text-[10px] font-mono" />
+            <button className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-[10px] hover:bg-fox-high"
+              title="Connect to a remote control plane (e.g. via SSH tunnel: ssh -L 5171:localhost:5171 host)"
+              onClick={() => {
+                const v = (document.getElementById("fox-api-base") as HTMLInputElement | null)?.value.trim() ?? "";
+                if (v) localStorage.setItem("fox.api", v.replace(/\/$/, ""));
+                else localStorage.removeItem("fox.api");
+                window.location.reload();
+              }}>
+              Connect
+            </button>
+          </div>
+          <div className="text-[9px] text-fox-faint mt-0.5">remote: ssh -L 5171:localhost:5171 fox-host</div>
         </div>
       </aside>
 
