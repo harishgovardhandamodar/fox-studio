@@ -111,6 +111,22 @@ Known issues (addendum): fox-topbar extension is installed/enabled via dconf but
 | VM | binary baked into ISO rootfs (`/usr/local/bin/agent-eval`); vmtest boot → **`FOX_VM_TEST_PASS` pass=5 fail=0 skip=0** — gold assertion (d) now runs in-guest instead of skipping |
 | Splash fix | GRUB `insmod jpeg` + standalone/core jpeg modules; `default.plymouth` alternative registered in phase2 + `plymouth-label` packaged — serial log free of `bitmap … unsupported` and `plymouthd: not found` (fox-os `c344ce6`) |
 
+## Addendum III — Ember Forge test plan + model configuration (2026-12-29)
+
+| Area | Result |
+|---|---|
+| Model endpoint config | `model_config.py` registry (validated CRUD, fail-closed WAN opt-in, mandatory redaction, health probes, attest) + foxctl `models-test/add/remove/attest` + router `/v1/models` merge & `/healthz` configured-endpoint probes; seeded `/etc/fox/models.yaml` in image. Host Phase-9 script (`tests/integration/test_model_config.sh`) green |
+| Models UI tab | fox-agentd `GET/POST /api/aos/models*` (health probes, WAN confirm gate, persistence) + AOS **Models & Endpoints** tab (cards, Test/Remove, add form with isolation checkboxes + WAN confirm). Isolated E2E: list/add/WAN-block/WAN-confirm/test/remove all pass |
+| Test plan doc | fox-os `test_plan.md` (layered plan mapped to what actually runs; honest deferrals) + Makefile `test-unit/integration/workflows/all` + GitHub Actions CI workflow |
+| Workflows E2E | `tests/test_workflows_e2e.py`: all 10 catalog workflows validate→run→HITL→complete on isolated agentd; SARIF-shaped report written (10/10 pass) |
+| Security/chaos/perf | injection corpus (12 variants neutralized, benign untouched), ledger tamper, memory-revocation erasure, budget-kill of a noisy agent; ledger/airlock throughput + spawn tripwires |
+| Suites | fox-os **123 tests OK** (1 skipped); fox-studio Rust **21 passed**; agent-eval workspace **85 passed** with `A2A_BRAIN_API_KEY` set — one pre-existing upstream failure remains without it (`pattern_sims_traces_player_data`, traces fixture env-dependent; unrelated to integration, gold/catalog paths verified live) |
+| VM | final desktop ISO sha256 `ce47e53f…` (models.yaml + model_config in rootfs); vmtest boot **`FOX_VM_TEST_PASS` pass=6 fail=0 skip=0** |
+| Branch hygiene | fox-os work done on branch `ember-forge` (4 staged commits), merged to `master` (`02b7033`); fox-studio commits on `aos-srs-foundation` |
+
+Found & fixed while testing: airlock `disregard the above…` pattern miss;
+test expectations for catalog glob seeding and models.yaml registry merge.
+
 ## 8. Reproduce
 
 ```bash
