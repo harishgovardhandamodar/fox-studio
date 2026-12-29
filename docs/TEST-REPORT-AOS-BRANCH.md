@@ -189,6 +189,33 @@ rewrite (router/evald remain Python behind the same APIs; Rust gained
 airlock + unified binary this sprint), live netns apply, TPM quote
 verification against real hardware, SPIRE/Tetragon live daemons.
 
+## Addendum VII — Enterprise control plane (2026-12-29, beta_0.0.0.3)
+
+| Area | Result |
+|---|---|
+| Agent Operator | `operator.py` reconciles `AgentDeployment` CRDs (formal-verify admission deny on invalid workflows, queue/token-burn scaling); CRD + Helm chart in `deploy/k8s/`; sample CRD in `examples/` |
+| Version registry / GitOps | `registry.py`: register/promote/rollback, deterministic sha256 canary bucketing, shadow mode; `.github/workflows/agent-deploy.yml` example |
+| Scheduler | multi-objective node ranking (GPU affinity, NUMA, cost, residency hard-filter, proximity, load) with explainable breakdowns; GPU MPS/MIG fraction validation |
+| Multi-tenancy | `meter.py`: per-tenant token/GPU-hour quotas (hard reject / soft warn), cost attribution, JSON/CSV invoices, ledgered consumption |
+| Event bus | `bus.py`: durable JSONL pub/sub, wildcard poll, per-durable offsets, DLQ on handler failure, replay, request/reply |
+| Data plane | `data.py`: VectorStore (cosine, SPIFFE-collection ACLs, lineage hashes), KnowledgeGraph (BFS neighbors), TTL SharedMemory |
+| Observability | `obs.py` trace spans from replay steps + SLA eval (p95 upper-bound, success_rate lower-bound — bug found+fixed via live endpoint test); `POST /api/aos/obs/sla` + Critic-tab panel, live-verified |
+| Policy-as-Code | `policy.py` declarative rules + `hitl_required` graph check; shipped in `configs/fox/policies/` and ISO `/etc/fox/policies/` |
+| Edge | `edge.py` offline queue + injectable cloud sync (policy/model pull), INT4/8 quantize sizing |
+| Connectors | `connectors.py` typed catalog (llm/vector/obs/messaging/identity/storage/cicd/billing), `${ENV}` secrets never printed, health probes; `configs/fox/connectors.yaml` → ISO + host `/etc/fox/` |
+| Tests | fox-os 191 unittests OK (1 skipped); fox-core 24 passed; foxctl smokes for operator-plan/bus/data/policy/connectors/edge/sla-check all green |
+| VM | final desktop ISO sha256 `397a2d16…` boots to Den with `beta_0.0.0.3` sidebar + agentd-online badge, zero splash errors; screenshot `docs/screenshots/vm-den-beta3.png` (fox-os) |
+
+Honest scope notes: the K8s controller is a reconcile *core* with an
+injectable executor (no live cluster here); the event bus is
+file-backed NATS-shaped semantics, not a NATS server; vector/KG
+backends are stdlib behind swappable interfaces; billing export is
+invoice JSON/CSV (Stripe/webhook sinks are config, not wired live).
+
+Build-order gotcha found: the Tauri shell embeds `fox-ui/dist` at
+compile time — always `npm run build` BEFORE `cargo build -p fox-ui`
+on version bumps (sidebar showed stale version until rebuilt in order).
+
 ## 8. Reproduce
 
 ```bash
