@@ -173,6 +173,22 @@ executor command (Modal/vLLM wiring is deployment-specific); W&B/MLflow
 sink is plain JSON POST (no SDK); PyPI publication of `fox-eval` is
 packaging-ready but not yet published.
 
+## Addendum VI — Universal control plane + Bridge-the-Gap DX (2026-12-29, beta_0.0.0.2)
+
+| Area | Result |
+|---|---|
+| Per-workflow netns | `netns.py` pure plans (netns+veth+bridge addressing, DNAT 80/443→airlock gateway, default-drop forward) + explicit `--execute` apply; `foxctl netns plan` verified, apply not exercised (needs root/netns caps) |
+| swtpm CI | `scripts/tpm-ci-local.sh` green locally (EK/AK create, PCR11 extend, nonzero readback) + GitHub workflow on ubuntu-24.04 |
+| Standalone install | `install.sh --dry-run` prints exact plan; real pkexec install to `/usr/local` verified (`fox-server` prints `beta_0.0.0.2`, system `foxctl` works); `.deb` builds via `scripts/package-deb.sh` (dpkg-deb verified, real Rust binary inside) |
+| Rust core unification | `fox-server` binary (same daemon, packaged name) + `version` dispatch; `fox-core::airlock` Rust port with parity tests behind `POST /api/aos/airlock/sanitize` (live-verified reject + pass-through); Python remains the collector edge only for agent-embedded code |
+| Remote UI | sidebar API-base field (localStorage `fox.api`, SSH-tunnel hint) decouples Ember Den from the host it runs on |
+| VM | final desktop ISO sha256 `fc0ab012…` boots to Den (version badge `beta_0.0.0.2`, Researcher Mode toggle at sidebar top, catalog + Spend Auditor card), zero splash errors in serial |
+
+Deferred by design (documented, not claimed): full Python→Rust daemon
+rewrite (router/evald remain Python behind the same APIs; Rust gained
+airlock + unified binary this sprint), live netns apply, TPM quote
+verification against real hardware, SPIRE/Tetragon live daemons.
+
 ## 8. Reproduce
 
 ```bash
