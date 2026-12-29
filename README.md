@@ -81,6 +81,10 @@ Workflow Canvas with the hello-fox starter workflow (VM boot):
 
 ![Workflow Canvas](docs/screenshots/workflow-canvas.png)
 
+Spend Auditor quick-start + Workflow Catalog (10 enterprise playbooks, VM boot):
+
+![Workflow Catalog](docs/screenshots/workflow-catalog.png)
+
 ## Samples
 
 Host (control plane dry-run by default):
