@@ -101,6 +101,16 @@ Defects found & fixed during this stage: `memoryd` CLI `__main__` guard placemen
 
 Known issues (addendum): fox-topbar extension is installed/enabled via dconf but its badge was not visually confirmed in the VM screenshot (no journal access without a seeded login); emoji glyphs render as tofu in the VM's WebKit (no emoji font in image); VM SSH password login still unavailable (no seeded user — see §7).
 
+## Addendum II — Agent Evals framework integration (2026-12-29)
+
+| Area | Result |
+|---|---|
+| UI placement | Agent Evals nav between Agents and Workflow Canvas; EvalView gained catalog/run/history (gold/run/swarm) + honest unavailable state; Agents citizen card shows latest framework eval; Canvas **Evaluate** button runs formal validate + preflight with pass/fail chip (`8ac1eab`) |
+| Framework binary | `agent-eval` built from sibling `AI-Agents-security-privacy-evaluation` (release, 16 MB); host service pointed via `FOX_AGENT_EVAL_BIN` |
+| Host E2E | `GET /api/eval/catalog` → available (patterns=107 scenarios=54 cascades=191 traces=55); `POST /api/eval/preflight` L2 → `agent_eval_gold` pass (1024 cells, pass 28.1%, mean 44.6, coverage 15/15); `POST /api/eval/run` gold → recorded run `…-gold-880ad5` ok=true, visible in history |
+| VM | binary baked into ISO rootfs (`/usr/local/bin/agent-eval`); vmtest boot → **`FOX_VM_TEST_PASS` pass=5 fail=0 skip=0** — gold assertion (d) now runs in-guest instead of skipping |
+| Splash fix | GRUB `insmod jpeg` + standalone/core jpeg modules; `default.plymouth` alternative registered in phase2 + `plymouth-label` packaged — serial log free of `bitmap … unsupported` and `plymouthd: not found` (fox-os `c344ce6`) |
+
 ## 8. Reproduce
 
 ```bash
