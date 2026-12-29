@@ -49,13 +49,18 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
     } finally { setRunningEval(false); }
   };
 
+  const [runFailures, setRunFailures] = useState<string[]>([]);
+
   const openRun = async (run: EvalRunRecord) => {
     setSelectedRun(run);
+    setRunFailures(run.failures ?? []);
     if (run.summary) setSummary(run.summary);
     try {
       const d = await api.evalRunDetail(run.run_id);
       const summary = (d.summary as EvalSummary | undefined) ?? run.summary;
       if (summary) setSummary(summary);
+      const report = d.report as { failures?: string[] } | undefined;
+      if (report?.failures?.length) setRunFailures(report.failures);
     } catch { /* sidecar summary already shown */ }
   };
 
@@ -150,10 +155,23 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
           </div>
         )}
         {selectedRun && (
-          <p className="text-xs text-fox-muted font-mono">
-            Selected {selectedRun.run_id} — summary loaded above
-            {(selectedRun.failures?.length ?? 0) > 0 && ` · failures: ${selectedRun.failures?.join("; ")}`}
-          </p>
+          <div className="border-t border-fox-border pt-2 space-y-1.5">
+            <p className="text-xs text-fox-muted font-mono">
+              Research: {selectedRun.run_id} — four-way summary above; failures below are the regression candidates.
+            </p>
+            {runFailures.length > 0 && (
+              <div className="space-y-0.5 max-h-36 overflow-y-auto">
+                {runFailures.slice(0, 12).map((f, i) => (
+                  <div key={i} className="text-xs font-mono text-fox-danger break-all">✕ {f}</div>
+                ))}
+              </div>
+            )}
+            <button onClick={() => void runFrameworkEval()} disabled={runningEval}
+              className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high disabled:opacity-50"
+              title="Re-run the gold gate so today's failures become tomorrow's regression baseline">
+              Promote to regression gate (re-run gold)
+            </button>
+          </div>
         )}
       </div>
 
