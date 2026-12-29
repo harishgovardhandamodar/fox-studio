@@ -2,7 +2,7 @@ import type { AgentWorkflow, ApprovalRequest, EvalRunRecord, EvalRunRequest, Eva
 
 /** Product version (display form) — mirrors fox-core FOX_VERSION; the
  *  last component auto-increments on every feature jump. */
-export const FOX_VERSION = "beta_0.0.0.1";
+export const FOX_VERSION = "beta_0.0.0.2";
 import { HELLO_WORKFLOW } from "./types";
 
 // fox-agentd HTTP API base. Override with window.__FOX_API__ or
