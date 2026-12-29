@@ -34,7 +34,10 @@ export default function MemoryView({ initialSpiffeId }: { initialSpiffeId?: stri
       setFragments(r.fragments ?? []);
     } catch (e) {
       setFragments([]);
-      setError(`Memory unavailable — ${String(e)}. The agentd bridges to fox.memoryd (set FOX_OS_LIB / FOX_MEMORY_MASTER_KEY or FOX_MEMORY_TPM_SEALED on the control plane).`);
+      const msg = String(e);
+      setError(msg.includes("502")
+        ? "Memory backend not provisioned on this node — no master key (fox-memory-init / FOX_MEMORY_MASTER_KEY_FILE on the control plane). Agents are fine; only the Hippocampus inspector is offline."
+        : `Memory unavailable — ${msg}.`);
     } finally {
       setBusy(false);
     }
