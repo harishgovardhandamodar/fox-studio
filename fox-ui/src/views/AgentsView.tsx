@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Brain, History, OctagonX, RefreshCw, Search } from "lucide-react";
 import { api, type ComputeWallet, type CriticAssessment } from "../api";
-import type { ApprovalRequest, RunEvent, WorkflowRunDetail, WorkflowRunSummary } from "../types";
+import type { ApprovalRequest, EvalRunRecord, RunEvent, WorkflowRunDetail, WorkflowRunSummary } from "../types";
 import { deriveAgents, STATE_COLORS, STATE_GLYPH, type AgentSummary } from "../agentModel";
 
 /**
@@ -22,6 +22,7 @@ export default function AgentsView({
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [assessments, setAssessments] = useState<CriticAssessment[]>([]);
+  const [evalRuns, setEvalRuns] = useState<EvalRunRecord[]>([]);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(initialAgentId ?? null);
   const [detail, setDetail] = useState<WorkflowRunDetail | null>(null);
@@ -31,9 +32,13 @@ export default function AgentsView({
 
   const refresh = useCallback(async () => {
     try {
-      const [w, r, ap, crit] = await Promise.all([api.wallets(), api.listRuns(), api.listApprovals(), api.criticAssessments()]);
+      const [w, r, ap, crit, ev] = await Promise.all([
+        api.wallets(), api.listRuns(), api.listApprovals(), api.criticAssessments(),
+        api.evalRuns().catch(() => ({ runs: [] as EvalRunRecord[] })),
+      ]);
       setWallets(w.wallets ?? []); setRuns(r.runs ?? []);
       setApprovals(ap.approvals ?? []); setAssessments(crit.assessments ?? []);
+      setEvalRuns(ev.runs ?? []);
       setError("");
     } catch (e) { setError(String(e)); }
   }, []);
@@ -179,6 +184,15 @@ export default function AgentsView({
                     </div>
                   </>
                 ) : <p className="text-xs text-fox-faint">No compute wallet bound to this agent.</p>}
+                <div className="text-xs font-mono text-fox-muted">
+                  Framework eval (latest): {evalRuns.length > 0 ? (
+                    <span style={{ color: evalRuns[0].ok ? "#8fbf6f" : "#ffb43a" }}>
+                      {evalRuns[0].kind}{evalRuns[0].level ? ` ${evalRuns[0].level}` : ""}
+                      {evalRuns[0].ok != null ? (evalRuns[0].ok ? " ✓" : " ✗") : ""}
+                      {evalRuns[0].summary?.pass_pct != null ? ` · ${evalRuns[0].summary.pass_pct}% pass` : ""}
+                    </span>
+                  ) : <span className="text-fox-faint">no eval runs yet — run one from Agent Evals</span>}
+                </div>
                 <div className="text-xs font-mono">
                   Critic: {selected.criticScore != null ? (
                     <strong style={{ color: selected.criticScore >= 85 ? "#ef4444" : selected.criticScore >= 60 ? "#fbbf24" : "#4ade80" }}>

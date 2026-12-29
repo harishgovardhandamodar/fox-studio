@@ -3,7 +3,7 @@ import {
   ReactFlow, Background, Controls, addEdge, Handle, Position,
   type Node, type Edge, type Connection,
 } from "@xyflow/react";
-import { Bot, Wrench, ShieldCheck, Zap, FileOutput, Plus, Play, Save, FileCheck2 } from "lucide-react";
+import { Bot, Wrench, ShieldCheck, Zap, FileOutput, Plus, Play, Save, FileCheck2, FlaskConical } from "lucide-react";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { AgentWorkflow, NodeKind, RunEvent, SpectrumLevel, NetworkMode } from "../types";
 import { api } from "../api";
@@ -224,6 +224,30 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents }: Pro
     }
   };
 
+  // Agent-eval framework gate between canvas edits and deployment:
+  // formal validation + agentd preflight (ledger/sandbox/gold/formal checks).
+  const [evalChip, setEvalChip] = useState<{ ok: boolean; text: string } | null>(null);
+  const evaluate = async () => {
+    try {
+      const [v, pre] = await Promise.all([
+        api.validateYaml(stringifyYaml(workflow)),
+        api.preflight(workflow.policy.spectrum_level) as Promise<{ passed?: boolean; checks?: { name: string; status: string }[] }>,
+      ]);
+      const failed = (pre.checks ?? []).filter((c) => c.status === "fail").map((c) => c.name);
+      const ok = v.valid && !!pre.passed;
+      const text = !v.valid
+        ? `eval: formal gate failed (${v.errors.join("; ")})`
+        : pre.passed
+          ? `eval: preflight passed (${(pre.checks ?? []).map((c) => `${c.name}=${c.status}`).join(", ")})`
+          : `eval: preflight FAILED (${failed.join(", ") || "see Agent Evals"})`;
+      setEvalChip({ ok, text });
+      setStatus(text);
+    } catch {
+      setEvalChip({ ok: false, text: "eval: preflight unreachable — is fox-agentd (:5171) running?" });
+      setStatus("evaluate failed — is fox-agentd (:5171) running?");
+    }
+  };
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-2 px-4 py-2 border-b border-fox-border bg-fox-surface flex-wrap">
@@ -278,6 +302,15 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents }: Pro
         </button>
         <button onClick={() => setYamlOpen(!yamlOpen)} className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high">YAML</button>
         <button onClick={validate} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><FileCheck2 size={12} /> Validate</button>
+        <button onClick={() => void evaluate()} title="Run the agent-eval framework gate (formal validation + preflight)"
+          className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><FlaskConical size={12} /> Evaluate</button>
+        {evalChip && (
+          <span className="text-[11px] font-mono rounded px-2 py-0.5 border"
+            style={{ color: evalChip.ok ? "#8fbf6f" : "#ff5347", borderColor: evalChip.ok ? "#8fbf6f" : "#ff5347" }}
+            title={evalChip.text}>
+            eval {evalChip.ok ? "✓" : "✗"}
+          </span>
+        )}
         <button onClick={save} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><Save size={12} /> Save</button>
         <button onClick={onRun} className="flex items-center gap-1 text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1 hover:bg-fox-amber"><Play size={12} /> Run</button>
       </div>

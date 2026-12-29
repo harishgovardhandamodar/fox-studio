@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { ShieldCheck, FlaskConical, ExternalLink } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ShieldCheck, FlaskConical, ExternalLink, Play } from "lucide-react";
 import { api } from "../api";
 import FourWayBars from "../components/FourWayBars";
-import type { EvalSummary } from "../types";
+import type { EvalRunRecord, EvalSummary } from "../types";
 
 interface Check { name: string; status: string; detail?: string }
 
@@ -16,6 +16,48 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
   const [passed, setPassed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Agent-eval framework (catalog / runs / history) — sits between the
+  // Agent Registry and the Workflow Canvas in the operator flow.
+  const [catalog, setCatalog] = useState<{ available: boolean; counts?: Record<string, unknown> } | null>(null);
+  const [evalRuns, setEvalRuns] = useState<EvalRunRecord[]>([]);
+  const [runKind, setRunKind] = useState<"gold" | "run" | "swarm">("gold");
+  const [runningEval, setRunningEval] = useState(false);
+  const [evalError, setEvalError] = useState("");
+  const [selectedRun, setSelectedRun] = useState<EvalRunRecord | null>(null);
+
+  const loadFramework = useCallback(async () => {
+    try {
+      const [cat, runs] = await Promise.all([api.evalCatalog(), api.evalRuns()]);
+      setCatalog(cat);
+      setEvalRuns(runs.runs ?? []);
+    } catch {
+      setCatalog({ available: false });
+    }
+  }, []);
+
+  useEffect(() => { void loadFramework(); }, [loadFramework]);
+
+  const runFrameworkEval = async () => {
+    setRunningEval(true); setEvalError(""); setSelectedRun(null);
+    try {
+      const r = await api.evalRun({ kind: runKind, level: lvl });
+      setSummary(r.summary ?? null);
+      setPassed(!!r.ok);
+      await loadFramework();
+    } catch (e) {
+      setEvalError(`agent-eval unavailable — ${String(e)}. Build external/AI-Agents-security-privacy-evaluation (cargo build --release) or run fox-evald on the image.`);
+    } finally { setRunningEval(false); }
+  };
+
+  const openRun = async (run: EvalRunRecord) => {
+    setSelectedRun(run);
+    if (run.summary) setSummary(run.summary);
+    try {
+      const d = await api.evalRunDetail(run.run_id);
+      const summary = (d.summary as EvalSummary | undefined) ?? run.summary;
+      if (summary) setSummary(summary);
+    } catch { /* sidecar summary already shown */ }
+  };
 
   const run = async () => {
     setBusy(true); setError("");
@@ -40,7 +82,8 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
   return (
     <div className="p-4 overflow-y-auto h-full space-y-4">
       <div className="flex items-center gap-3 flex-wrap">
-        <h2 className="font-semibold flex items-center gap-2"><FlaskConical size={18} className="text-fox-accent" /> Security &amp; Privacy Audit</h2>
+        <h2 className="font-semibold flex items-center gap-2"><FlaskConical size={18} className="text-fox-accent" /> Agent Evals</h2>
+        <span className="text-xs text-fox-muted">framework between Agents and the Workflow Canvas — preflight + gold/run/swarm evaluations</span>
         <select value={lvl} onChange={(e) => setLvl(e.target.value)}
           className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-sm">
           {(["L0", "L1", "L2", "L3", "L4", "L5"]).map((l) => <option key={l} value={l}>{l}</option>)}
@@ -62,6 +105,57 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
       </div>
 
       {error && <p className="text-fox-danger text-sm">{error}</p>}
+      {evalError && <p className="text-fox-danger text-sm">{evalError}</p>}
+
+      <div className="bg-fox-surface border border-fox-border rounded-lg p-3 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-semibold text-sm">Agent-eval framework</span>
+          {catalog?.available ? (
+            <span className="text-xs font-mono text-fox-muted">
+              {Object.entries(catalog.counts ?? {}).map(([k, v]) => `${k}=${String(v)}`).join(" · ")}
+            </span>
+          ) : (
+            <span className="text-xs text-fox-amber font-mono">
+              binary unavailable{catalog ? " — build external/AI-Agents-security-privacy-evaluation" : " — probing…"}
+            </span>
+          )}
+          <span className="ml-auto flex items-center gap-2">
+            <select value={runKind} onChange={(e) => setRunKind(e.target.value as "gold" | "run" | "swarm")}
+              className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-sm">
+              <option value="gold">gold</option>
+              <option value="run">run</option>
+              <option value="swarm">swarm</option>
+            </select>
+            <button onClick={() => void runFrameworkEval()} disabled={runningEval}
+              className="flex items-center gap-1 bg-fox-accent text-black font-semibold rounded px-3 py-1.5 text-sm hover:bg-fox-amber disabled:opacity-50">
+              <Play size={13} /> {runningEval ? "Running…" : "Run eval"}
+            </button>
+          </span>
+        </div>
+        {evalRuns.length > 0 && (
+          <div className="space-y-1 max-h-52 overflow-y-auto">
+            {evalRuns.slice(0, 10).map((r) => (
+              <button key={r.run_id} onClick={() => void openRun(r)}
+                className="w-full flex items-center gap-2 text-left text-xs border-t border-fox-border pt-1.5 hover:text-fox-amber">
+                <span style={{ color: r.ok === undefined ? "#8a7761" : r.ok ? "#8fbf6f" : "#ff5347" }}>
+                  {r.ok === undefined ? "○" : r.ok ? "●" : "✕"}
+                </span>
+                <span className="font-mono">{r.run_id}</span>
+                <span className="text-fox-muted">{r.kind}{r.level ? ` · ${r.level}` : ""}</span>
+                {r.summary?.pass_pct != null && <span className="ml-auto font-mono">pass {r.summary.pass_pct}%</span>}
+                {r.summary?.mean_score != null && <span className="font-mono">mean {Math.round(r.summary.mean_score * 10) / 10}</span>}
+                {r.started_at && <span className="text-fox-faint font-mono">{r.started_at.slice(0, 19).replace("T", " ")}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {selectedRun && (
+          <p className="text-xs text-fox-muted font-mono">
+            Selected {selectedRun.run_id} — summary loaded above
+            {(selectedRun.failures?.length ?? 0) > 0 && ` · failures: ${selectedRun.failures?.join("; ")}`}
+          </p>
+        )}
+      </div>
 
       {summary?.four_way ? (
         <div className="bg-fox-surface border border-fox-border rounded-lg p-3">
