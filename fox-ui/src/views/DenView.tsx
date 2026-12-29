@@ -14,10 +14,12 @@ export default function DenView({
   onOpenAgent,
   onOpenLive,
   onDeployWorkflow,
+  researcher = false,
 }: {
   onOpenAgent: (agentId: string) => void;
   onOpenLive: () => void;
   onDeployWorkflow?: (wf: AgentWorkflow) => void;
+  researcher?: boolean;
 }) {
   const [deployState, setDeployState] = useState<"idle" | "evaluating" | "safe">("idle");
   const [catalogBusy, setCatalogBusy] = useState<string | null>(null);
@@ -61,15 +63,20 @@ export default function DenView({
   const [assessments, setAssessments] = useState<CriticAssessment[]>([]);
   const [trust, setTrust] = useState<AosTrust | null>(null);
   const [ledger, setLedger] = useState<{ count: number; verified: boolean } | null>(null);
+  const [evalRuns, setEvalRuns] = useState<import("../types").EvalRunRecord[]>([]);
+  const [version, setVersion] = useState<string>("");
   const [error, setError] = useState("");
   const [agentdOk, setAgentdOk] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [w, r, ap, crit, tr, led] = await Promise.all([
+      const [w, r, ap, crit, tr, led, ev, st] = await Promise.all([
         api.wallets(), api.listRuns(), api.listApprovals(),
         api.criticAssessments(), api.aosTrust().catch(() => null), api.aosLedger().catch(() => null),
+        api.evalRuns().catch(() => ({ runs: [] })), api.aosStatus().catch(() => null),
       ]);
+      setEvalRuns(ev.runs ?? []);
+      setVersion(st?.version ?? "");
       setWallets(w.wallets ?? []);
       setRuns(r.runs ?? []);
       setApprovals(ap.approvals ?? []);
@@ -122,6 +129,8 @@ export default function DenView({
         <h2 className="font-semibold text-lg">🦊 {greeting}, guardian. <span className="text-sm text-fox-muted font-normal">{dateStr}</span></h2>
         <span className="text-xs rounded px-2 py-1 bg-fox-alt border border-fox-border">
           agentd: <strong style={{ color: agentdOk ? "#4ade80" : "#ef4444" }}>{agentdOk ? "online" : "offline"}</strong>
+          {version && <> · <span className="font-mono text-fox-amber">{version}</span></>}
+          {researcher && <> · <span className="text-fox-violet font-semibold">Researcher Mode</span></>}
         </span>
         <button onClick={() => void refresh()} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high ml-auto">
           <RefreshCw size={12} /> Refresh
@@ -192,6 +201,40 @@ export default function DenView({
               <div className="text-[10px] text-fox-faint">click an agent to meet them · size ≈ token use</div>
             </div>
           </div>
+
+          {researcher && (
+            <div className="bg-fox-surface border border-fox-violet/50 rounded-xl p-4 space-y-2">
+              <div className="font-semibold text-sm">🔬 Experiment Dashboard <span className="text-xs text-fox-muted font-normal">(Researcher Mode)</span></div>
+              {evalRuns.length === 0 ? (
+                <p className="text-xs text-fox-faint">No eval runs yet — run gold from Agent Evals to populate success-by-level.</p>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    {["L0", "L1", "L2", "L3", "L4", "L5"].map((lvl) => {
+                      const rs = evalRuns.filter((r) => r.level === lvl);
+                      const cells = rs.reduce((s, r) => s + Math.round(r.summary?.cells ?? 0), 0);
+                      const passed = rs.reduce((s, r) => s + Math.round(r.summary?.passed ?? 0), 0);
+                      const pct = cells > 0 ? (100 * passed) / cells : 0;
+                      return (
+                        <div key={lvl} className="flex items-center gap-2 text-xs font-mono">
+                          <span className="w-8 text-fox-muted">{lvl}</span>
+                          <div className="flex-1 h-2 bg-fox-alt rounded overflow-hidden">
+                            <div className="h-full" style={{ width: `${pct}%`, background: pct >= 80 ? "#4ade80" : pct >= 50 ? "#fbbf24" : "#ef4444" }} />
+                          </div>
+                          <span className="w-36 text-right text-fox-muted">{cells ? `${pct.toFixed(1)}% (${passed}/${cells})` : "—"}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="text-xs font-mono text-fox-muted">
+                    Latest: {evalRuns[0].run_id} · pass {evalRuns[0].summary?.pass_pct ?? "—"}% ·
+                    mean {evalRuns[0].summary?.mean_score != null ? Math.round(evalRuns[0].summary.mean_score * 10) / 10 : "—"} ·
+                    {evalRuns.length} run(s) in history — compare/export in Research.
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           <div className="bg-fox-surface border border-fox-border rounded-xl p-4">
             <div className="font-semibold text-sm flex items-center gap-2 mb-2">

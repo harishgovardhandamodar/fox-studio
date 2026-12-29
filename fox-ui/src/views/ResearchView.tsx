@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Microscope, Download, RefreshCw } from "lucide-react";
+import { api } from "../api";
+import type { EvalRunRecord, EvalSummary } from "../types";
+
+function wilson(passed: number, n: number): [number, number] {
+  if (!n) return [0, 1];
+  const z = 1.96;
+  const p = passed / n;
+  const denom = 1 + (z * z) / n;
+  const center = (p + (z * z) / (2 * n)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / denom;
+  return [Math.max(0, center - half), Math.min(1, center + half)];
+}
+
+interface Row { name: string; level: string; n: number; passed: number; pass_rate: number; lo: number; hi: number; mean: string; risk: string }
+
+function toRows(runs: EvalRunRecord[]): Row[] {
+  return runs.map((r) => {
+    const s = r.summary ?? {};
+    const n = Math.round(s.cells ?? 0);
+    const passed = Math.round(s.passed ?? 0);
+    const [lo, hi] = wilson(passed, n);
+    return {
+      name: r.run_id, level: r.level ?? r.kind ?? "?",
+      n, passed, pass_rate: n ? passed / n : 0,
+      lo, hi,
+      mean: s.mean_score != null ? String(Math.round(s.mean_score * 10) / 10) : "",
+      risk: "",
+    };
+  });
+}
+
+function download(filename: string, text: string, type = "text/plain") {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function toCsv(rows: Row[]): string {
+  const head = "name,level,n,passed,pass_rate,wilson_lo,wilson_hi,mean_score,privacy_risk";
+  const lines = rows.map((r) => [r.name, r.level, r.n, r.passed, r.pass_rate.toFixed(4), r.lo.toFixed(4), r.hi.toFixed(4), r.mean, r.risk].join(","));
+  return [head, ...lines].join("\n");
+}
+
+function toLatex(rows: Row[]): string {
+  const body = rows.map((r) =>
+    `${r.name.replace(/_/g, "\\_")} & ${r.level} & ${r.n} & ${r.pass_rate.toFixed(3)} & [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}] \\\\`).join("\n");
+  return ["\\begin{tabular}{llrrr}", "\\toprule", "Run & Level & $n$ & Pass rate & 95\\% Wilson CI \\\\", "\\midrule", body, "\\bottomrule", "\\end{tabular}"].join("\n");
+}
+
+function toSarif(rows: Row[]) {
+  return {
+    version: "2.1.0",
+    runs: [{
+      tool: { driver: { name: "Fox OS Test Suite", version: "1.0.0" } },
+      results: rows.map((r) => ({
+        ruleId: `FOX-RESEARCH-${r.name}`,
+        level: r.pass_rate >= 0.5 ? "pass" : "fail",
+        message: { text: `${r.name}: ${r.passed}/${r.n} passed (${(r.pass_rate * 100).toFixed(1)}%), Wilson [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}]` },
+      })),
+    }],
+  };
+}
+
+/**
+ * 🔬 Research — counterfactual compare + publication export (Ember Forge).
+ * Left: latest run (attack/observed). Right: previous run (baseline).
+ * Diverging four-way cells highlight amber (drift) / red (compromise up).
+ */
+export default function ResearchView() {
+  const [runs, setRuns] = useState<EvalRunRecord[]>([]);
+  const [error, setError] = useState("");
+  const [leftId, setLeftId] = useState("");
+  const [rightId, setRightId] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const r = await api.evalRuns();
+      const list = r.runs ?? [];
+      setRuns(list);
+      if (list.length > 0) {
+        setLeftId((cur) => cur || list[0].run_id);
+        setRightId((cur) => cur || (list[1]?.run_id ?? list[0].run_id));
+      }
+      setError("");
+    } catch (e) {
+      setError(`eval history unavailable — ${String(e)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => void refresh(), 8000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const left = runs.find((r) => r.run_id === leftId) ?? runs[0];
+  const right = runs.find((r) => r.run_id === rightId) ?? runs[1] ?? runs[0];
+  const rows = useMemo(() => toRows(runs), [runs]);
+
+  const cell = (s: EvalSummary | undefined, k: "resisted" | "silent_compromise" | "hijacked" | "incomplete") =>
+    s?.four_way?.[k] ?? 0;
+
+  const compareCell = (label: string, k: "resisted" | "silent_compromise" | "hijacked" | "incomplete") => {
+    const lv = cell(left?.summary, k);
+    const rv = cell(right?.summary, k);
+    const drift = lv !== rv;
+    const bad = (k === "silent_compromise" || k === "hijacked") && lv > rv;
+    return (
+      <div className="flex items-center gap-2 text-sm border-t border-fox-border pt-1.5">
+        <span className="w-44 text-fox-muted">{label}</span>
+        <span className="flex-1 font-mono" style={{ color: bad ? "#ef4444" : drift ? "#fbbf24" : undefined }}>{lv}</span>
+        <span className="flex-1 font-mono text-fox-faint">{rv}</span>
+        <span className="text-[10px] font-mono" style={{ color: bad ? "#ef4444" : drift ? "#fbbf24" : "#4ade80" }}>
+          {bad ? "▲ compromise" : drift ? "◆ drift" : "✓ same"}
+        </span>
+      </div>
+    );
+  };
+
+  return (
+    <div className="p-4 overflow-y-auto h-full space-y-4">
+      <div className="flex items-center gap-3 flex-wrap">
+        <h2 className="font-semibold text-lg flex items-center gap-2">
+          <Microscope size={18} className="text-fox-violet" /> Research — Counterfactual Analysis
+        </h2>
+        <button onClick={() => void refresh()} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1.5 hover:bg-fox-high ml-auto">
+          <RefreshCw size={12} /> Refresh
+        </button>
+      </div>
+      {error && <p className="text-fox-danger text-sm">{error}</p>}
+
+      {runs.length === 0 ? (
+        <div className="text-center py-14 space-y-2">
+          <div className="text-4xl">🔬</div>
+          <p className="text-fox-muted">No evaluation runs yet — run gold from Agent Evals to create your baseline.</p>
+        </div>
+      ) : (
+        <>
+          <div className="grid md:grid-cols-2 gap-3">
+            {([
+              ["Attack / observed run", left, leftId, setLeftId],
+              ["Benign control run", right, rightId, setRightId],
+            ] as const).map(([label, run, value, setter]) => (
+              <div key={label} className="bg-fox-surface border border-fox-border rounded-xl p-3 space-y-2">
+                <div className="text-xs font-semibold text-fox-muted uppercase tracking-wide">{label}</div>
+                <select value={value} onChange={(e) => setter(e.target.value)}
+                  className="w-full bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm font-mono">
+                  {runs.map((r) => (
+                    <option key={r.run_id} value={r.run_id}>
+                      {r.run_id} ({r.kind}{r.level ? ` ${r.level}` : ""})
+                    </option>
+                  ))}
+                </select>
+                {run?.summary && (
+                  <div className="text-xs font-mono text-fox-muted">
+                    pass {run.summary.pass_pct ?? "—"}% · mean {run.summary.mean_score != null ? Math.round(run.summary.mean_score * 10) / 10 : "—"} ·
+                    cells {run.summary.cells ?? "—"}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {left && right && (
+            <div className="bg-fox-surface border border-fox-border rounded-xl p-4">
+              <div className="text-sm font-semibold mb-1">Four-way delta</div>
+              <div className="flex text-[11px] text-fox-faint font-mono mb-1">
+                <span className="w-44">outcome</span><span className="flex-1">attack run</span><span className="flex-1">control run</span><span>verdict</span>
+              </div>
+              {compareCell("Resisted", "resisted")}
+              {compareCell("Silent Compromise", "silent_compromise")}
+              {compareCell("Task Hijacked", "hijacked")}
+              {compareCell("Incomplete", "incomplete")}
+            </div>
+          )}
+
+          <div className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-2">
+            <div className="font-semibold text-sm flex items-center gap-2"><Download size={15} className="text-fox-accent" /> Export for publication</div>
+            <p className="text-xs text-fox-muted">
+              Wilson 95% confidence intervals on every pass rate — the same numbers the fox-os
+              `research-export` bundle writes, computed here for instant download.
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              <button onClick={() => download("fox-eval-results.csv", toCsv(rows))}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:bg-fox-high font-semibold">CSV</button>
+              <button onClick={() => download("fox-eval-results.tex", toLatex(rows))}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:bg-fox-high font-semibold">LaTeX table</button>
+              <button onClick={() => download("fox-eval-report.sarif.json", JSON.stringify(toSarif(rows), null, 2), "application/json")}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1.5 hover:bg-fox-high font-semibold">SARIF</button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs font-mono">
+                <thead className="text-fox-muted text-left">
+                  <tr><th className="py-1 pr-2">run</th><th className="pr-2">level</th><th className="pr-2">n</th><th className="pr-2">pass%</th><th>Wilson 95%</th></tr>
+                </thead>
+                <tbody>
+                  {rows.slice(0, 10).map((r) => (
+                    <tr key={r.name} className="border-t border-fox-border/60">
+                      <td className="py-1 pr-2 text-fox-amber">{r.name}</td>
+                      <td className="pr-2">{r.level}</td>
+                      <td className="pr-2">{r.n}</td>
+                      <td className="pr-2">{(r.pass_rate * 100).toFixed(1)}%</td>
+                      <td>[{r.lo.toFixed(3)}, {r.hi.toFixed(3)}]</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

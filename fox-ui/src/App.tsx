@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
 import foxHead from "./assets/fox-head.jpg";
 import type { AgentWorkflow, ApprovalRequest, RunEvent } from "./types";
 import { HELLO_WORKFLOW } from "./types";
-import { api, parseEvents } from "./api";
+import { api, parseEvents, FOX_VERSION } from "./api";
 import CanvasView from "./views/CanvasView";
 import LiveRunView from "./views/LiveRunView";
 import EvalView from "./views/EvalView";
@@ -18,15 +18,17 @@ import AosView from "./views/AosView";
 import DenView from "./views/DenView";
 import AgentsView from "./views/AgentsView";
 import MemoryView from "./views/MemoryView";
+import ResearchView from "./views/ResearchView";
 import CommandPalette from "./components/CommandPalette";
 import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
-type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "aos" | "cluster" | "logs";
+type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "aos" | "cluster" | "logs";
 
 const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; forensics?: boolean }[] = [
   { id: "den", label: "Den", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "eval", label: "Agent Evals", icon: FlaskConical },
+  { id: "research", label: "Research", icon: Microscope },
   { id: "canvas", label: "Workflow Canvas", icon: Workflow },
   { id: "live", label: "Theater", icon: Activity, badgeView: "live" },
   { id: "live", label: "Forensics", icon: History, forensics: true },
@@ -43,6 +45,8 @@ export default function App() {
     const v = localStorage.getItem("fox.view");
     return NAV.some((n) => n.id === v) ? (v as View) : "den";
   });
+  const [researcherMode, setResearcherMode] = useState<boolean>(() => localStorage.getItem("fox.researcher") === "1");
+  useEffect(() => { localStorage.setItem("fox.researcher", researcherMode ? "1" : "0"); }, [researcherMode]);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [memorySpiffeId, setMemorySpiffeId] = useState<string>("");
   const [replaySignal, setReplaySignal] = useState(0);
@@ -204,8 +208,16 @@ export default function App() {
             <span className="ml-auto text-[10px] text-fox-faint">Ctrl+Space</span>
           </button>
         </div>
+        <div className="px-2 mt-2">
+          <label className="flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-alt border border-fox-border cursor-pointer hover:border-fox-accent">
+            <input type="checkbox" checked={researcherMode}
+              onChange={(e) => setResearcherMode(e.target.checked)} />
+            <Microscope size={14} className="text-fox-violet" /> Researcher Mode
+          </label>
+        </div>
         <div className="flex-1" />
         <div className="px-4 py-3 text-[11px] text-fox-muted border-t border-fox-border">
+          Fox Studio {FOX_VERSION}<br />
           agentd :5171{" "}
           <span style={{ color: agentdOk ? "#8fbf6f" : agentdOk === false ? "#ff5347" : "#ffb43a" }}>
             {agentdOk === null ? "…" : agentdOk ? "online" : "offline"}
@@ -217,6 +229,7 @@ export default function App() {
       <main className="flex-1 min-w-0 flex flex-col">
         {view === "den" && (
           <DenView
+            researcher={researcherMode}
             onOpenAgent={(id) => { setSelectedAgentId(id); setView("agents"); }}
             onOpenLive={() => setView("canvas")}
             onDeployWorkflow={(wf) => { setWorkflow(wf); setView("canvas"); }}
@@ -230,6 +243,7 @@ export default function App() {
           />
         )}
         {view === "memory" && <MemoryView initialSpiffeId={memorySpiffeId} />}
+        {view === "research" && <ResearchView />}
         {view === "canvas" && (
           <CanvasView workflow={workflow} onChange={setWorkflow} onRun={() => void startRun()} runEvents={events} />
         )}
