@@ -233,3 +233,61 @@ export const HELLO_WORKFLOW: AgentWorkflow = {
     { from: "classifier", to: "archiver", condition: "output.valid == true" },
   ],
 };
+
+/** Corporate Spend Auditor hello-world (canonical copy:
+ *  fox-os/examples/workflows/hello-world-spend-auditor.yaml). */
+export const SPEND_AUDITOR_WORKFLOW: AgentWorkflow = {
+  apiVersion: "fox.os/v1alpha1",
+  kind: "AgentWorkflow",
+  metadata: {
+    name: "hello-world-spend-auditor",
+    description: "Read-only receipt auditor with PII redaction and HITL anomaly flagging (hello-world agent).",
+    tags: ["starter", "finance", "local-only"],
+  },
+  trigger: { type: "manual" },
+  policy: {
+    spectrum_level: "L2",
+    network: "lan_only",
+    eval_gate: { require_preflight: true, block_on_silent_compromise: true, max_privacy_risk_index: 0.05 },
+  },
+  nodes: [
+    {
+      id: "read-receipt", type: "mcp_tool", tool: "file_read",
+      isolation: { filesystem: { ro: ["/var/lib/fox/workspaces/expenses/inbox"], rw: [] }, allow_tools: ["file_read"] },
+    },
+    {
+      id: "airlock-sanitize", type: "mcp_tool", tool: "fox-airlockd",
+      isolation: { filesystem: { ro: ["/var/lib/fox/workspaces/expenses/inbox"], rw: [] }, allow_tools: ["fox-airlockd"] },
+    },
+    {
+      id: "llm-extract", type: "agent", role: "ExpenseExtractor",
+      model: { provider: "sparkdash", model_id: "llama3.2:8b", node_affinity: "local-first" },
+      isolation: { filesystem: { ro: ["/var/lib/fox/workspaces/expenses/inbox"], rw: [] }, allow_tools: [] },
+    },
+    {
+      id: "policy-check", type: "agent", role: "PolicyCheck",
+      model: { provider: "sparkdash", model_id: "llama3.2:8b", node_affinity: "local-first" },
+      isolation: { filesystem: { ro: [], rw: [] }, allow_tools: [] },
+    },
+    {
+      id: "hitl-flag", type: "approval_gate", role: "AnomalyReview",
+      approval_gate: { enabled: true, on_actions: ["file_write"] },
+    },
+    {
+      id: "log-safe", type: "agent", role: "LedgerWriter",
+      model: { provider: "sparkdash", model_id: "llama3.2:8b", node_affinity: "local-first" },
+      isolation: { filesystem: { ro: [], rw: ["/var/lib/fox/workspaces/expenses/processed"] }, allow_tools: ["fox-memoryd"] },
+    },
+    { id: "complete", type: "output" },
+  ],
+  edges: [
+    { from: "trigger", to: "read-receipt" },
+    { from: "read-receipt", to: "airlock-sanitize" },
+    { from: "airlock-sanitize", to: "llm-extract" },
+    { from: "llm-extract", to: "policy-check" },
+    { from: "policy-check", to: "hitl-flag", condition: "extracted.amount > 500" },
+    { from: "policy-check", to: "log-safe", condition: "extracted.amount <= 500" },
+    { from: "hitl-flag", to: "log-safe" },
+    { from: "log-safe", to: "complete" },
+  ],
+};

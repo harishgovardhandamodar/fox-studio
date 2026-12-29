@@ -219,6 +219,7 @@ export default function App() {
           <DenView
             onOpenAgent={(id) => { setSelectedAgentId(id); setView("agents"); }}
             onOpenLive={() => setView("canvas")}
+            onDeployWorkflow={(wf) => { setWorkflow(wf); setView("canvas"); }}
           />
         )}
         {view === "agents" && (
