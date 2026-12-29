@@ -154,6 +154,25 @@ public benchmark paper, native GTK apps (Research is web/Tauri),
 live SPIRE/Tetragon/TPM/Ollama/Btrfs/multi-node validation, VM seeded
 login, topbar visual confirmation, emoji font in VM.
 
+## Addendum V — Bridge the Gap: DX ingestion, MCP, Forge, polish (2026-12-29)
+
+| Area | Result |
+|---|---|
+| `@fox.observe` drop-in | `TaintLevel.STRICT` airlock-sanitizes string args pre-call in both the daemon `research.observe` and the standalone `fox_eval` package; verified by trace + redaction tests |
+| `foxctl scan` | AST scan (langchain/autogen/crewai/generic) → draft workflow passing the formal gate (HITL auto-inserted); verified on a sample LangChain script |
+| `foxctl import` | LangSmith/Langfuse/generic normalization to collector JSONL (hash+len only, no raw text), heuristic four-way outcomes + privacy risk index, optional playbook pass and academyd/W&B-sink export |
+| MCP server | stdio JSON-RPC `fox-mcp`: initialize/tools-list (readonly hides write tools), `fox_get_trace`, `fox_explain_failure`, `fox_run_eval`, `fox_finetune_request` — protocol exercised live via `foxctl mcp-serve` |
+| Fox Forge | curate high-value failure traces → DPO/SFT datasets (chosen = airlock-sanitized) → optional executor training (`FOX_FORGE_TRAIN_CMD`) → sha256 attest + PCR11 extend + models.yaml registration; queued-manifest mode when no executor configured |
+| Starter kit + benchmark report | `starter-kit/` (runnable @observe agent + workflow + notebook; trace verified) and generated `docs/BENCHMARK-REPORT.md` (8 packs synthetic baseline + live gold numbers) |
+| Suites | fox-os **158 tests OK** (1 skipped); fox-studio Rust 21 passed; UI builds clean |
+| VM | final ISO boots to Den (Researcher Mode toggle prominent, Research nav, version badge) with zero splash errors in serial log |
+
+Deferred/honest limits: MCP slash-command UX is IDE-side (tools are the
+contract); Forge training itself runs only through an operator-provided
+executor command (Modal/vLLM wiring is deployment-specific); W&B/MLflow
+sink is plain JSON POST (no SDK); PyPI publication of `fox-eval` is
+packaging-ready but not yet published.
+
 ## 8. Reproduce
 
 ```bash
