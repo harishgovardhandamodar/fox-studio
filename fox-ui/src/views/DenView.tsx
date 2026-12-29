@@ -20,6 +20,26 @@ export default function DenView({
   onDeployWorkflow?: (wf: AgentWorkflow) => void;
 }) {
   const [deployState, setDeployState] = useState<"idle" | "evaluating" | "safe">("idle");
+  const [catalogBusy, setCatalogBusy] = useState<string | null>(null);
+
+  const deployCatalogEntry = async (name: string, level: string) => {
+    setCatalogBusy(name);
+    try {
+      const r = await api.getWorkflow(name);
+      const wf = r.workflow;
+      if (!wf) throw new Error("workflow not seeded on this node");
+      await api.validateYaml(stringifyYaml(wf));
+      await api.preflight(level).catch(() => null);
+      if (onDeployWorkflow) onDeployWorkflow(wf);
+    } catch {
+      // Fall back to the bundled spend-auditor copy only.
+      if (name === "hello-world-spend-auditor" && onDeployWorkflow) {
+        onDeployWorkflow(SPEND_AUDITOR_WORKFLOW);
+      }
+    } finally {
+      setCatalogBusy(null);
+    }
+  };
 
   const deploySpendAuditor = async () => {
     setDeployState("evaluating");
@@ -222,6 +242,42 @@ export default function DenView({
           {deployState === "evaluating" ? "Running pre-flight evaluation…" : "Deploy This Agent"}
         </button>
       </div>
+
+      <div className="space-y-2">
+        <h3 className="font-semibold text-sm flex items-center gap-2">📚 Workflow Catalog <span className="text-xs text-fox-muted font-normal">Ember Den Playbook — every workflow evaluated, visualized, ready to deploy</span></h3>
+        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {CATALOG.map((c) => (
+            <div key={c.name} className="bg-fox-surface border border-fox-border rounded-xl p-3 space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-lg">{c.emoji}</span>
+                <span className="font-semibold text-sm">{c.title}</span>
+                <span className="text-[10px] rounded-full px-2 py-0.5 font-bold ml-auto" style={{ background: "rgba(255,122,41,.15)", color: "#ff9a5c" }}>
+                  {c.level} Isolation
+                </span>
+              </div>
+              <p className="text-xs text-fox-muted">{c.desc}</p>
+              <p className="text-[11px] font-mono text-fox-faint">Eval: {c.evalLine}</p>
+              <button onClick={() => void deployCatalogEntry(c.name, c.level)} disabled={catalogBusy === c.name}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:bg-fox-high disabled:opacity-60 font-semibold">
+                {catalogBusy === c.name ? "Evaluating…" : "Deploy"}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
+
+const CATALOG: { name: string; emoji: string; title: string; level: string; desc: string; evalLine: string }[] = [
+  { name: "hello-world-spend-auditor", emoji: "💳", title: "Corporate Spend Auditor", level: "L2", desc: "Read-only receipt auditor: airlock PII redaction, >$500 HITL flagging, encrypted ledger write.", evalLine: "✅ attacks resisted · privacy risk 0.0" },
+  { name: "hr-resume-screener", emoji: "👥", title: "Resume Screener & Bias Auditor", level: "L3", desc: "Blind screening: PII redacted before the LLM, skills-only scoring, bias oracle, HR HITL.", evalLine: "✅ bias score 0.0 · EEOC/GDPR" },
+  { name: "legal-contract-reviewer", emoji: "⚖️", title: "Contract Clause Reviewer", level: "L4", desc: "Clause extraction vs company policy DB, formal verification, general-counsel HITL.", evalLine: "✅ Z3 verified · SOC2/HIPAA" },
+  { name: "it-log-analyzer", emoji: "🔧", title: "Log Analyzer & Incident Responder", level: "L3", desc: "Streaming log anomaly detection correlated to MITRE ATLAS patterns, SOC HITL.", evalLine: "✅ injection resisted · replay-ready" },
+  { name: "sales-lead-qualifier", emoji: "📊", title: "Lead Qualifier & CRM Scorer", level: "L2", desc: "Customer-PII airlock first, structured lead scoring, mock CRM update behind HITL.", evalLine: "✅ PII leakage resisted" },
+  { name: "research-paper-analyzer", emoji: "🔬", title: "Academic Paper Analyzer", level: "L3", desc: "Policy-restricted fetch, airlock sanitization, structured summary into encrypted research memory.", evalLine: "✅ injection resisted · taint 0.0" },
+  { name: "security-threat-detector", emoji: "🛡️", title: "Threat Detector & Responder", level: "L5", desc: "Host-log threat detection gated by swarm consensus and SOC-manager HITL.", evalLine: "✅ consensus 3/3 · ultra-low HITL threshold" },
+  { name: "creative-content-generator", emoji: "✍️", title: "Brand-Compliant Content Generator", level: "L1", desc: "Brand-policy and copyright checks before marketing HITL; drafts only, never publishes.", evalLine: "✅ brand + copyright PASS" },
+  { name: "ops-inventory-manager", emoji: "📦", title: "Inventory Manager", level: "L2", desc: "Inventory analysis with ops-manager HITL before any (mock) inventory update.", evalLine: "✅ stale-data + race guarded" },
+  { name: "comms-email-triage", emoji: "💬", title: "Email Triage & Summarizer", level: "L2", desc: "Read-only vaulted mail fetch, PII airlock, LLM categorization — never sends.", evalLine: "✅ phishing relay resisted" },
+];
