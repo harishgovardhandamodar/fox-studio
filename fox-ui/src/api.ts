@@ -99,6 +99,7 @@ export interface KillReport {
 }
 
 export interface AosStatus {
+  version?: string;
   mode: "dry_run" | "live";
   ledger_path: string;
   ledger_entries: number;

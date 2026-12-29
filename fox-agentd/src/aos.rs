@@ -443,6 +443,7 @@ pub async fn aos_status(State(state): State<AppState>) -> Json<Value> {
     let ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
     let revoked = state.revoked.lock().unwrap_or_else(|e| e.into_inner());
     Json(json!({
+        "version": fox_core::FOX_VERSION,
         "mode": state.kill_driver.mode().as_str_label(),
         "ledger_path": ledger.path().to_string_lossy(),
         "ledger_entries": ledger.entries().len(),

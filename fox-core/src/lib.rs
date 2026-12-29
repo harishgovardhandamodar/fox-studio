@@ -5,6 +5,12 @@
 //! the Rust `fox-agentd` HTTP/SSE backend and `foxctl` all compile to and
 //! from exactly the same graph. See plan.md §5/§6 and examples/workflows/.
 
+/// Product version (display form `beta_<major>_<minor>_<patch>_<feature>`).
+/// Auto-increment the last component on every feature jump; sync with
+/// fox-os `daemons/fox/__init__.py::__version__`. Cargo/npm semver stays
+/// 0.1.0 (build metadata, not the product version).
+pub const FOX_VERSION: &str = "beta_0.0.0.1";
+
 pub mod critic;
 pub mod kill_switch;
 pub mod ledger;
