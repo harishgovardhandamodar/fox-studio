@@ -140,6 +140,40 @@ export interface AosTrust {
   ledger: { verified: boolean; count: number; tip_hash: string };
 }
 
+export interface ModelEntry {
+  name: string;
+  tpm_hash?: string | null;
+  quantization?: string | null;
+  path?: string | null;
+}
+
+export interface ModelEndpoint {
+  id: string;
+  type: string;
+  url: string;
+  priority: number;
+  isolation_levels: string[];
+  models: ModelEntry[];
+  health_check?: string | null;
+  requires_wan?: boolean;
+  redaction?: string | null;
+  requires_microvm?: boolean;
+}
+
+export interface ModelsConfig {
+  version: number;
+  defaults: { fallback_endpoint?: string | null; canary_check: boolean; max_latency_ms?: number | null };
+  endpoints: ModelEndpoint[];
+}
+
+export interface ModelHealth {
+  id: string;
+  healthy: boolean;
+  latency_ms: number;
+  status: number;
+  error?: string;
+}
+
 export interface MemoryFragment {
   v: number;
   ns: string;
@@ -293,6 +327,13 @@ export const api = {
   aosTrust: () => req<AosTrust>(`/api/aos/trust`),
   aosReplay: (sessionId: string) =>
     req<ReplaySession>(`/api/aos/replay/${encodeURIComponent(sessionId)}`),
+  aosModels: () => req<{ path: string; config: ModelsConfig; health: ModelHealth[] }>(`/api/aos/models`),
+  aosModelAdd: (body: ModelEndpoint & { confirm_wan?: boolean }) =>
+    req<{ added: string; priority: number }>(`/api/aos/models/add`, { method: "POST", body: JSON.stringify(body) }),
+  aosModelRemove: (id: string) =>
+    req<{ removed: string }>(`/api/aos/models/remove`, { method: "POST", body: JSON.stringify({ id }) }),
+  aosModelTest: (id: string) =>
+    req<ModelHealth>(`/api/aos/models/test`, { method: "POST", body: JSON.stringify({ id }) }),
   memoryQuery: (body: { spiffe_id: string; query?: string }) =>
     req<{ spiffe_id: string; fragments: MemoryFragment[] }>(`/api/aos/memory/query`, {
       method: "POST", body: JSON.stringify(body),

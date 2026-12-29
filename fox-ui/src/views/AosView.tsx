@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { OctagonX, ShieldCheck, ShieldAlert, RefreshCw, FileCheck2, History, Wallet, Camera, BrainCircuit, Fingerprint } from "lucide-react";
+import { OctagonX, ShieldCheck, ShieldAlert, RefreshCw, FileCheck2, History, Wallet, Camera, BrainCircuit, Fingerprint, Cpu } from "lucide-react";
 import {
   api,
   type AosLedgerResponse,
@@ -7,12 +7,15 @@ import {
   type AosTrust,
   type ComputeWallet,
   type CriticAssessment,
+  type ModelEndpoint,
+  type ModelHealth,
+  type ModelsConfig,
   type KillReport,
   type RollbackReport,
   type SnapshotRecord,
 } from "../api";
 
-type Tab = "safety" | "wallets" | "snapshots" | "critic" | "trust";
+type Tab = "safety" | "wallets" | "snapshots" | "critic" | "trust" | "models";
 type TargetKind = "run" | "uid" | "cgroup";
 type KillStep = "network_severance" | "resource_freeze" | "process_termination" | "capability_revocation";
 
@@ -29,6 +32,7 @@ const TABS: { id: Tab; label: string; icon: typeof ShieldCheck }[] = [
   { id: "snapshots", label: "Snapshots & Rollback", icon: Camera },
   { id: "critic", label: "Semantic Critic", icon: BrainCircuit },
   { id: "trust", label: "Hardware Trust", icon: Fingerprint },
+  { id: "models", label: "Models & Endpoints", icon: Cpu },
 ];
 
 const short = (s: string | null | undefined, n = 12) => (s ? s.slice(0, n) : "—");
@@ -42,6 +46,16 @@ export default function AosView() {
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [rollbacks, setRollbacks] = useState<RollbackReport[]>([]);
   const [assessments, setAssessments] = useState<CriticAssessment[]>([]);
+  const [modelsCfg, setModelsCfg] = useState<ModelsConfig | null>(null);
+  const [modelsPath, setModelsPath] = useState("");
+  const [modelHealth, setModelHealth] = useState<Record<string, ModelHealth>>({});
+  const [mId, setMId] = useState("");
+  const [mType, setMType] = useState("ollama");
+  const [mUrl, setMUrl] = useState("http://127.0.0.1:11434");
+  const [mLevels, setMLevels] = useState<string[]>(["L2"]);
+  const [mModel, setMModel] = useState("");
+  const [mWan, setMWan] = useState(false);
+  const [mWanConfirm, setMWanConfirm] = useState(false);
   const [trust, setTrust] = useState<AosTrust | null>(null);
   const [error, setError] = useState("");
   const [verifyMsg, setVerifyMsg] = useState("");
@@ -85,6 +99,12 @@ export default function AosView() {
       setRollbacks(snap.rollbacks ?? []);
       setAssessments(crit.assessments ?? []);
       setTrust(await api.aosTrust().catch(() => null));
+      try {
+        const m = await api.aosModels();
+        setModelsCfg(m.config);
+        setModelsPath(m.path);
+        setModelHealth(Object.fromEntries((m.health ?? []).map((h) => [h.id, h])));
+      } catch { /* models endpoint optional */ }
       setError("");
     } catch (e) {
       setError(`AOS control plane unreachable (:5171) — ${String(e)}`);
@@ -203,6 +223,43 @@ export default function AosView() {
       });
       setVerifyMsg(`Critic: score ${r.assessment.risk_score}/100 → ${r.assessment.verdict}${r.assessment.fail_closed ? " (fail-closed)" : ""}${r.soft_kill ? " · soft kill triggered" : ""}`);
       setCriticText("");
+      await refresh();
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const testModel = async (id: string) => {
+    try {
+      const h = await api.aosModelTest(id);
+      setModelHealth((p) => ({ ...p, [id]: h }));
+      setVerifyMsg(h.healthy ? `Endpoint ${id}: healthy (${h.latency_ms}ms)` : `Endpoint ${id}: offline (${h.error ?? h.status})`);
+    } catch (e) { setError(String(e)); }
+  };
+
+  const removeModel = async (id: string) => {
+    try {
+      await api.aosModelRemove(id);
+      setVerifyMsg(`Endpoint ${id} removed from models.yaml`);
+      await refresh();
+    } catch (e) { setError(String(e)); }
+  };
+
+  const addModel = async () => {
+    if (!mId.trim() || !mUrl.trim()) { setError("endpoint id and url are required"); return; }
+    if (mWan && !mWanConfirm) {
+      setError("WAN egress warning: confirm mandatory PII redaction to add a WAN endpoint.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      await api.aosModelAdd({
+        id: mId.trim(), type: mType, url: mUrl.trim(), priority: 50,
+        isolation_levels: mLevels,
+        models: mModel.trim() ? [{ name: mModel.trim() }] : [],
+        requires_wan: mWan, confirm_wan: mWanConfirm,
+      });
+      setVerifyMsg(`Endpoint ${mId.trim()} added and persisted`);
+      setMId(""); setMModel(""); setMWan(false); setMWanConfirm(false);
       await refresh();
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
@@ -639,6 +696,97 @@ export default function AosView() {
               {trust?.tetragon.available && (trust?.tetragon.events ?? []).length === 0 && (
                 <p className="text-fox-faint">No enforcement events — agents are well-behaved.</p>
               )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {tab === "models" && (
+        <>
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3 space-y-2">
+            <div className="font-semibold text-sm flex items-center gap-2">
+              <Cpu size={15} className="text-fox-accent" /> Model Endpoints
+              <span className="text-[11px] font-normal text-fox-muted ml-auto font-mono">{modelsPath}</span>
+            </div>
+            <div className="text-[11px] text-fox-muted">
+              Configured in models.yaml; health is probed live (2s). Fallback:{" "}
+              <span className="font-mono text-fox-amber">{modelsCfg?.defaults.fallback_endpoint ?? "—"}</span>
+              {" · "}canary: {modelsCfg?.defaults.canary_check ? "on" : "off"}
+            </div>
+            <div className="space-y-2">
+              {(modelsCfg?.endpoints ?? []).map((ep: ModelEndpoint) => {
+                const h = modelHealth[ep.id];
+                return (
+                  <div key={ep.id} className="border-t border-fox-border pt-2 text-xs">
+                    <div className="flex gap-2 flex-wrap items-center">
+                      <span className="font-mono text-fox-amber font-semibold">{ep.id}</span>
+                      <span className="rounded px-1.5 py-0.5 bg-fox-alt border border-fox-border font-mono">{ep.type}</span>
+                      <span className="font-mono text-fox-muted">{ep.url}</span>
+                      <span className="text-fox-faint">p{ep.priority} · {ep.isolation_levels.join(" ")}</span>
+                      {ep.requires_wan && (
+                        <span className="rounded px-1.5 py-0.5 font-bold" style={{ background: "rgba(251,191,36,.18)", color: "#fbbf24" }}>
+                          WAN · redaction {ep.redaction ?? "—"}
+                        </span>
+                      )}
+                      <span className="ml-auto flex items-center gap-2">
+                        {h ? (
+                          <span style={{ color: h.healthy ? "#4ade80" : "#ef4444" }}>
+                            {h.healthy ? "● healthy" : "● offline"} · {h.latency_ms}ms
+                          </span>
+                        ) : <span className="text-fox-faint">…</span>}
+                        <button onClick={() => void testModel(ep.id)} className="bg-fox-alt border border-fox-border rounded px-2 py-0.5 hover:bg-fox-high">Test</button>
+                        <button onClick={() => void removeModel(ep.id)} className="bg-fox-alt border border-fox-border rounded px-2 py-0.5 hover:bg-fox-high text-fox-danger">Remove</button>
+                      </span>
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap mt-1">
+                      {(ep.models ?? []).map((m) => (
+                        <span key={m.name} className="font-mono bg-fox-alt border border-fox-border rounded-full px-2 py-0.5 text-[10px]">
+                          {m.name}{m.tpm_hash ? ` · tpm ${m.tpm_hash.slice(0, 8)}…` : ""}{m.quantization ? ` · ${m.quantization}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              {(modelsCfg?.endpoints ?? []).length === 0 && <p className="text-fox-faint text-xs">No endpoints configured.</p>}
+            </div>
+          </div>
+
+          <div className="bg-fox-surface border border-fox-border rounded-lg p-3 space-y-2">
+            <div className="font-semibold text-sm">Add endpoint</div>
+            <div className="flex gap-2 flex-wrap items-center">
+              <input value={mId} onChange={(e) => setMId(e.target.value)} placeholder="id (e.g. local-vllm)"
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm w-40 font-mono" />
+              <select value={mType} onChange={(e) => setMType(e.target.value)}
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-sm">
+                {["ollama", "vllm", "llamacpp", "sparkdash", "openai", "custom"].map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <input value={mUrl} onChange={(e) => setMUrl(e.target.value)} placeholder="http://127.0.0.1:11434"
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm flex-1 min-w-52 font-mono" />
+              <input value={mModel} onChange={(e) => setMModel(e.target.value)} placeholder="model name (optional)"
+                className="bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm w-48 font-mono" />
+            </div>
+            <div className="flex gap-3 flex-wrap items-center text-xs">
+              {["L0", "L1", "L2", "L3", "L4", "L5"].map((l) => (
+                <label key={l} className="flex items-center gap-1 cursor-pointer text-fox-muted">
+                  <input type="checkbox" checked={mLevels.includes(l)}
+                    onChange={() => setMLevels((p) => p.includes(l) ? p.filter((x) => x !== l) : [...p, l])} /> {l}
+                </label>
+              ))}
+              <label className="flex items-center gap-1 cursor-pointer text-fox-muted">
+                <input type="checkbox" checked={mWan} onChange={(e) => { setMWan(e.target.checked); setMWanConfirm(false); }} />
+                Requires WAN egress
+              </label>
+              {mWan && (
+                <label className="flex items-center gap-1 cursor-pointer text-fox-warn font-semibold">
+                  <input type="checkbox" checked={mWanConfirm} onChange={(e) => setMWanConfirm(e.target.checked)} />
+                  ⚠️ I understand: prompts will be PII-redacted
+                </label>
+              )}
+              <button onClick={() => void addModel()} disabled={busy}
+                className="ml-auto bg-fox-accent text-black font-semibold rounded px-3 py-1.5 text-sm hover:bg-fox-amber disabled:opacity-50">
+                Add endpoint
+              </button>
             </div>
           </div>
         </>

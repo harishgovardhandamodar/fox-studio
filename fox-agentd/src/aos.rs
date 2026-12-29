@@ -691,6 +691,229 @@ pub async fn memory_revoke(Json(req): Json<MemoryRevokeRequest>) -> Result<Json<
     Ok(Json(run_memory_cli(&["revoke", &req.spiffe_id])?))
 }
 
+// ---------------------------------------------------------------------------
+// Model endpoint configuration (Ember Forge Part 1): /etc/fox/models.yaml
+// mirrors fox-os model_config.py semantics (WAN fail-closed, typed
+// endpoints, isolation levels, registered model hashes).
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ModelEntry {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tpm_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantization: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ModelEndpoint {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub endpoint_type: String,
+    pub url: String,
+    #[serde(default = "default_priority")]
+    pub priority: i64,
+    #[serde(default)]
+    pub isolation_levels: Vec<String>,
+    #[serde(default)]
+    pub models: Vec<ModelEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_check: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_wan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redaction: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_microvm: bool,
+}
+
+fn default_priority() -> i64 { 50 }
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ModelDefaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_endpoint: Option<String>,
+    #[serde(default)]
+    pub canary_check: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_latency_ms: Option<u64>,
+}
+
+impl Default for ModelDefaults {
+    fn default() -> Self { Self { fallback_endpoint: Some("local-ollama".into()), canary_check: true, max_latency_ms: Some(5000) } }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ModelsConfig {
+    #[serde(default = "default_models_version")]
+    pub version: u64,
+    #[serde(default)]
+    pub defaults: ModelDefaults,
+    #[serde(default)]
+    pub endpoints: Vec<ModelEndpoint>,
+}
+
+fn default_models_version() -> u64 { 1 }
+
+impl Default for ModelsConfig {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            defaults: ModelDefaults::default(),
+            endpoints: vec![ModelEndpoint {
+                id: "local-ollama".into(), endpoint_type: "ollama".into(),
+                url: "http://127.0.0.1:11434".into(), priority: 1,
+                isolation_levels: vec!["L0".into(), "L1".into(), "L2".into()],
+                models: vec![ModelEntry { name: "llama3.2:8b".into(), tpm_hash: None, quantization: Some("Q4_K_M".into()), path: None }],
+                health_check: Some("/api/tags".into()), requires_wan: false,
+                redaction: None, requires_microvm: false,
+            }],
+        }
+    }
+}
+
+pub(crate) fn models_config_path() -> PathBuf {
+    if let Ok(p) = std::env::var("FOX_MODELS_CONFIG") { return PathBuf::from(p); }
+    let etc = PathBuf::from("/etc/fox/models.yaml");
+    if etc.exists() { return etc; }
+    crate::state_dir("models.yaml")
+}
+
+fn load_models_config() -> Result<(ModelsConfig, PathBuf), ApiError> {
+    let path = models_config_path();
+    if !path.exists() { return Ok((ModelsConfig::default(), path)); }
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("read models.yaml: {e}")})))
+    })?;
+    let cfg: ModelsConfig = serde_yaml::from_str(&text).map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("invalid models.yaml: {e}")})),
+    ))?;
+    Ok((cfg, path))
+}
+
+fn validate_endpoint(ep: &mut ModelEndpoint, confirm_wan: bool) -> Result<(), ApiError> {
+    let err = |m: String| (StatusCode::BAD_REQUEST, Json(json!({"error": m})));
+    if ep.id.is_empty() || !ep.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(err("endpoint id must match [A-Za-z0-9_-]{1,64}".into()));
+    }
+    ep.endpoint_type = ep.endpoint_type.to_ascii_lowercase();
+    if !["ollama", "vllm", "llamacpp", "sparkdash", "openai", "custom"].contains(&ep.endpoint_type.as_str()) {
+        return Err(err(format!("unknown endpoint type {:?}", ep.endpoint_type)));
+    }
+    if !(ep.url.starts_with("http://") || ep.url.starts_with("https://")) {
+        return Err(err("endpoint url must be http(s)://host[:port]".into()));
+    }
+    ep.url = ep.url.trim_end_matches('/').to_string();
+    let levels: Vec<String> = ep.isolation_levels.iter().map(|l| l.to_ascii_uppercase()).collect();
+    if levels.is_empty() || levels.iter().any(|l| !matches!(l.as_str(), "L0" | "L1" | "L2" | "L3" | "L4" | "L5")) {
+        return Err(err("isolation_levels must be a non-empty subset of L0..L5".into()));
+    }
+    ep.isolation_levels = levels;
+    for m in &ep.models {
+        if m.name.is_empty() { return Err(err(format!("endpoint {}: model missing name", ep.id))); }
+        if let Some(h) = &m.tpm_hash {
+            if h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) {
+                return Err(err(format!("endpoint {}: model {} tpm_hash must be lowercase sha256 hex", ep.id, m.name)));
+            }
+        }
+    }
+    if ep.requires_wan {
+        if !confirm_wan {
+            return Err(err("WAN egress warning: this endpoint requires WAN egress; all prompts will be PII-redacted. Re-submit with confirm_wan=true to opt in.".into()));
+        }
+        ep.redaction = Some("mandatory".into());
+    }
+    Ok(())
+}
+
+async fn probe_endpoint(client: &reqwest::Client, ep: &ModelEndpoint) -> Value {
+    let path = ep.health_check.clone()
+        .unwrap_or_else(|| if ep.endpoint_type == "ollama" { "/api/tags".into() } else { "/v1/models".into() });
+    let url = format!("{}{}", ep.url.trim_end_matches('/'), path);
+    let t0 = std::time::Instant::now();
+    match client.get(&url).timeout(std::time::Duration::from_secs(2)).send().await {
+        Ok(resp) => json!({"id": ep.id, "healthy": resp.status().is_success(),
+                           "latency_ms": t0.elapsed().as_millis() as u64, "status": resp.status().as_u16()}),
+        Err(e) => json!({"id": ep.id, "healthy": false,
+                         "latency_ms": t0.elapsed().as_millis() as u64, "status": 0, "error": e.to_string()}),
+    }
+}
+
+/// GET /api/aos/models — config + live health probes.
+pub async fn models_list(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let (cfg, path) = load_models_config()?;
+    let mut health = Vec::new();
+    for ep in &cfg.endpoints {
+        health.push(probe_endpoint(&state.client, ep).await);
+    }
+    Ok(Json(json!({"path": path.to_string_lossy(), "config": cfg, "health": health})))
+}
+
+#[derive(Deserialize)]
+pub struct ModelAddRequest {
+    #[serde(flatten)]
+    pub endpoint: ModelEndpoint,
+    #[serde(default)]
+    pub confirm_wan: bool,
+}
+
+/// POST /api/aos/models/add — fail-closed WAN opt-in, persisted to models.yaml.
+pub async fn models_add(Json(mut req): Json<ModelAddRequest>) -> Result<Json<Value>, ApiError> {
+    let mut ep = req.endpoint;
+    validate_endpoint(&mut ep, req.confirm_wan)?;
+    let (mut cfg, path) = load_models_config()?;
+    if cfg.endpoints.iter().any(|e| e.id == ep.id) {
+        return Err((StatusCode::CONFLICT, Json(json!({"error": format!("endpoint {} already exists", ep.id)}))));
+    }
+    cfg.endpoints.push(ep.clone());
+    cfg.endpoints.sort_by_key(|e| e.priority);
+    save_models_config(&cfg, &path)?;
+    Ok(Json(json!({"added": ep.id, "priority": ep.priority, "path": path.to_string_lossy()})))
+}
+
+#[derive(Deserialize)]
+pub struct ModelRemoveRequest { pub id: String }
+
+pub async fn models_remove(Json(req): Json<ModelRemoveRequest>) -> Result<Json<Value>, ApiError> {
+    let (mut cfg, path) = load_models_config()?;
+    let before = cfg.endpoints.len();
+    cfg.endpoints.retain(|e| e.id != req.id);
+    if cfg.endpoints.len() == before {
+        return Err((StatusCode::NOT_FOUND, Json(json!({"error": "endpoint not found"}))));
+    }
+    save_models_config(&cfg, &path)?;
+    Ok(Json(json!({"removed": req.id})))
+}
+
+#[derive(Deserialize)]
+pub struct ModelTestRequest { pub id: String }
+
+pub async fn models_test(State(state): State<AppState>, Json(req): Json<ModelTestRequest>) -> Result<Json<Value>, ApiError> {
+    let (cfg, _) = load_models_config()?;
+    let ep = cfg.endpoints.iter().find(|e| e.id == req.id).ok_or_else(|| {
+        (StatusCode::NOT_FOUND, Json(json!({"error": "endpoint not found"})))
+    })?;
+    Ok(Json(probe_endpoint(&state.client, ep).await))
+}
+
+fn save_models_config(cfg: &ModelsConfig, path: &Path) -> Result<(), ApiError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("create {}: {e} (set FOX_MODELS_CONFIG to a writable path)", parent.display())})),
+        ))?;
+    }
+    let text = serde_yaml::to_string(cfg).map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()})),
+    ))?;
+    std::fs::write(path, text).map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("write {}: {e} (set FOX_MODELS_CONFIG to a writable path)", path.display())})),
+    ))?;
+    Ok(())
+}
+
 pub async fn trust_status(State(state): State<AppState>) -> Json<Value> {
     let spiffe_id = std::env::var("FOX_SPIFFE_ID").unwrap_or_default();
     let spire_socket = std::env::var("FOX_SPIRE_SOCKET")
