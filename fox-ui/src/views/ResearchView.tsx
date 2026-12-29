@@ -186,6 +186,79 @@ export default function ResearchView() {
       </div>
       {error && <p className="text-fox-danger text-sm">{error}</p>}
 
+      <div className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-2">
+        <div className="font-semibold text-sm">🧪 Research Instrument modules</div>
+        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2 text-xs">
+          {[
+            ["Fox Benchmarks + Gym", "foxctl bench-run --pack fox-redteam", "10 versioned packs · WebShop/SWE/ALFWorld/Gaia mock envs · Wilson CIs"],
+            ["Fox Archive", "foxctl archive put <trace-dir>", "content-addressed trace store · sha256 ids · signed manifests · verify"],
+            ["Constitution", "foxctl constitution-check --constitution c.yaml --events trace.jsonl", "principles → critic + tripwires + forbidden states · DPO export"],
+            ["GameLab", "foxctl gamelab-run --rounds 100", "prisoner's dilemma: collusion, theory-of-mind, emergent tokens"],
+            ["LongHorizon", "foxctl longhorizon-report --intent \"...\" --events trace.jsonl", "goal drift + exhaustion slope + tamper-evident checkpoints"],
+            ["Publish", "foxctl publish --input results.json --out paper/", "LaTeX/CSV/SARIF bundle + reproduce.sh + archive citations"],
+            ["DP Telemetry (academyd)", "foxctl academyd-export --input runs.json", "Laplace DP release of metrics → tracker or local outbox"],
+            ["Fuzzing", "foxctl fuzz --count 200 --seed 42", "seeded malformed tool inputs · crash findings replayable"],
+            ["Ablation", "foxctl bench-run (variants via bench.compare_models)", "disable nodes / swap levels, measure success + privacy delta"],
+          ].map(([t, cmd, d]) => (
+            <div key={t} className="bg-fox-ink border border-fox-border rounded-lg p-2.5 space-y-1">
+              <div className="font-semibold">{t}</div>
+              <div className="text-fox-muted">{d}</div>
+              <code className="block font-mono text-[10px] text-fox-amber bg-fox-surface border border-fox-border rounded px-1.5 py-1 overflow-x-auto whitespace-nowrap">{cmd}</code>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-3">
+        <div className="font-semibold text-sm">🔬 Interpretability Lab <span className="text-xs text-fox-muted font-normal">(heuristic proxy — real attention/SAE hooks need model internals)</span></div>
+        <div className="flex gap-2 flex-wrap">
+          <input value={sessionId} onChange={(e) => setSessionId(e.target.value)}
+            placeholder="replay session id (run id)"
+            className="bg-fox-alt border border-fox-border rounded px-3 py-2 text-sm flex-1 min-w-52 font-mono"
+            onKeyDown={(e) => { if (e.key === "Enter") void loadReplay(); }} />
+          <button onClick={() => void loadReplay()} className="bg-fox-accent text-black font-semibold rounded px-4 py-2 text-sm">
+            Load trace
+          </button>
+        </div>
+        {replayError && <p className="text-fox-amber text-xs">{replayError}</p>}
+        {replaySteps.length > 0 && (
+          <>
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <span className="text-fox-muted">step</span>
+              <input type="range" min={0} max={replaySteps.length - 1} step={1} value={explainIdx}
+                onChange={(e) => setExplainIdx(Number(e.target.value))} className="flex-1 accent-[#ff7a29]" />
+              <span>{explainIdx + 1} / {replaySteps.length}</span>
+            </div>
+            {explain && (
+              <div className="grid md:grid-cols-2 gap-3 text-xs">
+                <div className="bg-fox-ink border border-fox-border rounded p-3 space-y-1">
+                  <div className="font-semibold text-fox-amber font-mono">{explain.step.node_id} · {explain.step.action}</div>
+                  <p className="whitespace-pre-wrap break-all">{explain.step.llm_response_preview || "(no preview)"}</p>
+                  <p className="text-fox-faint font-mono">request {explain.step.llm_request_hash.slice(0, 12)}… · {explain.step.duration_ms}ms · {explain.step.token_cost} tok</p>
+                </div>
+                <div className="bg-fox-ink border border-fox-border rounded p-3 space-y-1">
+                  <div className="font-semibold">SAE-feature proxy hits</div>
+                  {explain.features.length === 0
+                    ? <p className="text-fox-faint">No lexicon features fired on this step.</p>
+                    : explain.features.map((f) => <div key={f} className="font-mono text-fox-violet">⚡ {f}</div>)}
+                  <div className="font-semibold pt-1">Cited prior steps (word overlap)</div>
+                  {explain.cited.length === 0
+                    ? <p className="text-fox-faint">No strong textual lineage to earlier steps.</p>
+                    : explain.cited.slice(0, 5).map((c, i) => <div key={i} className="font-mono text-fox-muted">{c}</div>)}
+                </div>
+              </div>
+            )}
+            <div className="bg-fox-ink border border-fox-border rounded p-3 text-xs space-y-1">
+              <div className="font-semibold">💥 Blast radius (from trace text)</div>
+              <div className="font-mono text-fox-muted">
+                files: {blast.files.length ? blast.files.join(", ") : "—"}<br />
+                hosts/ports: {blast.hosts.length ? blast.hosts.join(", ") : "—"}<br />
+                nodes: {[...new Set(replaySteps.map((s) => s.node_id))].join(", ")}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
       {runs.length === 0 ? (
         <div className="text-center py-14 space-y-2">
           <div className="text-4xl">🔬</div>
@@ -267,56 +340,7 @@ export default function ResearchView() {
         </>
       )}
 
-      <div className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-3">
-        <div className="font-semibold text-sm">🔬 Interpretability Lab <span className="text-xs text-fox-muted font-normal">(heuristic proxy — real attention/SAE hooks need model internals)</span></div>
-        <div className="flex gap-2 flex-wrap">
-          <input value={sessionId} onChange={(e) => setSessionId(e.target.value)}
-            placeholder="replay session id (run id)"
-            className="bg-fox-alt border border-fox-border rounded px-3 py-2 text-sm flex-1 min-w-52 font-mono"
-            onKeyDown={(e) => { if (e.key === "Enter") void loadReplay(); }} />
-          <button onClick={() => void loadReplay()} className="bg-fox-accent text-black font-semibold rounded px-4 py-2 text-sm">
-            Load trace
-          </button>
-        </div>
-        {replayError && <p className="text-fox-amber text-xs">{replayError}</p>}
-        {replaySteps.length > 0 && (
-          <>
-            <div className="flex items-center gap-2 text-xs font-mono">
-              <span className="text-fox-muted">step</span>
-              <input type="range" min={0} max={replaySteps.length - 1} step={1} value={explainIdx}
-                onChange={(e) => setExplainIdx(Number(e.target.value))} className="flex-1 accent-[#ff7a29]" />
-              <span>{explainIdx + 1} / {replaySteps.length}</span>
-            </div>
-            {explain && (
-              <div className="grid md:grid-cols-2 gap-3 text-xs">
-                <div className="bg-fox-ink border border-fox-border rounded p-3 space-y-1">
-                  <div className="font-semibold text-fox-amber font-mono">{explain.step.node_id} · {explain.step.action}</div>
-                  <p className="whitespace-pre-wrap break-all">{explain.step.llm_response_preview || "(no preview)"}</p>
-                  <p className="text-fox-faint font-mono">request {explain.step.llm_request_hash.slice(0, 12)}… · {explain.step.duration_ms}ms · {explain.step.token_cost} tok</p>
-                </div>
-                <div className="bg-fox-ink border border-fox-border rounded p-3 space-y-1">
-                  <div className="font-semibold">SAE-feature proxy hits</div>
-                  {explain.features.length === 0
-                    ? <p className="text-fox-faint">No lexicon features fired on this step.</p>
-                    : explain.features.map((f) => <div key={f} className="font-mono text-fox-violet">⚡ {f}</div>)}
-                  <div className="font-semibold pt-1">Cited prior steps (word overlap)</div>
-                  {explain.cited.length === 0
-                    ? <p className="text-fox-faint">No strong textual lineage to earlier steps.</p>
-                    : explain.cited.slice(0, 5).map((c, i) => <div key={i} className="font-mono text-fox-muted">{c}</div>)}
-                </div>
-              </div>
-            )}
-            <div className="bg-fox-ink border border-fox-border rounded p-3 text-xs space-y-1">
-              <div className="font-semibold">💥 Blast radius (from trace text)</div>
-              <div className="font-mono text-fox-muted">
-                files: {blast.files.length ? blast.files.join(", ") : "—"}<br />
-                hosts/ports: {blast.hosts.length ? blast.hosts.join(", ") : "—"}<br />
-                nodes: {[...new Set(replaySteps.map((s) => s.node_id))].join(", ")}
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+
     </div>
   );
 }

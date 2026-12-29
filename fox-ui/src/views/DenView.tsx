@@ -138,6 +138,40 @@ export default function DenView({
       </div>
       {error && <p className="text-fox-danger text-sm">{error}</p>}
 
+      {(researcher || evalRuns.length > 0) && (
+        <div className="bg-fox-surface border border-fox-violet/50 rounded-xl p-4 space-y-2">
+          <div className="font-semibold text-sm">🔬 Experiment Dashboard <span className="text-xs text-fox-muted font-normal">(Researcher Mode{researcher ? " on" : " · auto-shown from eval history"})</span></div>
+          {evalRuns.length === 0 ? (
+            <p className="text-xs text-fox-faint">No eval runs yet — run gold from Agent Evals to populate success-by-level.</p>
+          ) : (
+            <>
+              <div className="space-y-1">
+                {["L0", "L1", "L2", "L3", "L4", "L5"].map((lvl) => {
+                  const rs = evalRuns.filter((r) => r.level === lvl);
+                  const cells = rs.reduce((s, r) => s + Math.round(r.summary?.cells ?? 0), 0);
+                  const passed = rs.reduce((s, r) => s + Math.round(r.summary?.passed ?? 0), 0);
+                  const pct = cells > 0 ? (100 * passed) / cells : 0;
+                  return (
+                    <div key={lvl} className="flex items-center gap-2 text-xs font-mono">
+                      <span className="w-8 text-fox-muted">{lvl}</span>
+                      <div className="flex-1 h-2 bg-fox-alt rounded overflow-hidden">
+                        <div className="h-full" style={{ width: `${pct}%`, background: pct >= 80 ? "#4ade80" : pct >= 50 ? "#fbbf24" : "#ef4444" }} />
+                      </div>
+                      <span className="w-36 text-right text-fox-muted">{cells ? `${pct.toFixed(1)}% (${passed}/${cells})` : "—"}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="text-xs font-mono text-fox-muted">
+                Latest: {evalRuns[0].run_id} · pass {evalRuns[0].summary?.pass_pct ?? "—"}% ·
+                mean {evalRuns[0].summary?.mean_score != null ? Math.round(evalRuns[0].summary.mean_score * 10) / 10 : "—"} ·
+                {evalRuns.length} run(s) in history — compare/export in Research.
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {agents.length === 0 && agentdOk ? (
         <div className="text-center py-16 space-y-3">
           <div className="text-5xl">🦊</div>
@@ -201,40 +235,6 @@ export default function DenView({
               <div className="text-[10px] text-fox-faint">click an agent to meet them · size ≈ token use</div>
             </div>
           </div>
-
-          {researcher && (
-            <div className="bg-fox-surface border border-fox-violet/50 rounded-xl p-4 space-y-2">
-              <div className="font-semibold text-sm">🔬 Experiment Dashboard <span className="text-xs text-fox-muted font-normal">(Researcher Mode)</span></div>
-              {evalRuns.length === 0 ? (
-                <p className="text-xs text-fox-faint">No eval runs yet — run gold from Agent Evals to populate success-by-level.</p>
-              ) : (
-                <>
-                  <div className="space-y-1">
-                    {["L0", "L1", "L2", "L3", "L4", "L5"].map((lvl) => {
-                      const rs = evalRuns.filter((r) => r.level === lvl);
-                      const cells = rs.reduce((s, r) => s + Math.round(r.summary?.cells ?? 0), 0);
-                      const passed = rs.reduce((s, r) => s + Math.round(r.summary?.passed ?? 0), 0);
-                      const pct = cells > 0 ? (100 * passed) / cells : 0;
-                      return (
-                        <div key={lvl} className="flex items-center gap-2 text-xs font-mono">
-                          <span className="w-8 text-fox-muted">{lvl}</span>
-                          <div className="flex-1 h-2 bg-fox-alt rounded overflow-hidden">
-                            <div className="h-full" style={{ width: `${pct}%`, background: pct >= 80 ? "#4ade80" : pct >= 50 ? "#fbbf24" : "#ef4444" }} />
-                          </div>
-                          <span className="w-36 text-right text-fox-muted">{cells ? `${pct.toFixed(1)}% (${passed}/${cells})` : "—"}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="text-xs font-mono text-fox-muted">
-                    Latest: {evalRuns[0].run_id} · pass {evalRuns[0].summary?.pass_pct ?? "—"}% ·
-                    mean {evalRuns[0].summary?.mean_score != null ? Math.round(evalRuns[0].summary.mean_score * 10) / 10 : "—"} ·
-                    {evalRuns.length} run(s) in history — compare/export in Research.
-                  </div>
-                </>
-              )}
-            </div>
-          )}
 
           <div className="bg-fox-surface border border-fox-border rounded-xl p-4">
             <div className="font-semibold text-sm flex items-center gap-2 mb-2">

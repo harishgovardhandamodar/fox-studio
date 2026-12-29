@@ -181,6 +181,13 @@ export default function App() {
             <div className="text-[11px] text-fox-muted">Fox OS agentic shell</div>
           </div>
         </div>
+        <div className="px-2 pb-2">
+          <label className="flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-violet/15 border border-fox-violet/50 cursor-pointer hover:border-fox-violet">
+            <input type="checkbox" checked={researcherMode}
+              onChange={(e) => setResearcherMode(e.target.checked)} />
+            <Microscope size={14} className="text-fox-violet" /> Researcher Mode
+          </label>
+        </div>
         <nav className="px-2 space-y-1">
           {NAV.map((n) => {
             const Icon = n.icon;
@@ -207,13 +214,6 @@ export default function App() {
             <Sparkles size={16} className="text-fox-amber" /> New workflow…
             <span className="ml-auto text-[10px] text-fox-faint">Ctrl+Space</span>
           </button>
-        </div>
-        <div className="px-2 mt-2">
-          <label className="flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-alt border border-fox-border cursor-pointer hover:border-fox-accent">
-            <input type="checkbox" checked={researcherMode}
-              onChange={(e) => setResearcherMode(e.target.checked)} />
-            <Microscope size={14} className="text-fox-violet" /> Researcher Mode
-          </label>
         </div>
         <div className="flex-1" />
         <div className="px-4 py-3 text-[11px] text-fox-muted border-t border-fox-border">
