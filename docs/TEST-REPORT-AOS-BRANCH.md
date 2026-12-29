@@ -127,6 +127,33 @@ Known issues (addendum): fox-topbar extension is installed/enabled via dconf but
 Found & fixed while testing: airlock `disregard the above…` pattern miss;
 test expectations for catalog glob seeding and models.yaml registry merge.
 
+## Addendum IV — Researcher instrument modules (2026-12-29, beta_0.0.0.1)
+
+Product version adopted: **beta_0.0.0.1** (`FOX_VERSION` in fox-core +
+fox-os `__version__`, surfaced on `/api/aos/status` and the Den header);
+last component auto-increments per feature jump.
+
+| Area | Result |
+|---|---|
+| fox-os instrument modules | `bench` (8 packs + Gym loaders webshop/swe/alfworld/webarena/gaia, Wilson scoring, cross-model compare), `archive` (content-addressed store, signed manifests, tamper verify), `constitution` (principles → critic prompt + tripwires + forbidden states, adherence + DPO pairs), `gamelab` (iterated PD: collusion/ToM/emergent tokens), `longhorizon` (windowed drift, exhaustion slope, tamper-evident checkpoints), `publish` (paper bundle: tex/CSV/SARIF/reproduce.sh/manifest), `academyd` (DP-validated export outbox), `fuzz` (seeded tool fuzzer), `blast` (files/hosts/ports from traces) |
+| Tripwires + HF | `run-safe --tripwires` kills on compiled NL rules (ledgered); HF hash resolution via X-Linked-Etag + `models-add --hf-repo` (verified + endpoint, no weight download) |
+| fox_eval package | standalone stdlib 3-line `observe` wrapper (`python/fox_eval/`, pyproject) + daemon twin; traces contracted to collector planes when suite present |
+| Suites | fox-os **148 tests OK** (1 skipped) incl. `test_research_instrument` (15); fox-studio Rust 21 passed; agent-eval workspace 85 passed with `A2A_BRAIN_API_KEY` set (1 pre-existing env-dependent upstream failure without traces fixtures) |
+| Host E2E | bench gold 12/12 synthetic, gym provisioning, publish bundle files, gamelab metrics, fuzz determinism, live models endpoint + `beta_0.0.0.1` on status/foxctl |
+| VM | final ISO sha256 `c3a0d38c…` boots to Den (Research nav + Researcher Mode toggle + version badge screenshot-verified); `fox-memory-init` + agentd-http start clean; splash errors gone (GRUB jpeg + Plymouth alternatives fix, `c344ce6`) |
+| UI | Researcher Mode toggle + Den Experiment Dashboard (success by L0–L5), Research counterfactual delta + CSV/LaTeX/SARIF export, Interpretability Lab + Blast Radius panels fed by real replay sessions (heuristic proxy, labeled as such) |
+
+Found & fixed while testing: airlock `disregard the above…` pattern;
+run-safe tripwire ledger kwarg collision (`action=` vs descriptor);
+exhaustion heuristic (recent vs first quarter); installer nesting
+`fox/fox/` on incremental rootfs reuse; `fox_eval` not packaged into
+the image (now installed to `lib/fox-os/fox_eval/`).
+
+Still pending after this addendum: PyPI publication of `fox-eval`,
+public benchmark paper, native GTK apps (Research is web/Tauri),
+live SPIRE/Tetragon/TPM/Ollama/Btrfs/multi-node validation, VM seeded
+login, topbar visual confirmation, emoji font in VM.
+
 ## 8. Reproduce
 
 ```bash
