@@ -172,9 +172,11 @@ export default function App() {
       const r = await api.startRun(workflow);
       setRunId(r.run_id);
       pushToast(`Run started ${r.run_id.slice(0, 8)}…`, "ok");
-    } catch {
+    } catch (e) {
       setRunId("offline");
-      pushToast("fox-agentd (:5171) unreachable — cannot start run", "err");
+      pushToast(String(e).includes("401")
+        ? "401 — paste the agentd token in the sidebar footer"
+        : "fox-agentd (:5171) unreachable — cannot start run", "err");
       setEvents([{
         run_id: "offline", node_id: "__run__", plane: "control", kind: "error",
         message: "fox-agentd (:5171) unreachable — start it with: cargo run -p fox-agentd",
@@ -189,8 +191,10 @@ export default function App() {
       const r = await api.listApprovals();
       setApprovals(r.approvals);
       pushToast(decision === "approve" ? "Approval recorded" : "Denial recorded", "ok");
-    } catch {
-      pushToast("Approval decision failed — agentd unreachable?", "err");
+    } catch (e) {
+      pushToast(String(e).includes("401")
+        ? "401 — paste the agentd token in the sidebar footer"
+        : "Approval decision failed — agentd unreachable?", "err");
     }
   }, [pushToast]);
 

@@ -1,5 +1,7 @@
 # Fox Studio
 
+[![CI](https://github.com/harishgovardhandamodar/fox-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/harishgovardhandamodar/fox-studio/actions/workflows/ci.yml)
+
 Fox Studio is the Fox OS agentic shell: a **native Linux desktop app**
 (Tauri v2: Rust shell + TypeScript/React web UI) that also runs
 **web-based** (the same UI served by the Rust control plane). This is a

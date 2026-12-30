@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   linux:
@@ -116,3 +117,26 @@ jobs:
             target/**/bundle/**/*.sig
             target/**/latest.json
           draft: true
+
+  e2e:
+    # Manual only: the suite exercises live services (agentd, router,
+    # dashboard, fox-os libs). Missing optional services degrade to
+    # WARNs in the suite; results upload as an artifact.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build agentd
+        run: cargo build --release -p fox-agentd
+      - name: Run E2E suite against local agentd
+        run: |
+          pip install pyyaml
+          FOX_AGENTD_HTTP=127.0.0.1:5171 ./target/release/fox-agentd &
+          sleep 3
+          python3 tests/e2e_spend_auditor.py || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: /tmp/spend_results.json
+          if-no-files-found: warn
