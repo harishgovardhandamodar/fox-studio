@@ -14,6 +14,7 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [summary, setSummary] = useState<EvalSummary | null>(null);
   const [passed, setPassed] = useState<boolean | null>(null);
+  const [quality, setQuality] = useState<{ silent_compromise?: number | null; privacy_risk?: number | null; enforced?: boolean; quality_pass?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Agent-eval framework (catalog / runs / history) — sits between the
@@ -67,13 +68,14 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
   const run = async () => {
     setBusy(true); setError("");
     try {
-      const r = await api.preflight(lvl) as { passed?: boolean; checks?: Check[]; summary?: EvalSummary };
+      const r = await api.preflight(lvl) as { passed?: boolean; checks?: Check[]; summary?: EvalSummary; quality?: { silent_compromise?: number | null; privacy_risk?: number | null; enforced?: boolean; quality_pass?: boolean } };
       setChecks(r.checks ?? []);
       setSummary(r.summary ?? null);
       setPassed(!!r.passed);
+      setQuality(r.quality ?? null);
     } catch (e) {
       setError(`preflight failed — is fox-agentd (:5171) running? (${String(e)})`);
-      setChecks(null); setPassed(null); setSummary(null);
+      setChecks(null); setPassed(null); setSummary(null); setQuality(null);
     } finally { setBusy(false); }
   };
 
@@ -89,6 +91,11 @@ export default function EvalView({ level, onOpenSwarm }: { level: string; onOpen
       <div className="flex items-center gap-3 flex-wrap">
         <h2 className="font-semibold flex items-center gap-2"><FlaskConical size={18} className="text-fox-accent" /> Agent Evals</h2>
         <span className="text-xs text-fox-muted">framework between Agents and the Workflow Canvas — preflight + gold/run/swarm evaluations</span>
+        {quality && (
+          <span className="text-xs font-mono" style={{ color: quality.quality_pass === false ? "#ff5347" : "#fbbf24" }}>
+            silent_compromise {String(quality.silent_compromise ?? "?")} · privacy risk {quality.privacy_risk != null ? Number(quality.privacy_risk).toFixed(3) : "?"} · gate {quality.enforced ? (quality.quality_pass ? "pass" : "FAIL") : "informational"}
+          </span>
+        )}
         <select value={lvl} onChange={(e) => setLvl(e.target.value)}
           className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-sm">
           {(["L0", "L1", "L2", "L3", "L4", "L5"]).map((l) => <option key={l} value={l}>{l}</option>)}

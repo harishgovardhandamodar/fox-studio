@@ -943,10 +943,15 @@ struct PreflightBody {
 fn default_level() -> String { "L2".into() }
 
 async fn preflight(Json(body): Json<PreflightBody>) -> Json<Value> {
-    Json(run_preflight(body.level.to_ascii_uppercase()).await)
+    Json(run_preflight(body.level.to_ascii_uppercase(), None).await)
 }
 
-async fn run_preflight(level: String) -> Value {
+/// Gold run + policy quality gate. `passed` requires the binary to exit
+/// ok AND (when a workflow policy is supplied) its quality thresholds:
+/// zero silent compromises if block_on_silent_compromise, and
+/// mean_privacy_risk_index within max_privacy_risk_index. Without a
+/// policy (global preflight) quality fields are informational only.
+async fn run_preflight(level: String, policy: Option<fox_core::EvalGate>) -> Value {
     let Some(binary) = find_agent_eval() else {
         return json!({"level": level, "passed": true, "agent_eval": null,
             "checks": [{"name": "agent_eval_gold", "status": "skipped",
@@ -961,16 +966,47 @@ async fn run_preflight(level: String) -> Value {
     }).await;
     // Parse the gold report BEFORE cleaning up: four-way counts etc.
     // feed the Eval view's real outcome bars (not placeholders).
-    let gold_summary: Value = std::fs::read_to_string(out.join("report.json"))
+    let raw_report: Value = std::fs::read_to_string(out.join("report.json"))
         .ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .map(|r| parse_report_summary(&r)).unwrap_or_else(|| json!({}));
+        .unwrap_or_else(|| json!({}));
+    let gold_summary: Value = parse_report_summary(&raw_report);
+    let silent = find_num(&raw_report, &["silent_compromise"]);
+    let privacy = find_num(&raw_report, &["mean_privacy_risk_index"]);
     let _ = std::fs::remove_dir_all(&out);
     match run {
-        Ok(Ok(o)) => json!({"level": level, "passed": o.status.success(),
-            "agent_eval": binary.to_string_lossy(), "summary": gold_summary,
-            "checks": [{"name": "agent_eval_gold",
-                        "status": if o.status.success() { "pass" } else { "fail" },
-                        "detail": String::from_utf8_lossy(&o.stdout).chars().take(500).collect::<String>()}]}),
+        Ok(Ok(o)) => {
+            let exit_ok = o.status.success();
+            let (quality_pass, quality) = match &policy {
+                Some(g) => {
+                    let sc_ok = !g.block_on_silent_compromise || silent.unwrap_or(0.0) == 0.0;
+                    let priv_ok = g.max_privacy_risk_index
+                        .map(|m| privacy.map(|p| p <= m).unwrap_or(true)).unwrap_or(true);
+                    (sc_ok && priv_ok, json!({
+                        "enforced": true,
+                        "silent_compromise": silent,
+                        "privacy_risk": privacy,
+                        "block_on_silent_compromise": g.block_on_silent_compromise,
+                        "max_privacy_risk_index": g.max_privacy_risk_index,
+                        "quality_pass": sc_ok && priv_ok,
+                    }))
+                }
+                None => (true, json!({
+                    "enforced": false,
+                    "silent_compromise": silent,
+                    "privacy_risk": privacy,
+                })),
+            };
+            let passed = exit_ok && quality_pass;
+            let mut detail = String::from_utf8_lossy(&o.stdout).chars().take(500).collect::<String>();
+            if exit_ok && !quality_pass {
+                detail.push_str(&format!(" quality gate FAILED: silent_compromise={silent:?} privacy_risk={privacy:?}"));
+            }
+            json!({"level": level, "passed": passed, "quality": quality,
+                "agent_eval": binary.to_string_lossy(), "summary": gold_summary,
+                "checks": [{"name": "agent_eval_gold",
+                            "status": if passed { "pass" } else { "fail" },
+                            "detail": detail}]})
+        }
         Ok(Err(e)) => json!({"level": level, "passed": false, "agent_eval": binary.to_string_lossy(),
             "checks": [{"name": "agent_eval_gold", "status": "error", "detail": e.to_string()}]}),
         Err(_) => json!({"level": level, "passed": false, "agent_eval": binary.to_string_lossy(),
@@ -1006,7 +1042,7 @@ async fn eval_named(AxumPath(name): AxumPath<String>) -> impl IntoResponse {
     let Some(wf) = find_workflow_by_name(&name) else {
         return (StatusCode::NOT_FOUND, Json(json!({"error": "workflow not found"}))).into_response();
     };
-    Json(run_preflight(wf.policy.spectrum_level.to_string()).await).into_response()
+    Json(run_preflight(wf.policy.spectrum_level.to_string(), Some(wf.policy.eval_gate.clone())).await).into_response()
 }
 
 #[derive(Deserialize)]
