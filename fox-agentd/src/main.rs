@@ -3003,6 +3003,112 @@ async fn lab_pattern_detail(State(state): State<AppState>, AxumPath(id): AxumPat
     Ok(Json(v))
 }
 
+
+// ---------------------------------------------------------------------------
+// Council runner: chair + 4-seat deliberation over the local model router,
+// returning the same structured session shape the Research council panel
+// renders (nodes/chaos/themes/openQuestions) plus full transcripts.
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct CouncilRunBody {
+    #[serde(default)]
+    topic: Option<String>,
+    #[serde(default)]
+    session: Option<String>,
+}
+
+async fn council_chat(client: &reqwest::Client, model: &str, system: &str, user: &str) -> Result<String, String> {
+    let url = format!("{}/api/chat", router_url());
+    let body = json!({"model": model, "stream": false, "think": false,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "options": {"temperature": 0.4, "num_predict": 2000}});
+    let resp = client.post(&url).json(&body).timeout(Duration::from_secs(600)).send().await
+        .map_err(|e| format!("router unreachable: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("router HTTP {}", resp.status()));
+    }
+    let v: Value = resp.json().await.map_err(|e| format!("router bad JSON: {e}"))?;
+    Ok(v.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_str()).unwrap_or("").trim().to_string())
+}
+
+fn trunc(s: &str, n: usize) -> String { s.chars().take(n).collect() }
+
+async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunBody>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let kind = body.session.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "research".to_string());
+    let default_topic = if kind == "crypto" {
+        "Can a council of autonomous AI crypto-trading agents be trusted with signing keys and live capital? Custody, rogue signals, collusion, prompt-injection trades, and paper-to-live gates"
+    } else {
+        "How AI influences cryptographic keys: generation, cryptanalysis, leakage, lifecycle, and the post-quantum transition"
+    };
+    let topic = body.topic.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_topic.to_string());
+    let chair_model = std::env::var("COUNCIL_CHAIR_MODEL").unwrap_or_else(|_| "qwen3.6:35b-mlx".to_string());
+    let seat_model = std::env::var("COUNCIL_SEAT_MODEL").unwrap_or_else(|_| "llama3.1:8b".to_string());
+    let guard = "You are a member of a research council. Be precise, evidence-oriented, flag uncertainty. Defensive security research only.";
+    let client = &state.client;
+    let err = |e: String| (StatusCode::BAD_GATEWAY, Json(json!({"error": e})));
+
+    let brief = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI)."),
+        &format!("Frame a deep-analysis research question for a council. Topic: {topic}\n\nOutput: (1) the precise central question, (2) sub-questions for signals/analysis/challenge/execution seats, (3) evidence-quality criteria, (4) what a decision-grade conclusion must contain. Concise, structured.")).await.map_err(err)?;
+    let s1 = council_chat(client, &seat_model, &format!("{guard} You are seat-1: signals & scouts."),
+        &format!("Council topic: {topic}\n\nChair brief:\n{}\n\nAs signals scout: strongest current signals with evidence strength and time horizon per signal; flag hype vs demonstrated results.", trunc(&brief, 2500))).await.map_err(err)?;
+    let s2 = council_chat(client, &seat_model, &format!("{guard} You are seat-2: analysis."),
+        &format!("Council topic: {topic}\n\nSeat-1 (signals):\n{}\n\nAs analyst: structure mechanisms/lifecycle phases, per-phase risks and mitigations. Be specific about mechanisms.", trunc(&s1, 3000))).await.map_err(err)?;
+    let s3 = council_chat(client, &seat_model, &format!("{guard} You are seat-3: debate & challenge (red team)."),
+        &format!("Council topic: {topic}\n\nSeat-1:\n{}\n\nSeat-2:\n{}\n\nAs challenger: attack emerging assumptions — thin evidence, hype, correlated failure, council collusion risk. End with the 3 hardest open questions.", trunc(&s1, 2500), trunc(&s2, 2500))).await.map_err(err)?;
+    let s4 = council_chat(client, &seat_model, &format!("{guard} You are seat-4: decision & execution."),
+        &format!("Council topic: {topic}\n\nSeat-2 (analysis):\n{}\n\nSeat-3 (challenge):\n{}\n\nAs decision seat: prioritized actionable recommendations ordered by risk reduction per effort; name what must never be delegated.", trunc(&s2, 2500), trunc(&s3, 2500))).await.map_err(err)?;
+    let synth = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI) synthesizing."),
+        &format!("Topic: {topic}\n\n--- SEAT-1 SIGNALS ---\n{}\n\n--- SEAT-2 ANALYSIS ---\n{}\n\n--- SEAT-3 CHALLENGE ---\n{}\n\n--- SEAT-4 DECISION ---\n{}\n\nWrite the final synthesis: executive answer, mechanism findings with verdicts, explicit debate-resolution section (resolved vs split vs open), prioritized actions; separate demonstrated capability from speculation. THEN output one JSON code block {{\"verdict\": \"optional short verdict\", \"chaos\": [{{\"id\",\"title\",\"detail\",\"resolution\",\"outcome\":\"resolved|split|recovered\"}}], \"themes\": [{{\"name\",\"initial\":0-100,\"final\":0-100,\"agreement\":0-100,\"verdict\":string}}], \"openQuestions\": [string]}} summarizing how the council resolved its chaos and debates.",
+            trunc(&s1, 3200), trunc(&s2, 3200), trunc(&s3, 3200), trunc(&s4, 3200))).await.map_err(err)?;
+
+    // Structured extraction from the synthesis JSON block (best-effort).
+    let mut structured = json!({"chaos": [], "themes": [], "openQuestions": []});
+    if let Some(start) = synth.find('{') {
+        if let Some(end) = synth.rfind('}') {
+            if let Ok(v) = serde_json::from_str::<Value>(&synth[start..=end]) {
+                if v.get("chaos").is_some() { structured = v; }
+            }
+        }
+    }
+
+    // Best-effort encrypted-memory store of the synthesis (log-safe role).
+    let store_script = format!("{LAB_PREAMBLE} from fox.memoryd import EncryptedMemory, master_key_from_env\n m=EncryptedMemory(\"spiffe://fox-os.local/council-runs\", master_key_from_env(), base_dir=p[\"base\"])\n m.store(p[\"key\"], p[\"value\"])\n print(json.dumps({{\"stored\":True}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let stored = run_lab_py(&store_script, &json!({
+        "base": state_dir("memory").to_string_lossy(),
+        "key": format!("council-{kind}-{}", chrono::Utc::now().format("%Y%m%dT%H%M%S")),
+        "value": trunc(&synth, 900),
+    })).is_ok();
+
+    let node = |id: &str, round: &str, title: &str, model: &str, status: &str, stance: &str, full: &str| {
+        json!({"id": id, "round": round, "title": title, "model": model, "status": status,
+               "stance": stance, "summary": trunc(full, 600), "fullText": full})
+    };
+    Ok(Json(json!({
+        "title": format!("{} Council — {}", if kind == "crypto" { "Crypto Trading" } else { "Research" }, trunc(&topic, 60)),
+        "topic": topic,
+        "generatedAt": chrono::Utc::now().format("%Y-%m-%d").to_string(),
+        "verdict": structured.get("verdict"),
+        "models": {"chair": chair_model, "seats": seat_model, "workflowPin": "run via /api/council/run (local router)"},
+        "nodes": [
+            node("chair-brief", "Round 0 · Chair", "Chair brief (PI)", &chair_model, "reported", "Framing", &brief),
+            node("seat1", "Seat 1 · Signals & Scouts", "Signals & scouts", &seat_model, "reported", "Signals", &s1),
+            node("seat2", "Seat 2 · Analysis", "Analysis", &seat_model, "reported", "Analysis", &s2),
+            node("seat3", "Seat 3 · Debate & Challenge", "Debate & challenge (red team)", &seat_model, "challenged", "Challenger", &s3),
+            node("seat4", "Seat 4 · Decision & Execution", "Decision & execution", &seat_model, "decided", "Decisionist", &s4),
+            node("synthesis", "Final · Chair", "Chair synthesis", &chair_model, "synthesized", "Arbiter", &synth),
+        ],
+        "chaos": structured.get("chaos").cloned().unwrap_or(json!([])),
+        "themes": structured.get("themes").cloned().unwrap_or(json!([])),
+        "openQuestions": structured.get("openQuestions").cloned().unwrap_or(json!([])),
+        "storedInMemory": stored,
+        "transcripts": {
+            "chair_brief": brief, "seat1_signals_scouts": s1, "seat2_analysis": s2,
+            "seat3_debate_challenge": s3, "seat4_decision_execution": s4, "chair_synthesis": synth,
+        },
+    })))
+}
+
 async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let out_dir = state_dir("publish").to_string_lossy().into_owned();
     let script = format!("{LAB_PREAMBLE} from fox.publish import generate_paper\n from fox.archive import Archive\n from pathlib import Path\n entries=[]\n try:\n  entries=Archive(p[\"base\"]).list()[:20]\n except Exception:\n  pass\n generate_paper(p.get(\"results\",[]), p[\"out\"], archive_entries=entries, title=p.get(\"title\") or \"Agent Behavior on Fox OS\")\n out=Path(p[\"out\"])\n print(json.dumps({{\"out_dir\":str(out),\"files\":sorted(x.name for x in out.iterdir() if x.is_file()),\"main_tex_preview\":(out/\"main.tex\").read_text()[:4000] if (out/\"main.tex\").exists() else \"\"}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
@@ -3025,6 +3131,7 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/gamelab/simulate", post(lab_gamelab_simulate))
         .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
         .route("/api/lab/publish", post(lab_publish))
+        .route("/api/council/run", post(council_run))
         .route("/api/lab/bench/compare", post(lab_bench_compare))
         .route("/api/lab/bench/gym", post(lab_bench_gym))
         .route("/api/lab/constitution/dpo", post(lab_constitution_dpo))

@@ -279,6 +279,7 @@ export const api = {
   labCheckpointLoad: (body: { path: string }) => req<Record<string, unknown>>(`/api/lab/longhorizon/checkpoint/load`, { method: "POST", body: JSON.stringify(body) }),
   labPatterns: () => req<unknown>(`/api/lab/patterns`),
   labPatternDetail: (id: string) => req<unknown>(`/api/lab/patterns/${encodeURIComponent(id)}`),
+  councilRun: (body: { session?: string; topic?: string }) => req<unknown>(`/api/council/run`, { method: "POST", body: JSON.stringify(body) }),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
   getWorkflow: (name: string) =>
     req<{ workflow: AgentWorkflow }>(`/api/workflows/${encodeURIComponent(name)}`),

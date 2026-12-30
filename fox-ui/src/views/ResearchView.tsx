@@ -197,7 +197,7 @@ function PatternTopology({ onLoadWorkflow }: { onLoadWorkflow?: (wf: AgentWorkfl
 interface CouncilSessionData {
   title: string; topic: string; generatedAt: string; verdict?: string;
   models: { chair: string; seats: string; workflowPin: string };
-  nodes: { id: string; round: string; title: string; model: string; status: string; stance: string; summary: string }[];
+  nodes: { id: string; round: string; title: string; model: string; status: string; stance: string; summary: string; fullText?: string }[];
   chaos: { id: string; title: string; detail: string; resolution: string; outcome: string }[];
   themes: { name: string; initial: number; final: number; agreement: number; verdict: string }[];
   openQuestions: string[];
@@ -213,9 +213,23 @@ const COUNCIL_NODE_STROKE: Record<string, string> = {
  *  (data: src/councilData.json, from the 2026-12-30 council session). */
 function CouncilDeliberation() {
   const [sessionKey, setSessionKey] = useState<"research" | "crypto">("research");
-  const data = SESSIONS[sessionKey] ?? SESSIONS.research;
+  const [liveSessions, setLiveSessions] = useState<Record<string, CouncilSessionData>>({});
+  const [runTopic, setRunTopic] = useState("");
+  const [runningCouncil, setRunningCouncil] = useState(false);
+  const [runErr, setRunErr] = useState("");
+  const data = liveSessions[sessionKey] ?? SESSIONS[sessionKey] ?? SESSIONS.research;
   const [sel, setSel] = useState(data.nodes[0].id);
   useEffect(() => { setSel(data.nodes[0].id); }, [sessionKey]);
+
+  const runCouncil = async () => {
+    setRunningCouncil(true); setRunErr("");
+    try {
+      const r = await api.councilRun({ session: sessionKey, topic: runTopic.trim() || undefined }) as CouncilSessionData;
+      setLiveSessions((m) => ({ ...m, [sessionKey]: r }));
+      setSel("chair-brief");
+    } catch (e) { setRunErr(`council run failed — ${String(e)}`); }
+    finally { setRunningCouncil(false); }
+  };
   const node = data.nodes.find((n) => n.id === sel) ?? data.nodes[0];
   const W = 920, nodeW = 134, nodeH = 86, y = 92;
   const xs = data.nodes.map((_, i) => 10 + i * ((W - 20 - nodeW) / (data.nodes.length - 1)));
@@ -226,6 +240,16 @@ function CouncilDeliberation() {
         <button onClick={() => setSessionKey("research")} className={`px-3 py-1.5 ${sessionKey === "research" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>🔬 Research Council — AI × Keys</button>
         <button onClick={() => setSessionKey("crypto")} className={`px-3 py-1.5 ${sessionKey === "crypto" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>₿ Crypto Trading Council</button>
       </div>
+      <div className="flex items-end gap-2 flex-wrap">
+        <input value={runTopic} onChange={(e) => setRunTopic(e.target.value)}
+          placeholder="Council topic (blank = session default)…" className="flex-1 min-w-64 bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text" />
+        <button onClick={() => void runCouncil()} disabled={runningCouncil}
+          className="text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1.5 hover:bg-fox-amber disabled:opacity-50">
+          🏛 {runningCouncil ? "Council deliberating…" : "Run council"}
+        </button>
+        {liveSessions[sessionKey] && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(74,222,128,.18)", color: "#4ade80" }}>LIVE RUN (in-memory)</span>}
+      </div>
+      {runErr && <p className="text-xs" style={{ color: "#ff5347" }}>{runErr}</p>}
       <div className="flex items-center gap-2 flex-wrap">
         <h3 className="font-semibold text-sm">🏛 {data.title}</h3>
         {data.verdict && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(255,83,71,.18)", color: "#ff5347" }}>{data.verdict}</span>}
@@ -274,6 +298,12 @@ function CouncilDeliberation() {
       <div className="border border-fox-border rounded-lg bg-fox-alt/60 p-3">
         <div className="text-sm font-semibold">{node.title} <span className="text-fox-faint font-normal text-xs font-mono">· {node.stance} · {node.model}</span></div>
         <p className="text-sm text-fox-muted mt-1">{node.summary}</p>
+        {node.fullText && (
+          <details className="mt-2">
+            <summary className="text-xs cursor-pointer text-fox-amber">full transcript</summary>
+            <pre className="text-[11px] font-mono text-fox-muted whitespace-pre-wrap max-h-72 overflow-y-auto border border-fox-border rounded p-2 mt-1 bg-fox-alt/40">{node.fullText}</pre>
+          </details>
+        )}
       </div>
 
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2">
