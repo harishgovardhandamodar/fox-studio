@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build a native Apple Silicon (arm64) Fox Studio .app + .dmg on macOS.
 # GPU rendering uses WKWebView's native Metal compositing (WebKit.framework).
+# Set UNIVERSAL=1 for a universal binary (arm64 + x86_64 via lipo).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,6 +33,9 @@ if ! command -v rustup >/dev/null 2>&1; then
 fi
 
 rustup target add "$TARGET"
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  rustup target add x86_64-apple-darwin
+fi
 
 # macOS 26+ ld64 bug: the default linker emits dylibs with a mis-aligned
 # LINKEDIT string pool, which dyld rejects ("mis-aligned LINKEDIT string
@@ -42,8 +46,35 @@ rustup target add "$TARGET"
 # artifacts when bundling.
 MACOS_MAJOR="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
 if [[ "${MACOS_MAJOR:-0}" -ge 26 ]]; then
-  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-ld_classic"
-  echo "macOS $MACOS_MAJOR: using classic linker (RUSTFLAGS=$RUSTFLAGS)"
+  # RUSTC_WRAPPER (not RUSTFLAGS): Cargo skips RUSTFLAGS for host units
+  # (proc-macros/build scripts) in cross/universal builds, and those are
+  # exactly the dylibs dyld must be able to dlopen. The wrapper injects
+  # -ld_classic into every rustc invocation. The pre-build below still
+  # warms host artifacts so Tauri's bundling step reuses them.
+  export RUSTC_WRAPPER="$ROOT/scripts/rustc-classic-wrapper.sh"
+  echo "macOS $MACOS_MAJOR: using classic linker via RUSTC_WRAPPER=$RUSTC_WRAPPER"
+  # Self-heal: Cargo may consider a previously-built corrupt proc-macro
+  # dylib "fresh" (the wrapper is not in host-unit fingerprints), so
+  # delete every dylib dyld cannot load and let Cargo rebuild it
+  # through the wrapper.
+  python3 - "$ROOT/target" <<'PYEOF'
+import ctypes, glob, os, shutil, sys
+root = sys.argv[1]
+removed = 0
+for dylib in glob.glob(os.path.join(root, "**/release/deps/*.dylib"), recursive=True):
+    try:
+        ctypes.CDLL(dylib)
+    except OSError:
+        base = os.path.basename(dylib)[:-len(".dylib")]
+        namehash = base[3:] if base.startswith("lib") else base
+        for fp in glob.glob(os.path.join(root, "**/.fingerprint/" + namehash + "-*"), recursive=True):
+            shutil.rmtree(fp, ignore_errors=True)
+        for extra in glob.glob(os.path.join(os.path.dirname(dylib), base + ".*")):
+            try: os.unlink(extra)
+            except OSError: pass
+        removed += 1
+print(f"classic-linker self-heal: removed {removed} unloadable dylib(s)")
+PYEOF
 fi
 
 cd "$UI_DIR"
@@ -66,8 +97,12 @@ fi
 
 # On an arm64 host the host triple already is aarch64-apple-darwin;
 # passing --target would make cargo skip RUSTFLAGS for host units.
+# UNIVERSAL=1 overrides: build both slices and lipo them together
+# (host proc-macro artifacts from the pre-build above are reused).
 TAURI_TARGET_ARGS=(--target "$TARGET")
-if [[ "$(uname -m)" == "arm64" ]]; then
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  TAURI_TARGET_ARGS=(--target universal-apple-darwin)
+elif [[ "$(uname -m)" == "arm64" ]]; then
   TAURI_TARGET_ARGS=()
 fi
 
@@ -79,9 +114,13 @@ npx tauri build "${TAURI_TARGET_ARGS[@]}"
 # the root workspace); look there and in the per-package dir just in case.
 echo
 echo "Built bundles:"
-find "$ROOT/target" "$TAURI_DIR/target" -maxdepth 5 \( -name '*.app' -o -name '*.dmg' \) -print 2>/dev/null | sort -u
+find "$ROOT/target" "$TAURI_DIR/target" -maxdepth 5 \( -name '*.app' -o -name '*.dmg' \) -print 2>/dev/null | sort -u || true
 
-APP="$(find "$ROOT/target" "$TAURI_DIR/target" -maxdepth 6 -path '*bundle/macos/*.app' -print -quit 2>/dev/null || true)"
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  APP="$(find "$ROOT/target" -maxdepth 6 -path '*universal-apple-darwin/release/bundle/macos/*.app' -print 2>/dev/null | head -1 || true)"
+else
+  APP="$(find "$ROOT/target" "$TAURI_DIR/target" -maxdepth 6 -path '*bundle/macos/*.app' -print 2>/dev/null | head -1 || true)"
+fi
 if [[ -n "$APP" && -f "$APP/Contents/MacOS/fox-ui" ]]; then
   echo
   echo "Binary architecture: $(lipo -archs "$APP/Contents/MacOS/fox-ui")"
