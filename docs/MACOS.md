@@ -156,7 +156,16 @@ are the ones it exists for.
 
 ## Signing and notarization (distribution)
 
-Local builds are ad-hoc signed by default. For distribution outside Xcode:
+Local builds are ad-hoc signed by default. `scripts/sign-and-notarize.sh`
+wraps the steps below (no-op with instructions when
+`APPLE_SIGNING_IDENTITY` is unset). CI's `release` job (tag `v*`) builds a
+universal binary, runs that script when the `APPLE_SIGNING_IDENTITY` /
+`NOTARY_KEYCHAIN_PROFILE` secrets are configured, and drafts a GitHub
+release — without secrets it ships ad-hoc signed. The Tauri updater
+plugin is intentionally **not** wired up yet: it needs a signing keypair
+(`cargo tauri signer generate`) generated and held by the maintainer plus a
+published update endpoint; until then updates are manual (.dmg reinstall).
+For distribution outside Xcode:
 
 1. Set `bundle.macOS.signingIdentity` in `fox-ui/src-tauri/tauri.macos.conf.json`
    to your **Developer ID Application** certificate hash/name.
