@@ -111,7 +111,48 @@ next to `fox-studio` (`~/codebase/fox-os`), it is auto-discovered
 (`fox_os_lib()`); otherwise set `FOX_OS_LIB` to its `daemons/` dir in the
 plist. The encrypted store also needs `FOX_MEMORY_MASTER_KEY` in the
 plist environment. Without the package the endpoints return 503 by design
-(fail-closed), not because the UI is broken.
+(fail-closed), not because the UI is broken. Prefer
+`FOX_MEMORY_MASTER_KEY_FILE` (path to a 0600 hex key file) over an inline
+master key in the plist.
+
+### agent-eval dashboard (:5176) + eval binaries
+
+The Swarm Lab embeds the upstream `agent-eval-dashboard` on `:5176` and
+preflight/gold runs shell out to the `agent-eval` CLI. Both come from the
+public `AI-Agents-security-privacy-evaluation` repo (cloned into
+`fox-os/external/` by `fox-os/build/build.sh`):
+
+```sh
+git clone --depth 1 https://github.com/harishgovardhandamodar/AI-Agents-security-privacy-evaluation \
+  ~/codebase/fox-os/external/AI-Agents-security-privacy-evaluation
+cd ~/codebase/fox-os/external/AI-Agents-security-privacy-evaluation
+RUSTFLAGS="-C link-arg=-ld_classic" cargo build --release -p agent-eval-cli -p agent-eval-dashboard
+cp target/release/agent-eval target/release/agent-eval-dashboard ~/.local/bin/
+# plist env for os.fox.agentd: FOX_AGENT_EVAL_BIN=~/.local/bin/agent-eval
+#   FOX_EVAL_PACKS_DIR=~/codebase/fox-os/examples/eval-packs
+# + a second launchd agent os.fox.evaldash running
+#   ~/.local/bin/agent-eval-dashboard --host 127.0.0.1 --port 5176
+#   (WorkingDirectory ~/.local/share/fox/eval-dashboard, RunAtLoad+KeepAlive)
+```
+
+## Troubleshooting (macOS)
+
+Local processes: `fox-ui.app` → `fox-agentd` (:5171 API, :5170 web UI) →
+`agent-eval-dashboard` (:5176) · Ollama router (:11434) · `python3 -m
+fox.memoryd` (on-demand, from the fox-os checkout). The Den **Setup** button
+runs `GET /api/setup/status` and diagnoses all of these; the failures below
+are the ones it exists for.
+
+| Symptom | Cause / fix |
+|---|---|
+| “Den offline — fox-agentd (:5171) unreachable” | agentd not running. `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/os.fox.agentd.plist` (or dev: `cargo run -p fox-agentd`). Note plain `launchctl kickstart` reuses the *old* plist env — bootout+bootstrap after editing the plist. |
+| agent-eval dashboard panel blank | Nothing on :5176 (see above) or the Tauri CSP lacks `frame-src http://127.0.0.1:5176` (fixed in `tauri.conf.json`). `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5176/` should be 200. |
+| Memory view 503 “fox-os python package not found” | `fox_os_lib()` found no package. Clone `fox-os` as a sibling of `fox-studio`, or set `FOX_OS_LIB=<fox-os>/daemons`. The child also needs the `cryptography` pip package under the *system* python launchd uses: `/usr/bin/python3 -m pip install --user cryptography`. |
+| Memory 502 “FOX_MEMORY_MASTER_KEY not set…” | Set `FOX_MEMORY_MASTER_KEY_FILE` (0600 hex key) in the agentd plist env, then bootout+bootstrap. TPM sealing is Linux-only. |
+| Agent nodes return empty output; critic always soft-kills | Pinned models not installed (`llama3.2:8b`, critic `llama3.2:1b`, pattern default `qwen2.5-32b-instruct`). `ollama pull …` each (Setup card lists what's missing). Critic fail-closed on missing model is by design. |
+| Build fails `E0463: can't find crate` / “mis-aligned LINKEDIT string pool” | macOS 26+ ld64 bug. Use `./scripts/build-macos-arm64.sh` (adds `-C link-arg=-ld_classic` on macOS ≥26); if a stale corrupt dylib is cached, `cargo clean` and rebuild. |
+| First launch blocked by Gatekeeper | Local builds are ad-hoc signed: `xattr -dr com.apple.quarantine /Applications/fox-ui.app`. Distribution builds need a Developer ID identity + notarization (below). |
+| Eval preflight “skipped”, gold run 503 | `agent-eval` binary not found — see dashboard section above (`FOX_AGENT_EVAL_BIN`). |
 
 ## Signing and notarization (distribution)
 
