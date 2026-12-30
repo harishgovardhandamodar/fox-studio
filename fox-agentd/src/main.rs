@@ -2923,6 +2923,7 @@ fn run_lab_py(script: &str, payload: &Value) -> Result<Value, (StatusCode, Json<
     ))?;
     let mut cmd = std::process::Command::new("python3");
     cmd.env("PYTHONPATH", &lib);
+    if let Some(key) = aos::keychain_master_key() { cmd.env("FOX_MEMORY_MASTER_KEY", key); }
     if let Ok(kf) = std::env::var("FOX_ARCHIVE_KEY_FILE") {
         if let Ok(key) = std::fs::read_to_string(&kf) {
             let key = key.trim();
