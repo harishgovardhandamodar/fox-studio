@@ -326,6 +326,23 @@ export default function App() {
               Token
             </button>
           </div>
+          <button className="w-full mt-1.5 bg-fox-alt border border-fox-border rounded px-2 py-1 text-[10px] hover:border-fox-accent"
+            title="Check GitHub Releases for a signed Fox Studio update (desktop app only)"
+            onClick={async () => {
+              if (!("__TAURI_INTERNALS__" in window)) { pushToast("Updater only available in the desktop app", "err"); return; }
+              try {
+                const { check } = await import("@tauri-apps/plugin-updater");
+                const update = await check();
+                if (!update) { pushToast("Fox Studio is up to date", "ok"); return; }
+                if (!window.confirm(`Fox Studio ${update.version} is available. Install and restart now?`)) return;
+                pushToast(`Downloading ${update.version}…`, "ok");
+                await update.downloadAndInstall();
+                const { relaunch } = await import("@tauri-apps/plugin-process");
+                await relaunch();
+              } catch (e) { pushToast(`Update check failed: ${String(e)}`, "err"); }
+            }}>
+            Check for updates
+          </button>
         </div>
       </aside>
 

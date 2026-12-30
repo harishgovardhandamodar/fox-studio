@@ -24,8 +24,18 @@
       "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:5171; frame-src http://127.0.0.1:5176 http://localhost:5176; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhCN0Y4OTY5Qzc0NjAwMDAKUldRQUFFYkhhWWwvaStyeEZBbEtjTzNpLzZXd293Z3U5UUprTEJFaDdMQ0RjYU5zYXpMY3dDRm0K",
+      "endpoints": [
+        "https://github.com/harishgovardhandamodar/fox-studio/releases/latest/download/latest.json"
+      ],
+      "dialog": false
+    }
+  },
   "bundle": {
     "active": false,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "Fox OS agentic shell: workflow canvas, live swarm, eval audit, cluster map",

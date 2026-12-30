@@ -69,6 +69,12 @@ jobs:
           cache: npm
           cache-dependency-path: fox-ui/package-lock.json
       - name: Universal macOS build (arm64 + x86_64)
+        env:
+          # Updater signing (optional): set repo secret TAURI_SIGNING_PRIVATE_KEY
+          # to the contents of ~/.local/share/fox-studio/updater.key — without
+          # it the build still succeeds but produces no signed update artifacts.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: UNIVERSAL=1 ./scripts/build-macos-arm64.sh
       - name: Sign + notarize (only when secrets are configured)
         env:
@@ -85,4 +91,7 @@ jobs:
           files: |
             target/**/bundle/macos/*.app
             target/**/bundle/dmg/*.dmg
+            target/**/bundle/**/*.tar.gz
+            target/**/bundle/**/*.sig
+            target/**/latest.json
           draft: true

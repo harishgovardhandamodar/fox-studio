@@ -183,6 +183,17 @@ xcrun notarytool submit path/to/fox-ui_0.1.0_aarch64.dmg \
 xcrun stapler staple path/to/fox-ui_0.1.0_aarch64.dmg
 ```
 
+**Auto-updates:** the updater plugin is wired (sidebar → *Check for
+updates*, endpoint = GitHub Releases `latest.json`, pubkey in
+`tauri.conf.json`). The private key lives **outside the repo** at
+`~/.local/share/fox-studio/updater.key` — back it up somewhere safe;
+losing it means users can't verify future updates. For CI releases, add
+that file's contents as the `TAURI_SIGNING_PRIVATE_KEY` repo secret
+(+ optional password secret); tagged builds then emit signed
+`.app.tar.gz` artifacts + `latest.json` for the updater. Until a tagged
+release is published with those artifacts, “Check for updates” simply
+reports no update available.
+
 An Intel Mac can also cross-compile the arm64 target with
 `--target aarch64-apple-darwin` because Apple's SDK is universal, but building
 on Apple Silicon is recommended for testing Metal/WKWebView behavior.

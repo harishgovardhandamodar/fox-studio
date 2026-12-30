@@ -6,6 +6,9 @@
   "permissions": [
     "core:default",
     "notification:default",
-    "global-shortcut:default"
+    "global-shortcut:default",
+    "updater:default",
+    "process:allow-restart",
+    "process:allow-exit"
   ]
 }
