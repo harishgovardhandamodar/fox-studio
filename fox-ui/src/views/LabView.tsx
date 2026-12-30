@@ -120,6 +120,7 @@ export default function LabView() {
   const [patQuery, setPatQuery] = useState("");
   const [patDetail, setPatDetail] = useState<unknown>(null);
   const [patErr, setPatErr] = useState("");
+  const [goldLine, setGoldLine] = useState("");
 
   const loadPacks = useCallback(async () => {
     try {
@@ -248,6 +249,13 @@ export default function LabView() {
     setPatErr("");
     try { setPatterns(normalizePatterns(await api.labPatterns())); }
     catch (e) { setPatErr(`patterns unavailable — ${String(e)}`); }
+    try {
+      const runs = (await api.evalRuns()).runs ?? [];
+      const latest = runs[0];
+      if (latest) {
+        setGoldLine(`latest gold ${latest.run_id}: pass ${latest.summary?.pass_pct ?? "?"}% · ${latest.failures?.length ?? 0} fail bundles (replay in Swarm Lab)`);
+      }
+    } catch { /* outcome line is additive */ }
   }, []);
 
   useEffect(() => { void loadPatterns(); }, [loadPatterns]);
@@ -455,6 +463,7 @@ export default function LabView() {
           <span className="text-xs text-fox-faint font-mono">{patterns.length} patterns</span>
         </div>
         {patErr && <p className="text-xs" style={{ color: "#ff5347" }}>{patErr}</p>}
+        {goldLine && <p className="text-[11px] font-mono text-fox-faint">{goldLine}</p>}
         <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
           {patterns
             .filter((p) => !patQuery || JSON.stringify(p).toLowerCase().includes(patQuery.toLowerCase()))
