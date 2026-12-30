@@ -243,6 +243,65 @@ async fn healthz() -> Json<Value> {
                 "router_url": router_url()}))
 }
 
+
+/// GET /api/setup/status — first-run health aggregation for the Den setup
+/// card: every local dependency the studio needs, with remediation hints.
+async fn setup_status(State(state): State<AppState>) -> Json<Value> {
+    let mut checks: Vec<Value> = Vec::new();
+    let mut push = |name: &str, status: &str, detail: String, hint: Option<String>| {
+        let mut c = json!({"name": name, "status": status, "detail": detail});
+        if let Some(h) = hint { c["hint"] = json!(h); }
+        checks.push(c);
+    };
+    push("fox-agentd (:5171)", "ok", format!("running v{}", env!("CARGO_PKG_VERSION")), None);
+    match state.client.get("http://127.0.0.1:5176/api/health")
+        .timeout(Duration::from_secs(2)).send().await {
+        Ok(r) if r.status().is_success() =>
+            push("agent-eval dashboard (:5176)", "ok", "responding".into(), None),
+        _ => push("agent-eval dashboard (:5176)", "fail", "unreachable".into(),
+            Some("launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/os.fox.evaldash.plist — see docs/MACOS.md".into())),
+    }
+    const PINNED: [&str; 3] = ["llama3.2:8b", "llama3.2:1b", "qwen2.5-32b-instruct"];
+    match state.client.get(format!("{}/api/tags", router_url()))
+        .timeout(Duration::from_secs(3)).send().await {
+        Ok(r) if r.status().is_success() => {
+            let names: Vec<String> = r.json::<Value>().await.ok()
+                .and_then(|v| v.get("models")?.as_array().cloned())
+                .map(|a| a.iter().filter_map(|m| m.get("name")?.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let missing: Vec<&str> = PINNED.iter().filter(|p| !names.iter().any(|n| n == *p)).copied().collect();
+            if missing.is_empty() {
+                push("model router (:11434)", "ok", format!("{} models, all pinned present", names.len()), None);
+            } else {
+                push("model router (:11434)", "warn",
+                    format!("missing pinned models: {}", missing.join(", ")),
+                    Some(format!("ollama pull {}", missing.join(" && ollama pull "))));
+            }
+        }
+        _ => push("model router (:11434)", "fail", "unreachable".into(),
+            Some("start Ollama on :11434 (agent nodes and the critic depend on it)".into())),
+    }
+    match aos::fox_os_lib() {
+        Some(p) => push("encrypted memory (fox.memoryd)", "ok", p.display().to_string(), None),
+        None => push("encrypted memory (fox.memoryd)", "fail", "fox-os python package not found".into(),
+            Some("clone fox-os next to fox-studio (~/codebase/fox-os) or set FOX_OS_LIB=<fox-os>/daemons + FOX_MEMORY_MASTER_KEY_FILE — docs/MACOS.md".into())),
+    }
+    match find_agent_eval() {
+        Some(p) => push("agent-eval binary", "ok", p.display().to_string(), None),
+        None => push("agent-eval binary", "warn", "not found (preflight will skip)".into(),
+            Some("cargo build --release -p agent-eval-cli in fox-os/external/AI-Agents-security-privacy-evaluation, or set FOX_AGENT_EVAL_BIN".into())),
+    }
+    let packs_ok = eval_packs_roots().iter().any(|p| p.is_dir());
+    push("eval packs", if packs_ok { "ok" } else { "warn" },
+        if packs_ok { "found".into() } else { "not found".into() },
+        if packs_ok { None } else { Some("set FOX_EVAL_PACKS_DIR=<fox-os>/examples/eval-packs".into()) });
+    let live = format!("{:?}", state.kill_driver.mode()).to_ascii_lowercase().contains("live");
+    push("enforcement drivers", if live { "ok" } else { "warn" },
+        format!("kill={} snapshots={}", if live { "live" } else { "dry_run" }, state.snapshot_driver.kind().as_str()),
+        if live { None } else { Some("dry-run simulation: live enforcement (nftables/cgroups/Btrfs) is Linux/Fox OS only — macOS reports intended actions".into()) });
+    Json(json!({"checks": checks}))
+}
+
 #[derive(Serialize)]
 struct WorkflowSummary {
     name: String,
@@ -2607,6 +2666,7 @@ fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/api/health", get(healthz))
+        .route("/api/setup/status", get(setup_status))
         .route("/api/metrics", get(metrics))
         .route("/api/agents", get(agents))
         .route("/api/logs", get(logs))

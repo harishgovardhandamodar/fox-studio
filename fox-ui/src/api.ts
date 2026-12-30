@@ -262,6 +262,7 @@ export interface CriticAssessment {
 
 export const api = {
   health: () => req<{ status: string }>(`/healthz`),
+  setupStatus: () => req<{ checks: { name: string; status: string; detail: string; hint?: string }[] }>(`/api/setup/status`),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
   getWorkflow: (name: string) =>
     req<{ workflow: AgentWorkflow }>(`/api/workflows/${encodeURIComponent(name)}`),

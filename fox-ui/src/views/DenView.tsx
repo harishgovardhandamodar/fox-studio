@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Bot, Bell, ShieldCheck, Wallet, RefreshCw, CreditCard, Maximize2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Bot, Bell, ShieldCheck, Wallet, RefreshCw, CreditCard, Maximize2, X, Wrench } from "lucide-react";
 import { stringify as stringifyYaml } from "yaml";
 import { api, type AosTrust, type ComputeWallet, type CriticAssessment } from "../api";
 import { SPEND_AUDITOR_WORKFLOW, type AgentWorkflow, type ApprovalRequest, type WorkflowRunSummary } from "../types";
@@ -77,6 +77,25 @@ export default function DenView({
     return () => window.removeEventListener("keydown", onKey);
   }, [constellationOpen]);
 
+  const [setupChecks, setSetupChecks] = useState<{ name: string; status: string; detail: string; hint?: string }[] | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupDismissed = useRef(false);
+  const [enforceMode, setEnforceMode] = useState<string | null>(null);
+  const [snapshotBackend, setSnapshotBackend] = useState<string | null>(null);
+
+  const loadSetup = useCallback(async () => {
+    try {
+      const r = await api.setupStatus();
+      setSetupChecks(r.checks);
+      if (!setupDismissed.current && r.checks.some((c) => c.status !== "ok")) setSetupOpen(true);
+    } catch {
+      setSetupChecks(null);
+      if (!setupDismissed.current) setSetupOpen(true);
+    }
+  }, []);
+
+  useEffect(() => { void loadSetup(); }, [loadSetup]);
+
   const refresh = useCallback(async () => {
     try {
       const [w, r, ap, crit, tr, led, ev, st] = await Promise.all([
@@ -86,6 +105,8 @@ export default function DenView({
       ]);
       setEvalRuns(ev.runs ?? []);
       setVersion(st?.version ?? "");
+      setEnforceMode((st as unknown as { mode?: string } | null)?.mode ?? null);
+      setSnapshotBackend((st as unknown as { snapshot_backend?: string } | null)?.snapshot_backend ?? null);
       setWallets(w.wallets ?? []);
       setRuns(r.runs ?? []);
       setApprovals(ap.approvals ?? []);
@@ -236,11 +257,43 @@ export default function DenView({
           {version && <> · <span className="font-mono text-fox-amber">{version}</span></>}
           {researcher && <> · <span className="text-fox-violet font-semibold">Researcher Mode</span></>}
         </span>
-        <button onClick={() => void refresh()} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high ml-auto">
+        <button onClick={() => { if (setupOpen) { setupDismissed.current = true; setSetupOpen(false); } else { setSetupOpen(true); void loadSetup(); } }}
+          className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high ml-auto">
+          <Wrench size={12} /> Setup
+        </button>
+        <button onClick={() => void refresh()} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high">
           <RefreshCw size={12} /> Refresh
         </button>
       </div>
       {error && <p className="text-fox-danger text-sm">{error}</p>}
+
+      {setupOpen && (
+        <div className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <Wrench size={14} className="text-fox-amber" />
+            <span className="font-semibold text-sm">Setup &amp; health</span>
+            <span className="text-[11px] text-fox-faint">everything this studio needs locally</span>
+            <span className="flex-1" />
+            <button onClick={() => { setupDismissed.current = true; setSetupOpen(false); }}
+              className="text-fox-faint hover:text-fox-amber p-0.5" title="Dismiss"><X size={14} /></button>
+          </div>
+          {setupChecks ? setupChecks.map((c) => (
+            <div key={c.name} className="text-xs border-t border-fox-border pt-1.5">
+              <span style={{ color: c.status === "ok" ? "#4ade80" : c.status === "warn" ? "#fbbf24" : "#ff5347" }}>●</span>{" "}
+              <span className="font-semibold">{c.name}</span>{" "}
+              <span className="text-fox-muted">{c.detail}</span>
+              {c.hint && <div className="text-fox-faint font-mono text-[11px] mt-0.5">{c.hint}</div>}
+            </div>
+          )) : (
+            <div className="text-xs space-y-1 text-fox-muted">
+              <p><span style={{ color: "#ff5347" }}>●</span> <strong>fox-agentd (:5171)</strong> unreachable — the setup endpoint lives on agentd itself.</p>
+              <p className="font-mono text-[11px]">launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/os.fox.agentd.plist</p>
+              <p className="font-mono text-[11px]">or dev: cargo run -p fox-agentd</p>
+              <p>Dashboard (:5176), router (:11434) and memory checks need agentd up — see docs/MACOS.md.</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {(researcher || evalRuns.length > 0) && (
         <div className="bg-fox-surface border border-fox-violet/50 rounded-xl p-4 space-y-2">
@@ -313,6 +366,7 @@ export default function DenView({
                 <div>TPM PCRs: {trust?.tpm.available ? (trust.tpm.baseline_ok ? "✅ baseline match" : "⚠ check") : "— unavailable"}</div>
                 <div>eBPF kills: {trust?.tetragon.kills ?? 0}{trust?.tetragon.available ? "" : " (no Tetragon log)"}</div>
                 <div>SPIRE socket: {trust?.spire_socket.available ? "✅ present" : "— absent"}</div>
+                <div>Enforcement: <span style={{ color: enforceMode === "live" ? "#4ade80" : "#fbbf24" }}>{enforceMode ?? "…"}</span> · snapshots {snapshotBackend ?? "…"}{enforceMode && enforceMode !== "live" ? " (simulated)" : ""}</div>
               </div>
             </div>
             <div className="bg-fox-surface border border-fox-border rounded-xl p-4">

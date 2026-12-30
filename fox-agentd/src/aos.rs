@@ -717,7 +717,7 @@ pub async fn cluster_form(Json(req): Json<ClusterFormRequest>) -> Result<Json<Va
 /// Locate the fox-os python package for the Memory Inspector bridge.
 /// The master key itself never leaves the agentd process environment
 /// (FOX_MEMORY_MASTER_KEY / TPM unseal happens inside memoryd).
-fn fox_os_lib() -> Option<PathBuf> {
+pub(crate) fn fox_os_lib() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("FOX_OS_LIB") { return Some(PathBuf::from(p)); }
     let home = std::env::var("HOME").unwrap_or_default();
     // Sibling-checkout layout used in dev (README: fox-studio and fox-os
