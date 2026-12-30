@@ -216,6 +216,25 @@ Build-order gotcha found: the Tauri shell embeds `fox-ui/dist` at
 compile time — always `npm run build` BEFORE `cargo build -p fox-ui`
 on version bumps (sidebar showed stale version until rebuilt in order).
 
+## Addendum VIII — Cluster mode: multi-DGX Spark over ConnectX-7 (2026-12-30, beta_0.0.0.4)
+
+| Area | Result |
+|---|---|
+| Discovery | `cluster.discover`: mDNS `_fox-os._tcp` (avahi-browse), FoxDash registry units, local sysfs identity (platform/unified-mem/RDMA devices/NICs/TPM PCRs); RDMA-CM remote discovery honestly reported unavailable without rdma-core |
+| Formation | SPIFFE-validated membership, leader election (most unified-memory headroom, deterministic tie-break), topology persisted to `cluster.json`, foxDash `sparks.json` auto-registered |
+| Fabric | mlx5 sysfs counters incl. PFC pause frames, GPUDirect status via `nvidia-smi topo`, `ib_write_bw` test plans (explicit execution only, never faked measurements; links labeled nominal/estimated until measured) |
+| foxDash bridge | Prometheus `/metrics` parser, `/api/sparks` fallback, headroom <3GB + spark-attic findings, clean-junk dry plans |
+| Scheduling | unified-memory headroom hard filter, RDMA-latency proximity, Grace NUMA-aware placement |
+| API + GUI | `GET /api/aos/cluster/view`, `POST /discover`, `POST /form` live-verified on host (single-node: formed=false → form → leader=self); ClusterView DGX panel with node cards, leader badge, links, findings |
+| CLI | `foxctl cluster discover/form/status/topology/fabric-health/fabric-test/rdma-status/metrics/clean-junk/deploy-tp/migrate` (migrate + deploy-tp are plans, labeled) |
+| Tests | fox-os 207 unittests OK (1 skipped), incl. 16 new cluster tests with fake sysfs |
+| VM | final ISO sha256 `4782ee19…` boots to Den sidebar `beta_0.0.0.4`, zero splash errors; `/usr/local/bin/fox-tune-connectx7` in image (dry-run default) |
+
+Not exercised (no DGX/ConnectX hardware here): live RDMA peer
+discovery, NCCL communicator init, GPUDirect transfers, tensor-parallel
+serving, CRIU migration. All such paths are plans with explicit
+execution gates, not simulated results.
+
 ## 8. Reproduce
 
 ```bash
