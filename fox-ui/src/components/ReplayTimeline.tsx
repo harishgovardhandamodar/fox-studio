@@ -107,7 +107,7 @@ export default function ReplayTimeline({
             style={{
               borderColor: i === current ? "#ff7a29" : "#3a2d24",
               background: i === current ? "rgba(255,122,41,.25)"
-                : /kill|deny|fail/i.test(s.action) ? "rgba(255,83,71,.25)" : "#241d17",
+                : /kill|deny|fail/i.test(s.action) ? "rgba(255,83,71,.25)" : "rgb(var(--fox-alt))",
               color: "#ffb43a",
             }}>
             {s.step_id + 1}

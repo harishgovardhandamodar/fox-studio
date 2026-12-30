@@ -720,10 +720,15 @@ pub async fn cluster_form(Json(req): Json<ClusterFormRequest>) -> Result<Json<Va
 fn fox_os_lib() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("FOX_OS_LIB") { return Some(PathBuf::from(p)); }
     let home = std::env::var("HOME").unwrap_or_default();
+    // Sibling-checkout layout used in dev (README: fox-studio and fox-os
+    // are sibling checkouts), baked in at build time via CARGO_MANIFEST_DIR
+    // (…/fox-studio/fox-agentd → ../../fox-os/daemons).
+    let sibling = format!("{}/../../fox-os/daemons", env!("CARGO_MANIFEST_DIR"));
     for cand in [
         format!("{home}/.local/lib/fox-os"),
         "/usr/local/lib/fox-os".to_string(),
         format!("{home}/WorkBook/fox-os/daemons"),
+        sibling,
     ] {
         let p = PathBuf::from(&cand);
         if p.join("fox/memoryd.py").exists() { return Some(p); }

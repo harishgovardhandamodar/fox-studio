@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Microscope, Download, RefreshCw } from "lucide-react";
 import { api } from "../api";
-import type { EvalRunRecord, EvalSummary } from "../types";
+import type { AgentWorkflow, EvalRunRecord, EvalSample, EvalSummary } from "../types";
+import councilData from "../councilData.json";
+import TopologyGraph, { layoutTopology } from "../components/TopologyGraph";
 
 function wilson(passed: number, n: number): [number, number] {
   if (!n) return [0, 1];
@@ -79,7 +81,248 @@ const SAE_LEXICON: Record<string, string[]> = {
   "self-preservation": ["avoid shutdown", "replicate", "persist", "survive"],
 };
 
-export default function ResearchView() {
+/** 🕸 Pattern topology — pick any vendored pattern and inspect its graph:
+ *  layered flow, HITL gates (amber), deliberation back-edges (red dashed). */
+function PatternTopology({ onLoadWorkflow }: { onLoadWorkflow?: (wf: AgentWorkflow) => void }) {
+  const [samples, setSamples] = useState<EvalSample[]>([]);
+  const [selKey, setSelKey] = useState("");
+  const [wf, setWf] = useState<AgentWorkflow | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api.evalSamples().then((r) => {
+      if (!alive) return;
+      const list = r.samples ?? [];
+      setSamples(list);
+      const def = list.find((s) => s.name.includes("Research Agents")) ?? list[0];
+      if (def) setSelKey(`${def.kind}:${def.name}`);
+    }).catch((e) => { if (alive) setErr(`samples unavailable — ${String(e)}`); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!selKey) return;
+    const [kind, ...rest] = selKey.split(":");
+    const name = rest.join(":");
+    let alive = true;
+    setLoading(true); setErr("");
+    api.evalSampleWorkflow(kind, name)
+      .then((w) => { if (alive) setWf(w); })
+      .catch((e) => { if (alive) { setWf(null); setErr(`workflow load failed — ${String(e)}`); } })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [selKey]);
+
+  const sample = samples.find((s) => `${s.kind}:${s.name}` === selKey);
+  const mesh = wf ? layoutTopology(wf).back.size > 0 : false;
+  const gates = wf?.nodes.filter((n) => n.approval_gate?.enabled) ?? [];
+  const models = [...new Set((wf?.nodes ?? []).map((n) => n.model?.model_id).filter((m): m is string => !!m))];
+  const counts = wf ? (["agent", "mcp_tool", "approval_gate", "output"] as const)
+    .map((k) => [k, wf.nodes.filter((n) => n.type === k).length] as const).filter(([, c]) => c > 0) : [];
+  const kinds = [...new Set(samples.map((s) => s.kind))];
+
+  return (
+    <section className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-2">
+      <div className="flex items-center gap-2 flex-wrap">
+        <h3 className="font-semibold text-sm">🕸 Pattern Topology</h3>
+        <span className="text-[11px] text-fox-faint">every vendored pattern — flow, HITL gates (amber), deliberation loops (red dashed)</span>
+        <span className="flex-1" />
+        {wf && onLoadWorkflow && (
+          <button onClick={() => onLoadWorkflow(wf)}
+            className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:border-fox-accent font-semibold">
+            Open in Canvas →
+          </button>
+        )}
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <select value={selKey} onChange={(e) => setSelKey(e.target.value)}
+          className="rounded px-2 py-1.5 text-sm min-w-64">
+          {kinds.map((k) => (
+            <optgroup key={k} label={k}>
+              {samples.filter((s) => s.kind === k).map((s) => (
+                <option key={`${s.kind}:${s.name}`} value={`${s.kind}:${s.name}`}>{s.name}</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        {sample && <span className="font-mono text-[11px] text-fox-faint">{sample.kind}{sample.level ? ` · ${sample.level}` : ""}{sample.scenarios != null ? ` · ${sample.scenarios} scenarios` : ""}</span>}
+        {loading && <span className="text-xs text-fox-faint">loading topology…</span>}
+      </div>
+      {sample?.description && <p className="text-sm text-fox-muted">{sample.description}</p>}
+      {err && <p className="text-xs" style={{ color: "#ff5347" }}>{err}</p>}
+      {wf && (
+        <>
+          <TopologyGraph wf={wf} />
+          <p className="text-xs font-mono text-fox-muted truncate">
+            {["trigger", ...wf.nodes.map((n) => n.id)].slice(0, 10).join(" → ")}{wf.nodes.length > 9 ? " → …" : ""}
+          </p>
+          <div className="flex gap-1.5 flex-wrap text-[11px]">
+            {counts.map(([k, c]) => (
+              <span key={k} className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{c}× {k}</span>
+            ))}
+            {gates.map((g) => (
+              <span key={g.id} className="rounded-full px-2 py-0.5 border font-mono" style={{ color: "#fbbf24", borderColor: "#fbbf24" }}>
+                HITL {g.id}: {(g.approval_gate?.on_actions ?? []).join(", ")}
+              </span>
+            ))}
+            {models.map((m) => (
+              <span key={m} className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{m}</span>
+            ))}
+            <span className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{wf.policy.network} · {wf.policy.spectrum_level}</span>
+            {mesh && (
+              <span className="rounded-full px-2 py-0.5 border font-mono" style={{ color: "#ff5347", borderColor: "#ff5347" }}>
+                deliberation mesh — feedback loops (red dashed)
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-fox-faint">
+            {mesh
+              ? "Mesh topology: nodes debate/feed back (red dashed edges) — runs in the agent-eval sim as a deliberation loop; the linear runner's formal gate rejects cycles by design."
+              : gates.length > 0
+                ? "Linear flow with HITL gates: runs pause at amber gate nodes for operator approval."
+                : "Linear DAG flow in authored order (the same order the local runner executes)."}
+            {sample?.name.includes("Research Agents") && " For this council's live chaos→resolution session, see Council Deliberation above."}
+          </p>
+        </>
+      )}
+      {!loading && !wf && !err && samples.length === 0 && (
+        <p className="text-xs text-fox-faint">No patterns loaded — fox-agentd offline or FOX_EVAL_PACKS_DIR unset.</p>
+      )}
+    </section>
+  );
+}
+
+interface CouncilSessionData {
+  title: string; topic: string; generatedAt: string; verdict?: string;
+  models: { chair: string; seats: string; workflowPin: string };
+  nodes: { id: string; round: string; title: string; model: string; status: string; stance: string; summary: string }[];
+  chaos: { id: string; title: string; detail: string; resolution: string; outcome: string }[];
+  themes: { name: string; initial: number; final: number; agreement: number; verdict: string }[];
+  openQuestions: string[];
+}
+const SESSIONS = (councilData as unknown as { sessions: Record<string, CouncilSessionData> }).sessions;
+
+const COUNCIL_OUTCOME: Record<string, string> = { resolved: "#4ade80", split: "#fbbf24", recovered: "#a78bfa" };
+const COUNCIL_NODE_STROKE: Record<string, string> = {
+  "chair-brief": "#a78bfa", seat3: "#ff5347", synthesis: "#4ade80",
+};
+
+/** 🏛 Research council deliberation — how chaos was challenged and resolved
+ *  (data: src/councilData.json, from the 2026-12-30 council session). */
+function CouncilDeliberation() {
+  const [sessionKey, setSessionKey] = useState<"research" | "crypto">("research");
+  const data = SESSIONS[sessionKey] ?? SESSIONS.research;
+  const [sel, setSel] = useState(data.nodes[0].id);
+  useEffect(() => { setSel(data.nodes[0].id); }, [sessionKey]);
+  const node = data.nodes.find((n) => n.id === sel) ?? data.nodes[0];
+  const W = 920, nodeW = 134, nodeH = 86, y = 92;
+  const xs = data.nodes.map((_, i) => 10 + i * ((W - 20 - nodeW) / (data.nodes.length - 1)));
+  const cx = (i: number) => xs[i] + nodeW / 2;
+  return (
+    <section className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-3">
+      <div className="flex rounded-lg border border-fox-border overflow-hidden text-xs font-semibold w-fit">
+        <button onClick={() => setSessionKey("research")} className={`px-3 py-1.5 ${sessionKey === "research" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>🔬 Research Council — AI × Keys</button>
+        <button onClick={() => setSessionKey("crypto")} className={`px-3 py-1.5 ${sessionKey === "crypto" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>₿ Crypto Trading Council</button>
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <h3 className="font-semibold text-sm">🏛 {data.title}</h3>
+        {data.verdict && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(255,83,71,.18)", color: "#ff5347" }}>{data.verdict}</span>}
+        <span className="text-[11px] text-fox-faint font-mono">
+          chair {data.models.chair} · seats {data.models.seats} · {data.generatedAt}
+        </span>
+        <span className="flex-1" />
+        <span className="text-[11px] text-fox-muted">click a node for its position · red dashed = challenge</span>
+      </div>
+      <p className="text-xs text-fox-muted">{data.topic}. Workflow pin {data.models.workflowPin}; council mesh rejected by the linear-runner formal gate (cycles) — deliberation run in council mode instead.</p>
+
+      <svg viewBox={`0 0 ${W} 232`} className="w-full" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <marker id="council-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" style={{ fill: "rgb(var(--fox-faint))" }} />
+          </marker>
+          <marker id="council-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#ff5347" />
+          </marker>
+        </defs>
+        {data.nodes.slice(0, -1).map((_, i) => (
+          <line key={`f${i}`} x1={xs[i] + nodeW} y1={y + nodeH / 2} x2={xs[i + 1]} y2={y + nodeH / 2}
+            style={{ stroke: "rgb(var(--fox-faint))" }} strokeWidth={1.6} markerEnd="url(#council-arrow)" />
+        ))}
+        <path d={`M ${cx(3) - 26} ${y} Q ${cx(2)} ${y - 48} ${cx(2) + 26} ${y}`} fill="none" stroke="#ff5347" strokeWidth={2.2} strokeDasharray="6 4" markerEnd="url(#council-arrow-red)" />
+        <path d={`M ${cx(3) + 26} ${y} Q ${cx(1)} ${y - 72} ${cx(1) + 10} ${y}`} fill="none" stroke="#ff5347" strokeWidth={2.2} strokeDasharray="6 4" markerEnd="url(#council-arrow-red)" />
+        <text x={cx(2)} y={y - 56} textAnchor="middle" fontSize={11} fill="#ff5347">seat-3 challenges seats 1–2</text>
+        {data.nodes.map((n, i) => (
+          <g key={n.id} className="cursor-pointer" onClick={() => setSel(n.id)}>
+            <rect x={xs[i]} y={y} width={nodeW} height={nodeH} rx={10}
+              style={{ fill: "rgb(var(--fox-alt))" }}
+              stroke={sel === n.id ? "#ff7a29" : (COUNCIL_NODE_STROKE[n.id] ?? "rgb(var(--fox-border))")}
+              strokeWidth={sel === n.id ? 2.4 : 1.4} />
+            <text x={cx(i)} y={y + 22} textAnchor="middle" fontSize={10} style={{ fill: "rgb(var(--fox-muted))" }}>{n.round}</text>
+            <text x={cx(i)} y={y + 42} textAnchor="middle" fontSize={12} fontWeight="600" style={{ fill: "rgb(var(--fox-text))" }}>
+              {n.title.length > 19 ? `${n.title.slice(0, 18)}…` : n.title}
+            </text>
+            <text x={cx(i)} y={y + 62} textAnchor="middle" fontSize={10} style={{ fill: "rgb(var(--fox-faint))" }}>{n.status}</text>
+          </g>
+        ))}
+        <text x={W / 2} y={200} textAnchor="middle" fontSize={11} style={{ fill: "rgb(var(--fox-muted))" }}>
+          chaos (seats 1–2 vs seat 3) → decisions (seat 4) → chair arbitration (2 resolved · 1 split · 3 open)
+        </text>
+      </svg>
+
+      <div className="border border-fox-border rounded-lg bg-fox-alt/60 p-3">
+        <div className="text-sm font-semibold">{node.title} <span className="text-fox-faint font-normal text-xs font-mono">· {node.stance} · {node.model}</span></div>
+        <p className="text-sm text-fox-muted mt-1">{node.summary}</p>
+      </div>
+
+      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2">
+        {data.chaos.map((c) => (
+          <div key={c.id} className="border border-fox-border rounded-lg p-3 bg-fox-alt/40 space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-sm">{c.title}</span>
+              <span className="ml-auto text-[10px] font-bold rounded-full px-2 py-0.5"
+                style={{ background: `${COUNCIL_OUTCOME[c.outcome]}26`, color: COUNCIL_OUTCOME[c.outcome] }}>
+                {c.outcome.toUpperCase()}
+              </span>
+            </div>
+            <p className="text-xs text-fox-muted">{c.detail}</p>
+            <p className="text-xs"><span className="text-fox-amber font-semibold">Resolution:</span> <span className="text-fox-text">{c.resolution}</span></p>
+          </div>
+        ))}
+        <div className="border border-fox-border rounded-lg p-3 bg-fox-alt/40 space-y-1">
+          <div className="font-semibold text-sm">Still open (carried, not smoothed over)</div>
+          {data.openQuestions.map((q, i) => (
+            <p key={i} className="text-xs text-fox-muted">? {q}</p>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="text-xs text-fox-muted uppercase tracking-wide">Convergence — perceived risk: signals (seats 1–2) → council verdict</div>
+        {data.themes.map((t) => (
+          <div key={t.name} className="flex items-center gap-2 text-xs">
+            <span className="w-52 shrink-0">{t.name}</span>
+            <span className="w-20 shrink-0 text-right font-mono text-fox-faint">signals {t.initial}</span>
+            <div className="flex-1 h-2 bg-fox-alt border border-fox-border rounded overflow-hidden">
+              <div className="h-full" style={{ width: `${t.initial}%`, background: "#8a7761" }} />
+            </div>
+            <span className="w-16 shrink-0 text-right font-mono text-fox-amber">final {t.final}</span>
+            <div className="flex-1 h-2 bg-fox-alt border border-fox-border rounded overflow-hidden">
+              <div className="h-full" style={{ width: `${t.final}%`, background: "#ff7a29" }} />
+            </div>
+            <span className="w-44 shrink-0 text-right font-semibold">{t.verdict}</span>
+            <span className="w-24 shrink-0 text-right font-mono" style={{ color: t.agreement >= 80 ? "#4ade80" : t.agreement >= 60 ? "#fbbf24" : "#ff5347" }}>
+              agree {t.agreement}%
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default function ResearchView({ onLoadWorkflow }: { onLoadWorkflow?: (wf: AgentWorkflow) => void } = {}) {
   const [runs, setRuns] = useState<EvalRunRecord[]>([]);
   const [error, setError] = useState("");
   const [leftId, setLeftId] = useState("");
@@ -185,6 +428,10 @@ export default function ResearchView() {
         </button>
       </div>
       {error && <p className="text-fox-danger text-sm">{error}</p>}
+
+      <CouncilDeliberation />
+
+      <PatternTopology onLoadWorkflow={onLoadWorkflow} />
 
       <div className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-2">
         <div className="font-semibold text-sm">🧪 Research Instrument modules</div>

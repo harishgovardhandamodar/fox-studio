@@ -26,30 +26,45 @@ cd /path/to/fox-studio
 ./scripts/build-macos-arm64.sh
 ```
 
-Or manually:
+Or manually (on Apple Silicon the host triple is already
+`aarch64-apple-darwin`, so no `--target` is needed — see the linker
+note in `scripts/build-macos-arm64.sh`):
 
 ```sh
 rustup target add aarch64-apple-darwin
 cd fox-ui && npm ci
-npx tauri build --target aarch64-apple-darwin
+(cd src-tauri && cargo build --release --bins --features tauri/custom-protocol)
+npx tauri build
 ```
+
+> **macOS 26+ linker note:** the default ld64 on macOS 26/27 emits
+> dylibs with a mis-aligned LINKEDIT string pool that dyld rejects, so
+> proc-macro `.dylib`s fail to load (`E0463: can't find crate`).
+> `scripts/build-macos-arm64.sh` detects macOS ≥ 26 and adds
+> `-C link-arg=-ld_classic` via `RUSTFLAGS`, pre-building with cargo
+> (the only way Cargo applies `RUSTFLAGS` to host/proc-macro units)
+> before letting Tauri bundle. If you hit `E0463` manually, delete the
+> corrupt `target/release/deps/lib*_*.dylib` files and rebuild with
+> `RUSTFLAGS="-C link-arg=-ld_classic"`.
 
 `fox-ui/src-tauri/tauri.macos.conf.json` is merged automatically on macOS and
 enables `.app` + `.dmg` bundling, `icons/icon.icns`, and
 `minimumSystemVersion: "13.0"` (Metal 3 / modern WebKit). The Linux base
 `tauri.conf.json` keeps `bundle.active: false`.
 
-Outputs:
+Outputs (workspace `target/` — `fox-ui/src-tauri` is a root-workspace
+member; with an explicit `--target aarch64-apple-darwin` they land in
+`target/aarch64-apple-darwin/release/bundle/` instead):
 
-- `fox-ui/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/fox-ui.app`
-- `fox-ui/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/fox-ui_0.1.0_aarch64.dmg`
+- `target/release/bundle/macos/fox-ui.app`
+- `target/release/bundle/dmg/fox-ui_0.1.0_aarch64.dmg`
 
 Verify native arm64 + code signature:
 
 ```sh
-lipo -archs fox-ui/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/fox-ui.app/Contents/MacOS/fox-ui
+lipo -archs target/release/bundle/macos/fox-ui.app/Contents/MacOS/fox-ui
 # arm64
-codesign -dv --verbose=4 fox-ui/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/fox-ui.app
+codesign -dv --verbose=4 target/release/bundle/macos/fox-ui.app
 ```
 
 Ad-hoc signed `.app` builds may need `xattr -dr com.apple.quarantine /Applications/fox-ui.app`
@@ -89,6 +104,14 @@ curl -fsS http://127.0.0.1:5171/api/health
 
 `fox-agentd` stores its state under `$HOME/.local/share/fox/` on macOS as well
 (override with `FOX_RUNS_DIR`).
+
+The Memory Inspector (`/api/aos/memory/*`) bridges to the Python
+`fox.memoryd` package from the sibling `fox-os` checkout. If `fox-os` sits
+next to `fox-studio` (`~/codebase/fox-os`), it is auto-discovered
+(`fox_os_lib()`); otherwise set `FOX_OS_LIB` to its `daemons/` dir in the
+plist. The encrypted store also needs `FOX_MEMORY_MASTER_KEY` in the
+plist environment. Without the package the endpoints return 503 by design
+(fail-closed), not because the UI is broken.
 
 ## Signing and notarization (distribution)
 

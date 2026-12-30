@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -47,6 +47,17 @@ export default function App() {
   });
   const [researcherMode, setResearcherMode] = useState<boolean>(() => localStorage.getItem("fox.researcher") === "1");
   useEffect(() => { localStorage.setItem("fox.researcher", researcherMode ? "1" : "0"); }, [researcherMode]);
+  // App-level toggle: Fox Studio UI ⇄ embedded agent-eval dashboard (:5176).
+  const [appMode, setAppMode] = useState<"studio" | "eval">(
+    () => (localStorage.getItem("fox.appMode") === "eval" ? "eval" : "studio"));
+  useEffect(() => { localStorage.setItem("fox.appMode", appMode); }, [appMode]);
+  // Studio-level theme (dark default; matches main.tsx pre-paint init).
+  const [theme, setTheme] = useState<"dark" | "light">(
+    () => (document.documentElement.dataset.theme === "light" ? "light" : "dark"));
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("fox.theme", theme);
+  }, [theme]);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [memorySpiffeId, setMemorySpiffeId] = useState<string>("");
   const [replaySignal, setReplaySignal] = useState(0);
@@ -113,10 +124,21 @@ export default function App() {
         setPaletteOpen((v) => !v);
         return;
       }
+      if (e.altKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setTheme((t) => (t === "light" ? "dark" : "light"));
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        setAppMode((m) => (m === "eval" ? "studio" : "eval"));
+        return;
+      }
       if (e.altKey && /^[1-8]$/.test(e.key)) {
         const nav = NAV[Number(e.key) - 1];
         if (nav) {
           e.preventDefault();
+          setAppMode("studio");
           setView(nav.id);
         }
         return;
@@ -142,6 +164,7 @@ export default function App() {
 
   const startRun = useCallback(async () => {
     setEvents([]);
+    setAppMode("studio");
     setView("live");
     try {
       const r = await api.startRun(workflow);
@@ -174,27 +197,48 @@ export default function App() {
   return (
     <div className="flex h-screen overflow-hidden">
       <aside className="w-56 shrink-0 bg-fox-surface border-r border-fox-border flex flex-col">
-        <div className="px-4 py-4 flex items-center gap-2">
+        <div className="px-4 py-4 flex items-center gap-2 shrink-0">
           <img src={foxHead} alt="Fox Studio" className="w-9 h-9 rounded-lg object-cover" />
           <div>
             <div className="font-bold leading-tight">Fox Studio</div>
             <div className="text-[11px] text-fox-muted">Fox OS agentic shell</div>
           </div>
         </div>
-        <div className="px-2 pb-2">
+        <div className="px-3 pb-2 shrink-0">
+          <div className="flex rounded-lg border border-fox-border overflow-hidden text-xs font-semibold">
+            <button onClick={() => setAppMode("studio")} title="Fox Studio (Alt+E toggles)"
+              className={`flex-1 px-2 py-2 whitespace-nowrap flex items-center justify-center gap-1 ${appMode === "studio" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>
+              🦊 Fox Studio
+            </button>
+            <button onClick={() => setAppMode("eval")} title="agent-eval dashboard, embedded (:5176)"
+              className={`flex-1 px-2 py-2 whitespace-nowrap flex items-center justify-center gap-1 ${appMode === "eval" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>
+              <FlaskConical size={12} /> agent-eval
+            </button>
+          </div>
+        </div>
+        <div className="px-2 pb-2 shrink-0">
           <label className="flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-violet/15 border border-fox-violet/50 cursor-pointer hover:border-fox-violet">
             <input type="checkbox" checked={researcherMode}
               onChange={(e) => setResearcherMode(e.target.checked)} />
             <Microscope size={14} className="text-fox-violet" /> Researcher Mode
           </label>
         </div>
-        <nav className="px-2 space-y-1">
+        <div className="px-2 pb-2 shrink-0">
+          <button onClick={() => setTheme(theme === "light" ? "dark" : "light")} title="Toggle dark / light (Alt+L)"
+            className="w-full flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-alt border border-fox-border hover:border-fox-accent text-left">
+            {theme === "light" ? <Moon size={14} /> : <Sun size={14} className="text-fox-amber" />}
+            {theme === "light" ? "Dark mode" : "Light mode"}
+            <span className="ml-auto text-[10px] text-fox-faint">{theme}</span>
+          </button>
+        </div>
+        <nav className="flex-1 min-h-0 overflow-y-auto px-2 space-y-1">
           {NAV.map((n) => {
             const Icon = n.icon;
             const active = view === n.id && !n.forensics;
             return (
               <button key={`${n.id}-${n.label}`}
                 onClick={() => {
+                  setAppMode("studio");
                   if (n.forensics) { setView("live"); setReplaySignal((s) => s + 1); }
                   else setView(n.id);
                 }}
@@ -208,15 +252,14 @@ export default function App() {
             );
           })}
         </nav>
-        <div className="px-2 mt-2">
+        <div className="px-2 mt-2 pb-2 shrink-0">
           <button onClick={() => setPaletteOpen(true)}
             className="w-full flex items-center gap-2 rounded px-3 py-2 text-sm bg-fox-alt border border-fox-border hover:border-fox-accent text-left">
             <Sparkles size={16} className="text-fox-amber" /> New workflow…
             <span className="ml-auto text-[10px] text-fox-faint">Ctrl+Space</span>
           </button>
         </div>
-        <div className="flex-1" />
-        <div className="px-4 py-3 text-[11px] text-fox-muted border-t border-fox-border">
+        <div className="px-4 py-3 text-[11px] text-fox-muted border-t border-fox-border shrink-0">
           Fox Studio {FOX_VERSION}<br />
           agentd :5171{" "}
           <span style={{ color: agentdOk ? "#8fbf6f" : agentdOk === false ? "#ff5347" : "#ffb43a" }}>
@@ -242,6 +285,25 @@ export default function App() {
       </aside>
 
       <main className="flex-1 min-w-0 flex flex-col">
+        {appMode === "eval" ? (
+          <div className="flex-1 flex flex-col min-h-0">
+            <div className="px-4 py-2 border-b border-fox-border bg-fox-surface flex items-center gap-2 text-xs flex-wrap">
+              <FlaskConical size={14} className="text-fox-accent" />
+              <span className="font-semibold text-sm">agent-eval dashboard</span>
+              <span className="text-fox-faint font-mono">127.0.0.1:5176 · embedded in Fox Studio (WKWebView)</span>
+              <span className="flex-1" />
+              <a href="http://127.0.0.1:5176/" target="_blank" rel="noreferrer"
+                className="text-fox-amber hover:underline">open in browser</a>
+              <button onClick={() => setAppMode("studio")}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high font-semibold">
+                ← Fox Studio
+              </button>
+            </div>
+            <iframe title="agent-eval dashboard" src="http://127.0.0.1:5176/"
+              className="flex-1 w-full min-h-0 border-0 bg-fox-ink" />
+          </div>
+        ) : (
+          <>
         {view === "den" && (
           <DenView
             researcher={researcherMode}
@@ -258,15 +320,17 @@ export default function App() {
           />
         )}
         {view === "memory" && <MemoryView initialSpiffeId={memorySpiffeId} />}
-        {view === "research" && <ResearchView />}
+        {view === "research" && <ResearchView onLoadWorkflow={(wf) => { setAppMode("studio"); setWorkflow(wf); setView("canvas"); }} />}
         {view === "canvas" && (
-          <CanvasView workflow={workflow} onChange={setWorkflow} onRun={() => void startRun()} runEvents={events} />
+          <CanvasView workflow={workflow} onChange={setWorkflow} onRun={() => void startRun()} runEvents={events} theme={theme} />
         )}
         {view === "live" && (
           <LiveRunView events={events} approvals={approvals} onDecide={(id, d) => void decide(id, d)} runId={runId} workflow={workflow} openReplaySignal={replaySignal} />
         )}
         {view === "swarm" && (
-          <SwarmView onLoadWorkflow={(wf) => { setWorkflow(wf); setView("canvas"); }} />
+          <SwarmView onLoadWorkflow={(wf) => { setWorkflow(wf); setView("canvas"); }}
+            onOpenEvalApp={() => setAppMode("eval")}
+            onOpenResearch={() => { setAppMode("studio"); setView("research"); }} />
         )}
         {view === "pentest" && (
           <PentestView events={events} approvals={approvals} onDecide={(id, d) => void decide(id, d)} />
@@ -277,6 +341,8 @@ export default function App() {
         {view === "aos" && <AosView />}
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
         {view === "logs" && <LogsView />}
+          </>
+        )}
       </main>
 
       <div className="fixed bottom-4 right-4 z-50 space-y-2 w-80">
@@ -308,6 +374,8 @@ export default function App() {
             <h3 className="font-semibold mb-3">Keyboard shortcuts</h3>
             <div className="space-y-1.5 text-sm font-mono">
               <div className="flex justify-between"><span className="text-fox-muted">Command palette</span><span>Ctrl+Space</span></div>
+              <div className="flex justify-between"><span className="text-fox-muted">Toggle Fox Studio ⇄ agent-eval</span><span>Alt+E</span></div>
+              <div className="flex justify-between"><span className="text-fox-muted">Toggle dark / light theme</span><span>Alt+L</span></div>
               {NAV.map((n, i) => (
                 <div key={n.id} className="flex justify-between">
                   <span className="text-fox-muted">Go to {n.label}</span><span>Alt+{i + 1}</span>

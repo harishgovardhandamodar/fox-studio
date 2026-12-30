@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Bell, ShieldCheck, Wallet, RefreshCw, CreditCard } from "lucide-react";
+import { Bot, Bell, ShieldCheck, Wallet, RefreshCw, CreditCard, Maximize2, X } from "lucide-react";
 import { stringify as stringifyYaml } from "yaml";
 import { api, type AosTrust, type ComputeWallet, type CriticAssessment } from "../api";
 import { SPEND_AUDITOR_WORKFLOW, type AgentWorkflow, type ApprovalRequest, type WorkflowRunSummary } from "../types";
@@ -67,6 +67,15 @@ export default function DenView({
   const [version, setVersion] = useState<string>("");
   const [error, setError] = useState("");
   const [agentdOk, setAgentdOk] = useState(false);
+  const [constellationOpen, setConstellationOpen] = useState(false);
+  const [constFilter, setConstFilter] = useState<"active" | "all" | "healthy" | "hitl" | "warn" | "killed" | "idle">("active");
+
+  useEffect(() => {
+    if (!constellationOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setConstellationOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [constellationOpen]);
 
   const refresh = useCallback(async () => {
     try {
@@ -117,6 +126,101 @@ export default function DenView({
       attention.push({ level: "#ffb43a", text: `${a.label} budget ${Math.round(100 * a.wallet.usage.inference_tokens / a.wallet.limits.inference_tokens)}% consumed`, agentId: a.id });
     }
   }
+
+  // Agents sharing one workflow name get a run-id suffix so labels differ.
+  const shortLabel = (a: (typeof agents)[number]) => {
+    const base = a.label.replace(/^hello-world-/, "") || a.label;
+    const trimmed = base.length > 18 ? `${base.slice(0, 17)}…` : base;
+    return `${trimmed} ·${a.id.slice(0, 6)}`;
+  };
+
+  const STATE_ORDER = ["hitl", "warn", "healthy", "idle", "killed"] as const;
+  const stateCounts = STATE_ORDER.map((s) => [s, agents.filter((a) => a.state === s).length] as const);
+  const byPriority = (x: (typeof agents)[number], y: (typeof agents)[number]) =>
+    STATE_ORDER.indexOf(x.state) - STATE_ORDER.indexOf(y.state)
+    || (y.wallet?.usage.inference_tokens ?? 0) - (x.wallet?.usage.inference_tokens ?? 0);
+  const activeAgents = agents.filter((a) => a.state === "healthy" || a.state === "hitl" || a.state === "warn");
+  const effectiveFilter = constFilter === "active" && activeAgents.length === 0 ? "all" : constFilter;
+  const filteredAgents = (effectiveFilter === "all" ? agents
+    : effectiveFilter === "active" ? activeAgents
+    : agents.filter((a) => a.state === effectiveFilter)).slice().sort(byPriority);
+  const compactList = (activeAgents.length ? activeAgents : agents).slice().sort(byPriority).slice(0, 24);
+
+  const renderConstellation = (big: boolean, list: typeof agents) => {
+    const S = big ? 640 : 200;
+    const H = big ? 640 : 150;
+    const cx0 = S / 2, cy0 = H / 2;
+    if (!big) {
+      const n = Math.max(1, list.length);
+      return (
+        <svg viewBox={`0 0 ${S} ${H}`} className="w-full h-28 mt-1 cursor-zoom-in"
+          preserveAspectRatio="xMidYMid meet" onClick={() => setConstellationOpen(true)}>
+          {list.map((a, i) => {
+            const ang = (2 * Math.PI * i) / n - Math.PI / 2;
+            const cx = cx0 + 58 * Math.cos(ang), cy = cy0 + 58 * Math.sin(ang);
+            const r = 3.5 + (a.wallet ? Math.min(4.5, a.wallet.usage.inference_tokens / 300) : 1.5);
+            return (
+              <g key={a.id} className="cursor-pointer"
+                onClick={(e) => { e.stopPropagation(); setConstellationOpen(false); onOpenAgent(a.id); }}>
+                <title>{`${a.label} · ${a.stateLabel}${a.wallet ? ` · ${a.wallet.usage.inference_tokens.toLocaleString()} tokens` : ""}`}</title>
+                <line x1={cx0} y1={cy0} x2={cx} y2={cy} style={{ stroke: "rgb(var(--fox-border))" }} strokeWidth={1} />
+                <circle cx={cx} cy={cy} r={r} fill={STATE_COLORS[a.state]} className="fox-breath" />
+              </g>
+            );
+          })}
+          <circle cx={cx0} cy={cy0} r={5} fill="#ff7a29" />
+          <text x={cx0} y={cy0 - 10} textAnchor="middle" fontSize={9} fill="#ffb43a">den</text>
+        </svg>
+      );
+    }
+    // Big: one ring per state present (hitl innermost → killed outermost),
+    // labels outside their ring with angular de-overlap.
+    const groups = STATE_ORDER.map((s) => ({ s, items: list.filter((a) => a.state === s) })).filter((g) => g.items.length > 0);
+    const radii = groups.map((_, gi) => (groups.length <= 1 ? 200 : 105 + (gi * 145) / (groups.length - 1)));
+    const showLabels = list.length <= 28;
+    type Placed = { a: (typeof agents)[number]; ringR: number; ang: number; labelAng: number; r: number };
+    const placed: Placed[] = [];
+    groups.forEach((g, gi) => {
+      const ringR = radii[gi];
+      const items = g.items.map((a, i) => {
+        const ang = (2 * Math.PI * i) / g.items.length - Math.PI / 2 + gi * 0.35;
+        const r = 6 + (a.wallet ? Math.min(10, a.wallet.usage.inference_tokens / 220) : 2);
+        return { a, ringR, ang, labelAng: ang, r };
+      });
+      const minDelta = 118 / Math.max(ringR, 1);
+      let prev = -Infinity;
+      for (const it of items) {
+        if (it.labelAng - prev < minDelta) it.labelAng = prev + minDelta;
+        prev = it.labelAng;
+      }
+      placed.push(...items);
+    });
+    return (
+      <svg viewBox={`0 0 ${S} ${H}`} className="w-full max-h-[62vh]" preserveAspectRatio="xMidYMid meet">
+        {placed.map(({ a, ringR, ang, labelAng, r }) => {
+          const cx = cx0 + ringR * Math.cos(ang), cy = cy0 + ringR * Math.sin(ang);
+          const lx = cx0 + (ringR + r + 16) * Math.cos(labelAng), ly = cy0 + (ringR + r + 16) * Math.sin(labelAng);
+          const anchor = Math.cos(labelAng) > 0.35 ? "start" : Math.cos(labelAng) < -0.35 ? "end" : "middle";
+          return (
+            <g key={a.id} className="cursor-pointer"
+              onClick={() => { setConstellationOpen(false); onOpenAgent(a.id); }}>
+              <title>{`${a.label} · ${a.stateLabel}${a.wallet ? ` · ${a.wallet.usage.inference_tokens.toLocaleString()} tokens` : ""}`}</title>
+              <line x1={cx0} y1={cy0} x2={cx} y2={cy} style={{ stroke: "rgb(var(--fox-border))" }} strokeWidth={1} />
+              <circle cx={cx} cy={cy} r={r} fill={STATE_COLORS[a.state]} className="fox-breath" />
+              {showLabels && (
+                <text x={lx} y={ly} textAnchor={anchor} dominantBaseline="middle" fontSize={15}
+                  style={{ fill: "rgb(var(--fox-muted))", paintOrder: "stroke", stroke: "rgb(var(--fox-surface))", strokeWidth: 4 }}>
+                  {shortLabel(a)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        <circle cx={cx0} cy={cy0} r={10} fill="#ff7a29" />
+        <text x={cx0} y={cy0 - 18} textAnchor="middle" fontSize={16} fill="#ffb43a">den</text>
+      </svg>
+    );
+  };
 
   const now = new Date();
   const greetingHour = now.getHours();
@@ -212,27 +316,16 @@ export default function DenView({
               </div>
             </div>
             <div className="bg-fox-surface border border-fox-border rounded-xl p-4">
-              <div className="text-xs text-fox-muted">Swarm constellation</div>
-              <svg viewBox="0 0 200 110" className="w-full h-24 mt-1">
-                {agents.map((a, i) => {
-                  const ang = (2 * Math.PI * i) / Math.max(1, agents.length) - Math.PI / 2;
-                  const cx = 100 + 72 * Math.cos(ang), cy = 55 + 38 * Math.sin(ang);
-                  const r = 4 + (a.wallet ? Math.min(6, a.wallet.usage.inference_tokens / 200) : 2);
-                  return (
-                    <g key={a.id} onClick={() => onOpenAgent(a.id)} className="cursor-pointer">
-                      <line x1={100} y1={55} x2={cx} y2={cy} stroke="#4a3a2c" strokeWidth={agents.length > 1 ? 1 : 0} />
-                      <circle cx={cx} cy={cy} r={r + 4} fill={STATE_COLORS[a.state]} opacity={0.18} />
-                      <circle cx={cx} cy={cy} r={r} fill={STATE_COLORS[a.state]} className="fox-breath" />
-                      <text x={cx} y={cy - r - 6} textAnchor="middle" fontSize={8} fill="#b8a48d">
-                        {a.label.length > 14 ? `${a.label.slice(0, 13)}…` : a.label}
-                      </text>
-                    </g>
-                  );
-                })}
-                <circle cx={100} cy={55} r={5} fill="#ff7a29" />
-                <text x={100} y={48} textAnchor="middle" fontSize={8} fill="#ffb43a">den</text>
-              </svg>
-              <div className="text-[10px] text-fox-faint">click an agent to meet them · size ≈ token use</div>
+              <div className="flex items-center gap-1">
+                <div className="text-xs text-fox-muted">Swarm constellation</div>
+                <span className="flex-1" />
+                <button onClick={() => setConstellationOpen(true)} title="Expand constellation"
+                  className="text-fox-faint hover:text-fox-amber p-0.5">
+                  <Maximize2 size={13} />
+                </button>
+              </div>
+              {renderConstellation(false, compactList)}
+              <div className="text-[10px] text-fox-faint">click to expand · click a dot to meet them · size ≈ token use{agents.length > compactList.length ? ` · +${agents.length - compactList.length} more in overlay` : ""}</div>
             </div>
           </div>
 
@@ -308,6 +401,66 @@ export default function DenView({
           ))}
         </div>
       </div>
+
+      {constellationOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: "rgba(10,6,4,.78)", backdropFilter: "blur(3px)" }}
+          onClick={() => setConstellationOpen(false)}>
+          <div className="bg-fox-surface border border-fox-border rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <h3 className="font-semibold">Swarm constellation</h3>
+              <span className="text-xs text-fox-muted font-mono">{filteredAgents.length} shown · {agents.length} total · size ≈ token use</span>
+              <span className="flex-1" />
+              {(Object.keys(STATE_COLORS) as (keyof typeof STATE_COLORS)[]).map((s) => (
+                <span key={s} className="flex items-center gap-1 text-[11px] text-fox-muted">
+                  <span className="w-2 h-2 rounded-full inline-block" style={{ background: STATE_COLORS[s] }} />
+                  {STATE_GLYPH[s]} {s}
+                </span>
+              ))}
+              <button onClick={() => setConstellationOpen(false)} title="Close (Esc)"
+                className="text-fox-faint hover:text-fox-amber p-1">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="flex gap-1 flex-wrap mt-2">
+              {([["active", activeAgents.length], ["all", agents.length], ...stateCounts] as const).map(([k, c]) => (
+                <button key={k} onClick={() => setConstFilter(k as typeof constFilter)}
+                  className={`text-[11px] rounded-full px-2 py-1 border font-semibold ${effectiveFilter === k ? "bg-fox-accent text-black border-fox-accent" : "bg-fox-alt border border-fox-border text-fox-muted hover:text-fox-text"}`}>
+                  {k} ({c})
+                </button>
+              ))}
+              <span className="text-[11px] text-fox-faint self-center ml-1">rings inside-out: HITL → warn → healthy → idle → killed</span>
+            </div>
+            {renderConstellation(true, filteredAgents)}
+            <div className="mt-2 space-y-2 max-h-44 overflow-y-auto pr-1">
+              {STATE_ORDER.map((s) => {
+                const group = filteredAgents.filter((a) => a.state === s);
+                if (!group.length) return null;
+                return (
+                  <div key={s}>
+                    <div className="text-[11px] font-semibold mb-1" style={{ color: STATE_COLORS[s] }}>
+                      {STATE_GLYPH[s]} {s} ({group.length})
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {group.map((a) => (
+                <button key={a.id} onClick={() => { setConstellationOpen(false); onOpenAgent(a.id); }}
+                  className="flex items-center gap-1.5 text-[11px] bg-fox-alt border border-fox-border rounded-full px-2 py-1 hover:border-fox-accent">
+                  <span className="w-2 h-2 rounded-full inline-block shrink-0" style={{ background: STATE_COLORS[a.state] }} />
+                  <span className="font-mono">{shortLabel(a)}</span>
+                  <span className="text-fox-faint">{a.stateLabel}</span>
+                </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredAgents.length === 0 && <p className="text-xs text-fox-faint">No agents in this filter.</p>}
+            </div>
+            <p className="text-[11px] text-fox-faint mt-2">Click an agent (dot or chip) to open their citizen card · Esc or backdrop click closes</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

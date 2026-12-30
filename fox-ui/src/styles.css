@@ -4,28 +4,75 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Studio theme tokens (RGB triples). Dark is the default (:root);
+   light overrides flip every fox-* utility via data-theme="light".
+   Semantic colors (accent/ember/success/danger/trust/warn/info/violet)
+   deliberately stay constant across themes. */
+:root {
+  --fox-ink: 23 19 16;
+  --fox-surface: 33 26 22;
+  --fox-alt: 43 33 27;
+  --fox-high: 58 45 36;
+  --fox-accent: 255 122 41;
+  --fox-deep: 232 93 12;
+  --fox-amber: 255 180 58;
+  --fox-cream: 255 241 224;
+  --fox-text: 247 234 217;
+  --fox-muted: 184 164 141;
+  --fox-faint: 138 119 97;
+  --fox-border: 74 58 44;
+  --fox-success: 143 191 111;
+  --fox-danger: 255 83 71;
+  --fox-ember: 255 122 41;
+  --fox-emberglow: 255 154 92;
+  --fox-emberdeep: 196 90 16;
+  --fox-ink950: 10 9 8;
+  --fox-ink900: 20 18 16;
+  --fox-ink800: 31 28 25;
+  --fox-ink700: 45 41 38;
+  --fox-trust: 74 222 128;
+  --fox-warn: 251 191 36;
+  --fox-info: 96 165 250;
+  --fox-violet: 167 139 250;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --fox-ink: 247 241 230;
+  --fox-surface: 255 250 242;
+  --fox-alt: 243 234 217;
+  --fox-high: 233 220 195;
+  --fox-text: 43 33 27;
+  --fox-muted: 125 106 85;
+  --fox-border: 217 198 168;
+  --fox-ink950: 239 230 212;
+  --fox-ink900: 250 244 232;
+  --fox-ink800: 247 240 224;
+  --fox-ink700: 238 226 203;
+  color-scheme: light;
+}
+
 html, body, #root { height: 100%; }
 body {
-  background: #171310;
-  color: #f7ead9;
+  background: rgb(var(--fox-ink));
+  color: rgb(var(--fox-text));
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .react-flow__node-foxNode {
-  background: #2b211b;
-  border: 1px solid #4a3a2c;
+  background: rgb(var(--fox-alt));
+  border: 1px solid rgb(var(--fox-border));
   border-radius: 10px;
-  color: #f7ead9;
+  color: rgb(var(--fox-text));
   padding: 0;
   width: 200px;
 }
 .react-flow__node-foxNode.selected { border-color: #ff7a29; }
 .react-flow__edge-path { stroke: #ff7a29; }
-.react-flow__controls { background: #2b211b; }
-.react-flow__controls button { background: #211a16; border-color: #4a3a2c; fill: #f7ead9; }
+.react-flow__controls { background: rgb(var(--fox-alt)); }
+.react-flow__controls button { background: rgb(var(--fox-surface)); border-color: rgb(var(--fox-border)); fill: rgb(var(--fox-text)); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #4a3a2c; border-radius: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--fox-border)); border-radius: 8px; }
 ::-webkit-scrollbar-thumb:hover { background: #ff7a29; }
 
 /* Native selects: WebKitGTK renders the closed control + popup list with
@@ -34,17 +81,17 @@ body {
 select {
   appearance: none;
   -webkit-appearance: none;
-  background-color: #2b211b;
-  color: #f7ead9;
+  background-color: rgb(var(--fox-alt));
+  color: rgb(var(--fox-text));
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23f3951d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.55rem center;
   padding-right: 1.8rem;
 }
 select:focus { outline: 1px solid #f3951d; outline-offset: 0; }
-select option { background-color: #2b211b; color: #f7ead9; }
+select option { background-color: rgb(var(--fox-alt)); color: rgb(var(--fox-text)); }
 select option:checked { background: linear-gradient(#f3951d, #f3951d); color: #171310; }
-select option:hover { background-color: #3a2d24; }
+select option:hover { background-color: rgb(var(--fox-high)); }
 
 @keyframes foxPulse {
   0%, 100% { box-shadow: 0 0 0 2px rgba(255, 122, 41, 0.30); }
@@ -74,7 +121,7 @@ select option:hover { background-color: #3a2d24; }
   100% { background-position: 400px 0; }
 }
 .fox-shimmer {
-  background: linear-gradient(90deg, #241d17 25%, #3a2d24 50%, #241d17 75%);
+  background: linear-gradient(90deg, rgb(var(--fox-surface)) 25%, rgb(var(--fox-high)) 50%, rgb(var(--fox-surface)) 75%);
   background-size: 800px 100%;
   animation: foxShimmer 1.6s linear infinite;
 }

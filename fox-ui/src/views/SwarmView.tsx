@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  FlaskConical, Play, RotateCcw, ExternalLink, Loader2, Package, Users, Boxes,
+  FlaskConical, Play, RotateCcw, ExternalLink, Loader2, Package, Users, Boxes, Maximize2, X,
 } from "lucide-react";
+import TopologyGraph, { layoutTopology } from "../components/TopologyGraph";
 import { api } from "../api";
 import type {
   AgentWorkflow, EvalRunRecord, EvalRunResponse, EvalSample, SpectrumLevel,
@@ -14,9 +15,11 @@ import TrendChart from "../components/TrendChart";
 
 interface Props {
   onLoadWorkflow: (wf: AgentWorkflow) => void;
+  onOpenEvalApp?: () => void;
+  onOpenResearch?: () => void;
 }
 
-export default function SwarmView({ onLoadWorkflow }: Props) {
+export default function SwarmView({ onLoadWorkflow, onOpenEvalApp, onOpenResearch }: Props) {
   const [catalog, setCatalog] = useState<Record<string, unknown> | null>(null);
   const [samples, setSamples] = useState<EvalSample[]>([]);
   const [runs, setRuns] = useState<EvalRunRecord[]>([]);
@@ -29,6 +32,23 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
   const [replayOut, setReplayOut] = useState<string>("");
   const [error, setError] = useState("");
   const [opening, setOpening] = useState("");
+  const [introSample, setIntroSample] = useState<EvalSample | null>(null);
+  const [introWf, setIntroWf] = useState<AgentWorkflow | null>(null);
+  const [introLoading, setIntroLoading] = useState(false);
+
+  useEffect(() => {
+    if (!introSample) return;
+    const f = (e: KeyboardEvent) => { if (e.key === "Escape") setIntroSample(null); };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [introSample]);
+
+  const openIntro = async (s: EvalSample) => {
+    setIntroSample(s); setIntroWf(null); setIntroLoading(true);
+    try { setIntroWf(await api.evalSampleWorkflow(s.kind, s.name)); }
+    catch { setIntroWf(null); }
+    finally { setIntroLoading(false); }
+  };
 
   const loadAll = useCallback(async () => {
     try {
@@ -109,6 +129,17 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
 
   const kindIcon = (k: string) =>
     k === "swarm-experiment" ? <Users size={14} /> : k === "extension" ? <Boxes size={14} /> : <Package size={14} />;
+
+  const introLayout = introWf ? layoutTopology(introWf) : null;
+  const introCounts = introWf
+    ? (["agent", "mcp_tool", "approval_gate", "output"] as const)
+        .map((k) => [k, introWf.nodes.filter((n) => n.type === k).length] as const).filter(([, c]) => c > 0)
+    : [];
+  const introGates = introWf?.nodes.filter((n) => n.approval_gate?.enabled) ?? [];
+  const introModels = [...new Set((introWf?.nodes ?? []).map((n) => n.model?.model_id).filter((m): m is string => !!m))];
+  const introMesh = introLayout ? introLayout.back.size > 0 : false;
+  const flowChain = introWf ? ["trigger", ...introWf.nodes.map((n) => n.id)].slice(0, 9).join(" → ") : "";
+  const isResearchCouncil = !!introSample && introSample.name.includes("Research Agents");
 
   return (
     <div className="p-4 overflow-y-auto h-full space-y-4">
@@ -201,6 +232,10 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
                 {s.scenarios != null && <span>{s.scenarios} scenarios</span>}
                 {s.level && <span>level {s.level}</span>}
                 <span className="flex-1" />
+                <button onClick={() => void openIntro(s)}
+                  className="flex items-center gap-1 text-fox-amber hover:underline disabled:opacity-50">
+                  <Maximize2 size={12} /> Introduce
+                </button>
                 <button onClick={() => void openInCanvas(s)} disabled={opening === `${s.kind}:${s.name}`}
                   className="text-fox-amber hover:underline disabled:opacity-50">
                   {opening === `${s.kind}:${s.name}` ? "Opening…" : "Open in Canvas"}
@@ -267,6 +302,12 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
           <h3 className="font-semibold text-sm">agent-eval dashboard</h3>
           <span className="text-xs text-fox-faint">live monitoring · taint heatmaps · cassette replay</span>
           <span className="flex-1" />
+          {onOpenEvalApp && (
+            <button onClick={onOpenEvalApp}
+              className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:border-fox-accent font-semibold">
+              ⤢ Open full app
+            </button>
+          )}
           <a href="http://127.0.0.1:5176/" target="_blank" rel="noreferrer"
             className="flex items-center gap-1 text-xs text-fox-amber hover:underline">
             open :5176 <ExternalLink size={12} />
@@ -275,6 +316,78 @@ export default function SwarmView({ onLoadWorkflow }: Props) {
         <iframe title="agent-eval dashboard" src="http://127.0.0.1:5176/"
           className="w-full h-[520px] rounded border border-fox-border bg-fox-ink" />
       </section>
+
+      {introSample && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: "rgba(10,6,4,.78)", backdropFilter: "blur(3px)" }}
+          onClick={() => setIntroSample(null)}>
+          <div className="bg-fox-surface border border-fox-border rounded-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <span className="text-fox-accent">{kindIcon(introSample.kind)}</span>
+              <h3 className="font-semibold">{introSample.name}</h3>
+              <span className="text-[10px] rounded-full px-2 py-0.5 font-bold bg-fox-alt border border-fox-border">{introSample.kind}</span>
+              {introSample.level && <span className="text-[10px] rounded-full px-2 py-0.5 font-bold bg-fox-alt border border-fox-border">{introSample.level}</span>}
+              {introSample.scenarios != null && <span className="text-[11px] text-fox-muted font-mono">{introSample.scenarios} scenarios</span>}
+              <span className="flex-1" />
+              <button onClick={() => setIntroSample(null)} title="Close (Esc)" className="text-fox-faint hover:text-fox-amber p-1"><X size={16} /></button>
+            </div>
+            {introSample.description && <p className="text-sm text-fox-muted">{introSample.description}</p>}
+            {introLoading && <p className="text-sm text-fox-faint mt-3">Loading topology from fox-agentd…</p>}
+            {!introLoading && introWf && introLayout && (
+              <>
+                <TopologyGraph wf={introWf} withOverlay={false} />
+                <p className="text-xs font-mono text-fox-muted mt-1">{flowChain}{introWf.nodes.length > 8 ? " → …" : ""}</p>
+                <div className="flex gap-1.5 flex-wrap mt-2 text-[11px]">
+                  {introCounts.map(([k, c]) => (
+                    <span key={k} className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{c}× {k}</span>
+                  ))}
+                  {introGates.map((g) => (
+                    <span key={g.id} className="rounded-full px-2 py-0.5 border font-mono" style={{ color: "#fbbf24", borderColor: "#fbbf24" }}>
+                      HITL {g.id}: {(g.approval_gate?.on_actions ?? []).join(", ")}
+                    </span>
+                  ))}
+                  {introModels.map((m) => (
+                    <span key={m} className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{m}</span>
+                  ))}
+                  <span className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{introWf.policy.network} · {introWf.policy.spectrum_level}</span>
+                  {introMesh && (
+                    <span className="rounded-full px-2 py-0.5 border font-mono" style={{ color: "#ff5347", borderColor: "#ff5347" }}>
+                      deliberation mesh — feedback loops (red dashed)
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-fox-faint mt-2">
+                  {introMesh
+                    ? "Mesh topology: nodes debate/feed back (red dashed edges) rather than running a linear DAG — this pattern deliberates in the agent-eval sim; the linear runner's formal gate rejects cycles by design."
+                    : introGates.length > 0
+                      ? "Linear flow with HITL gates: the run pauses at amber gate nodes for operator approval before proceeding."
+                      : "Linear DAG flow: trigger → agents/tools in authored order, no HITL gates in this topology."}
+                </p>
+                {isResearchCouncil && (
+                  <button onClick={() => { setIntroSample(null); onOpenResearch?.(); }}
+                    className="mt-3 text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1.5 hover:bg-fox-amber">
+                    🏛 View the live council deliberation (chaos → resolution) in Research →
+                  </button>
+                )}
+              </>
+            )}
+            {!introLoading && !introWf && (
+              <p className="text-sm text-fox-faint mt-3">Topology unavailable — fox-agentd offline or the sample workflow failed to load. The description above is from the vendored pack.</p>
+            )}
+            <div className="mt-3 flex gap-2">
+              <button onClick={() => { setIntroSample(null); void openInCanvas(introSample); }}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:border-fox-accent font-semibold">
+                Open in Canvas
+              </button>
+              <button onClick={() => setIntroSample(null)}
+                className="text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:bg-fox-high">
+                Close (Esc)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

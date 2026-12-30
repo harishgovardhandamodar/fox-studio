@@ -33,6 +33,19 @@ fi
 
 rustup target add "$TARGET"
 
+# macOS 26+ ld64 bug: the default linker emits dylibs with a mis-aligned
+# LINKEDIT string pool, which dyld rejects ("mis-aligned LINKEDIT string
+# pool") — every proc-macro .dylib then fails to dlopen (E0463). The
+# classic linker lays out LINKEDIT compatibly. Cargo only applies
+# RUSTFLAGS to proc-macro/build-script (host) units in a plain host
+# build, so pre-build with cargo below and let Tauri reuse the good
+# artifacts when bundling.
+MACOS_MAJOR="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
+if [[ "${MACOS_MAJOR:-0}" -ge 26 ]]; then
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-ld_classic"
+  echo "macOS $MACOS_MAJOR: using classic linker (RUSTFLAGS=$RUSTFLAGS)"
+fi
+
 cd "$UI_DIR"
 npm ci --no-audit --no-fund
 
@@ -47,16 +60,28 @@ if [[ ! -f "$TAURI_DIR/icons/icon.icns" ]]; then
   iconutil -c icns "$ICONSET" -o "$TAURI_DIR/icons/icon.icns"
 fi
 
+# Pre-build host artifacts with cargo so proc-macro dylibs are linked
+# with the classic linker (see above); `tauri build` then reuses them.
+(cd "$TAURI_DIR" && cargo build --release --bins --features tauri/custom-protocol)
+
+# On an arm64 host the host triple already is aarch64-apple-darwin;
+# passing --target would make cargo skip RUSTFLAGS for host units.
+TAURI_TARGET_ARGS=(--target "$TARGET")
+if [[ "$(uname -m)" == "arm64" ]]; then
+  TAURI_TARGET_ARGS=()
+fi
+
 # bundle.active, targets, icon, and minimumSystemVersion come from
 # tauri.macos.conf.json (merged automatically on macOS).
-npx tauri build --target "$TARGET"
+npx tauri build "${TAURI_TARGET_ARGS[@]}"
 
-BUNDLE_DIR="$TAURI_DIR/target/$TARGET/release/bundle"
+# Workspace builds land in $ROOT/target (fox-ui/src-tauri is a member of
+# the root workspace); look there and in the per-package dir just in case.
 echo
 echo "Built bundles:"
-find "$BUNDLE_DIR" -maxdepth 2 \( -name '*.app' -o -name '*.dmg' \) -print
+find "$ROOT/target" "$TAURI_DIR/target" -maxdepth 5 \( -name '*.app' -o -name '*.dmg' \) -print 2>/dev/null | sort -u
 
-APP="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+APP="$(find "$ROOT/target" "$TAURI_DIR/target" -maxdepth 6 -path '*bundle/macos/*.app' -print -quit 2>/dev/null || true)"
 if [[ -n "$APP" && -f "$APP/Contents/MacOS/fox-ui" ]]; then
   echo
   echo "Binary architecture: $(lipo -archs "$APP/Contents/MacOS/fox-ui")"

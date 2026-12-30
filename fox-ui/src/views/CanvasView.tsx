@@ -42,11 +42,12 @@ interface Props {
   onChange: (wf: AgentWorkflow) => void;
   onRun: () => void;
   runEvents?: RunEvent[];
+  theme?: "dark" | "light";
 }
 
 interface SavedEntry { stem: string; label: string; level: string }
 
-export default function CanvasView({ workflow, onChange, onRun, runEvents }: Props) {
+export default function CanvasView({ workflow, onChange, onRun, runEvents, theme = "dark" }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [yamlOpen, setYamlOpen] = useState(true);
   const [yamlText, setYamlText] = useState(() => stringifyYaml(workflow));
@@ -349,9 +350,9 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents }: Pro
             nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes}
             onConnect={onConnect} onNodesChange={onNodesChange}
             onNodeClick={(_, n) => setSelected(n.id)}
-            fitView colorMode="dark"
+            fitView colorMode={theme}
           >
-            <Background color="#3a2d24" />
+            <Background color="#8a7761" />
             <Controls />
           </ReactFlow>
         </div>

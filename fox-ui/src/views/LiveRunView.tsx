@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ShieldAlert, Check, X, Activity, History, Pause, Play } from "lucide-react";
+import { ShieldAlert, Check, X, Activity, History, Pause, Play, Brain } from "lucide-react";
 import type {
   AgentWorkflow, ApprovalRequest, RunEvent, Plane, WorkflowRunDetail, WorkflowRunSummary,
 } from "../types";
@@ -87,8 +87,8 @@ function Topology({ workflow, events }: { workflow: AgentWorkflow; events: RunEv
         return (
           <g key={id}>
             <rect x={p.x} y={p.y} width={W} height={H} rx="10"
-              fill="#2b211b" stroke={STATUS_COLORS[st]} strokeWidth={st === "running" ? 2.4 : 1.4} />
-            <text x={p.x + 14} y={p.y + 27} fill="#f7ead9" fontSize="15" fontWeight="600">{id}</text>
+              style={{ fill: "rgb(var(--fox-alt))" }} stroke={STATUS_COLORS[st]} strokeWidth={st === "running" ? 2.4 : 1.4} />
+            <text x={p.x + 14} y={p.y + 27} style={{ fill: "rgb(var(--fox-text))" }} fontSize="15" fontWeight="600">{id}</text>
             <text x={p.x + 14} y={p.y + 48} fill={STATUS_COLORS[st]} fontSize="12">
               {label(id)} · {st}
             </text>
@@ -265,6 +265,7 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
   const pending = approvals.filter((a) => a.status === "pending");
   const latestByNode = new Map<string, RunEvent>();
   for (const e of effectiveEvents) latestByNode.set(e.node_id, e);
+  const thinkingEvents = effectiveEvents.filter((e) => e.plane === "thinking");
 
   return (
     <div className="flex h-full">
@@ -354,6 +355,38 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
 
         <div className="px-4 py-2 border-b border-fox-border bg-fox-ink/40">
           <Topology workflow={effectiveWorkflow} events={effectiveEvents} />
+        </div>
+
+        {/* Thinking plane: one plan event per node (role+model routing).
+            Dev runner emits metadata only — no raw reasoning text. */}
+        <div className="px-4 py-2 border-b border-fox-border" style={{ background: "rgba(183,156,237,.07)" }}>
+          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+            <Brain size={14} style={{ color: PLANE_COLORS.thinking }} />
+            <h3 className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: PLANE_COLORS.thinking }}>
+              Thinking plane
+            </h3>
+            <span className="text-[11px] font-mono text-fox-muted">
+              {thinkingEvents.length} plan event{thinkingEvents.length === 1 ? "" : "s"}
+            </span>
+            <span className="flex-1" />
+            <span className="text-[11px] text-fox-faint">per-node role + model routing · use the “thinking” filter below to isolate in the stream</span>
+          </div>
+          {thinkingEvents.length === 0 ? (
+            <p className="text-xs text-fox-faint">
+              No thinking events yet — start a run from the Canvas (Run) and each node's plan event appears here.
+            </p>
+          ) : (
+            <div className="flex gap-1.5 flex-wrap">
+              {thinkingEvents.map((e, i) => (
+                <span key={i} className="text-[11px] bg-fox-alt border rounded-full px-2 py-0.5 font-mono"
+                  style={{ borderColor: PLANE_COLORS.thinking }} title={`${e.node_id} · ${e.ts}`}>
+                  <strong style={{ color: PLANE_COLORS.thinking }}>{e.node_id}</strong>{" "}
+                  <span className="text-fox-text">{e.message}</span>{" "}
+                  <span className="text-fox-faint">{e.ts.slice(11, 19)}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {nodeDurations.length > 0 && (

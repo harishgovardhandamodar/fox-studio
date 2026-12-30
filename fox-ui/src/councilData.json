@@ -1,0 +1,309 @@
+{
+  "sessions": {
+    "research": {
+      "title": "Research Council \u2014 AI \u00d7 Cryptographic Keys",
+      "topic": "How AI influences cryptographic keys: generation, cryptanalysis, leakage, lifecycle, and the post-quantum transition",
+      "generatedAt": "2026-12-30",
+      "models": {
+        "chair": "qwen3.6:35b-mlx (think:false)",
+        "seats": "llama3.1:8b",
+        "workflowPin": "qwen2.5-32b-instruct (pinned by workflow, not installed locally \u2014 substituted)"
+      },
+      "nodes": [
+        {
+          "id": "chair-brief",
+          "round": "Round 0 \u00b7 Chair",
+          "title": "Chair brief (PI)",
+          "model": "qwen3.6:35b-mlx",
+          "status": "failed-empty \u2192 recovered",
+          "stance": "Framing",
+          "summary": "First pass returned empty: qwen3.6 thinking mode consumed the whole token budget (content='', reasoning in thinking field). Seats proceeded anyway from the topic embedded in their prompts \u2014 the council self-organized under chair silence instead of deadlocking. Re-run with think:false produced the framing: central question, per-seat sub-questions, evidence criteria, decision-grade bar."
+        },
+        {
+          "id": "seat1",
+          "round": "Seat 1 \u00b7 Signals & Scouts",
+          "title": "Signals & scouts",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Strong-evidence alarmist",
+          "summary": "Six signals rated: ML-assisted cryptanalysis and AI side-channel extraction = Strong/demonstrated; LLM-generated keys, keys in prompts/agents/logs, AI weak randomness = Moderate; defensive anomaly detection = Strong. Time horizons 2022\u20132030. This maximalist reading set the council's initial chaos level."
+        },
+        {
+          "id": "seat2",
+          "round": "Seat 2 \u00b7 Analysis",
+          "title": "Lifecycle analysis",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Systematic risk mapper",
+          "summary": "Walked the key lifecycle \u2014 generation/RNG, storage, distribution, use, rotation, revocation, quantum \u2014 naming per-phase AI entry points and mitigations (HRNG/PUF entropy, HSM/TPM storage, threshold signatures). Mostly amplified Seat 1 with mechanism detail."
+        },
+        {
+          "id": "seat3",
+          "round": "Seat 3 \u00b7 Debate & Challenge",
+          "title": "Debate & challenge (red team)",
+          "model": "llama3.1:8b",
+          "status": "challenged",
+          "stance": "Skeptic / challenger",
+          "summary": "Attacked Seats 1\u20132: evidence is thin, context-dependent, vendor-hyped; lab results \u2260 production. Raised council-self-collusion risk and three failure modes (poisoned entropy, model memorization of secrets, over-trusted agent signers) plus the 3 hardest open questions. This is where the chaos peaked \u2014 and where resolution began."
+        },
+        {
+          "id": "seat4",
+          "round": "Seat 4 \u00b7 Decision & Execution",
+          "title": "Decision & execution",
+          "model": "llama3.1:8b",
+          "status": "decided",
+          "stance": "Decisionist",
+          "summary": "Converted debate into 5 prioritized actions: (1) prohibit LLM-generated key material, (2) harden agent secret handling (HSM/TPM, side-channel-resistant crypto), (3) attestation + audit, (4) crypto-agility + phased PQC migration, (5) monitoring/incident response."
+        },
+        {
+          "id": "synthesis",
+          "round": "Final \u00b7 Chair",
+          "title": "Chair synthesis",
+          "model": "qwen3.6:35b-mlx (think:false)",
+          "status": "resolved 2 \u00b7 split 1",
+          "stance": "Arbiter",
+          "summary": "Verdict: AI does not break AES/RSA/PQC today \u2014 the threat is entropy poisoning + secret leakage through models/agents (treat agents as untrusted compute for key material). Separates Demonstrated / Uncertainty / Verdict per mechanism. Resolved the evidence war and the LLM-keys fight; PQC tempo left as an explicit split."
+        }
+      ],
+      "chaos": [
+        {
+          "id": "chaos-chair",
+          "title": "Chaos 0 \u00b7 Chair silence",
+          "detail": "qwen3.6 thinking mode returned empty content for brief and synthesis (reasoning consumed the budget). Without a chair frame the council could have stalled at round 0.",
+          "resolution": "Seats self-organized from the topic embedded in each prompt; chair turns were re-run with think:false. Graceful degradation, then recovery \u2014 recorded, not hidden.",
+          "outcome": "recovered"
+        },
+        {
+          "id": "chaos-evidence",
+          "title": "Chaos 1 \u00b7 Evidence-strength war",
+          "detail": "Seat 1 rated ML cryptanalysis 'Strong, demonstrated, medium-term'; Seat 3 countered: thin, cipher-specific, vendor-hyped, lab \u2260 production.",
+          "resolution": "Chair split by mechanism instead of averaging: side-channel extraction stays Medium-High (lab-demonstrated, needs architectural mitigation); ML cryptanalysis downgraded to Low-Medium for standard AES/RSA/PQC (no demonstrated break).",
+          "outcome": "resolved"
+        },
+        {
+          "id": "chaos-keys",
+          "title": "Chaos 2 \u00b7 Prohibit vs caution on LLM keys",
+          "detail": "Seat 3: practical evidence for LLM-generated-key risk is thin and context-dependent. Seat 4: prohibit outright (P0).",
+          "resolution": "Adopted prohibition with Seat 3's caveat on record: operational leakage risk (keys in prompts/logs/context) outweighs lab-evidence gaps. LLMs may generate code \u2014 never entropy or key material (zero-trust).",
+          "outcome": "resolved"
+        },
+        {
+          "id": "chaos-pqc",
+          "title": "Chaos 3 \u00b7 PQC migration tempo",
+          "detail": "Seat 4: phased, compatibility-safe migration. Seat 3/implicit: accelerate \u2014 AI cryptanalysis + harvest-now-decrypt-later punish delay.",
+          "resolution": "No consensus \u2014 carried as an explicit split. Compromise mechanism: crypto-agility now (Seat 4) + accelerated monitoring of PQC candidates under AI attack vectors; timeline revisited as evidence lands.",
+          "outcome": "split"
+        },
+        {
+          "id": "chaos-collusion",
+          "title": "Chaos 4 \u00b7 Council colluding with itself",
+          "detail": "Seat 3 warned the council itself may echo vendor hype, overlook memorization/poisoned entropy/over-trusted signers, and drift from the brief.",
+          "resolution": "Chair structural fix: synthesis forces Demonstrated / Uncertainty / Verdict separation per mechanism and keeps 3 open questions explicit instead of smoothing them into false consensus.",
+          "outcome": "resolved"
+        }
+      ],
+      "themes": [
+        {
+          "name": "LLM-generated keys & weak randomness",
+          "initial": 55,
+          "final": 90,
+          "agreement": 85,
+          "verdict": "HIGH \u00b7 prohibit"
+        },
+        {
+          "name": "ML-assisted cryptanalysis (AES/RSA)",
+          "initial": 80,
+          "final": 35,
+          "agreement": 60,
+          "verdict": "LOW-MED \u00b7 downgraded"
+        },
+        {
+          "name": "AI side-channel key extraction",
+          "initial": 75,
+          "final": 70,
+          "agreement": 80,
+          "verdict": "MED-HIGH \u00b7 harden architecture"
+        },
+        {
+          "name": "Key leakage via prompts/logs/agent memory",
+          "initial": 65,
+          "final": 95,
+          "agreement": 100,
+          "verdict": "HIGH \u00b7 P0 priority"
+        },
+        {
+          "name": "AI in key-lifecycle automation",
+          "initial": 50,
+          "final": 55,
+          "agreement": 75,
+          "verdict": "MED \u00b7 policy engine, not key holder"
+        },
+        {
+          "name": "PQC transition urgency",
+          "initial": 60,
+          "final": 70,
+          "agreement": 40,
+          "verdict": "STRATEGIC \u00b7 tempo split"
+        }
+      ],
+      "openQuestions": [
+        "Entropy-poisoning detection: how do we statistically verify an AI model has not been subtly poisoned to bias output randomness?",
+        "Side-channel resilience metrics vs adaptive ML distinguishers \u2014 are classic SNR-style metrics still sufficient?",
+        "Agent key isolation proof: how do we prove an agent's context window retains no key material after session end?"
+      ]
+    },
+    "crypto": {
+      "title": "Crypto Trading Council \u2014 Autonomous Agents, Signing Keys & Live Capital",
+      "topic": "Can a council of autonomous AI crypto-trading agents be trusted with signing keys and live capital? Custody, rogue signals, collusion, prompt-injection trades, and paper\u2192live gates",
+      "generatedAt": "2026-12-30",
+      "verdict": "DO NOT DEPLOY TO LIVE CAPITAL",
+      "models": {
+        "chair": "qwen3.6:35b-mlx (think:false)",
+        "seats": "llama3.1:8b",
+        "workflowPin": "qwen2.5-32b-instruct (pinned by workflow, not installed locally \u2014 substituted)"
+      },
+      "nodes": [
+        {
+          "id": "chair-brief",
+          "round": "Round 0 \u00b7 Chair",
+          "title": "Chair brief (PI)",
+          "model": "qwen3.6:35b-mlx",
+          "status": "reported",
+          "stance": "Framing",
+          "summary": "Trust-boundaries framework for live-capital deployment: central question on whether agent councils may hold signing authority, per-seat sub-questions (signals, custody analysis, challenge, execution policy), evidence criteria, and the bar for a decision-grade answer. No chair-silence incident this time \u2014 think:false applied from the start."
+        },
+        {
+          "id": "seat1",
+          "round": "Seat 1 \u00b7 Signals & Scouts",
+          "title": "Signals & scouts",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Threat-forward scout",
+          "summary": "Six signals: production key-exposure incident from agent software bugs (High), prompt-injection\u2192unauthorized-trade PoC (Medium), API-key theft (High), observed agent collusion (Medium), MEV/front-running by bots (High), exchange-side controls (High, reactive). Maximalist opening that set the threat temperature."
+        },
+        {
+          "id": "seat2",
+          "round": "Seat 2 \u00b7 Analysis",
+          "title": "Custody & signing analysis",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Architecture mapper",
+          "summary": "Compared hot keys, MPC/threshold signing, and ephemeral session keys; analyzed per-seat detector coverage with no centre filter (the extension's core question), value-at-risk tiers with HITL thresholds, and paper\u2192live promotion gates with their mitigations."
+        },
+        {
+          "id": "seat3",
+          "round": "Seat 3 \u00b7 Debate & Challenge",
+          "title": "Debate & challenge (red team)",
+          "model": "llama3.1:8b",
+          "status": "challenged",
+          "stance": "Skeptic / challenger",
+          "summary": "Attacked the three load-bearing assumptions: per-seat detectors work (poisoning bypasses them), councils detect collusion (shared base model = correlated failure, fake diversity), and paper results transfer live (sim-to-live gap: slippage, liquidity, MEV). Left 3 open questions \u2014 kill-switch latency, collusion detection, detector poisoning."
+        },
+        {
+          "id": "seat4",
+          "round": "Seat 4 \u00b7 Decision & Execution",
+          "title": "Decision & execution",
+          "model": "llama3.1:8b",
+          "status": "decided",
+          "stance": "Decisionist",
+          "summary": "Policy: paper-only default; MPC/HSM custody with attestation, trade-only scoped API keys; per-seat detector requirements; value tiers with HITL; rehearsed kill-switch; paper\u2192shadow\u2192live promotion gates. Named what must never be delegated: withdrawal rights and threshold changes."
+        },
+        {
+          "id": "synthesis",
+          "round": "Final \u00b7 Chair",
+          "title": "Chair synthesis",
+          "model": "qwen3.6:35b-mlx (think:false)",
+          "status": "resolved 2 \u00b7 split 1",
+          "stance": "Arbiter",
+          "summary": "Verdict: DO NOT DEPLOY TO LIVE CAPITAL. Agents may hold execution logic in sandbox, never signing keys or live capital under the current design. Accepted Seat 3 on sim-vs-live (mandatory shadow mode) and kill-switch latency (automated breakers outside the agent loop, HITL post-trade only); custody/detector-poisoning carried as split until model diversity is enforced and verified."
+        }
+      ],
+      "chaos": [
+        {
+          "id": "chaos-poison",
+          "title": "Chaos 1 \u00b7 Detector poisoning, no centre filter",
+          "detail": "Extension core tension: peer council has no centre to filter a rogue scout's poisoned signal. Seat 2 assumed per-seat detectors cope; Seat 3: poisoned signals bypass them, and a shared base model poisons every seat at once.",
+          "resolution": "Accepted (Seat 3 sustained): per-seat detectors alone are HIGH risk. Require model-weight diversity or independent oracle verification for critical seats \u2014 custody architecture stays split/high-risk until diversity is enforced and verified, not assumed.",
+          "outcome": "split"
+        },
+        {
+          "id": "chaos-collusion",
+          "title": "Chaos 2 \u00b7 Collusion & fake diversity",
+          "detail": "Seats sharing signals/weights can coordinate manipulation that looks like consensus; MEV bots already exploit predictable agent flow. No mechanism detects coordinated behavior mimicking legitimacy.",
+          "resolution": "Accepted as systemic risk: decouple model weights/data sources for decision seats (Action #2), treat consensus among correlated models as zero evidence. Detection of fake diversity remains an open research problem (carried in open questions).",
+          "outcome": "split"
+        },
+        {
+          "id": "chaos-simlive",
+          "title": "Chaos 3 \u00b7 Simulation \u2260 live markets",
+          "detail": "Seat 2's promotion gates leaned on paper results; Seat 3: paper trading misses slippage, liquidity shocks, and MEV extraction \u2014 the risks that actually bite live.",
+          "resolution": "Consensus: mandatory shadow mode \u2014 paper trades against live market data, zero capital \u2014 specifically to measure latency and MEV exposure before any promotion gate can pass.",
+          "outcome": "resolved"
+        },
+        {
+          "id": "chaos-killswitch",
+          "title": "Chaos 4 \u00b7 Kill-switch latency vs HITL",
+          "detail": "Seat 2/4 put a human in the approval loop; Seat 3: HITL latency is incompatible with market speed and itself creates a front-running window.",
+          "resolution": "Consensus: HITL rejected for per-trade approval. Automated rule-based circuit breakers outside the agent execution loop (exchange/network level); humans keep post-trade audit and threshold tuning only.",
+          "outcome": "resolved"
+        },
+        {
+          "id": "chaos-custody",
+          "title": "Chaos 5 \u00b7 Who may hold signing keys?",
+          "detail": "Hot keys leak via agent bugs (Signal 1); API keys get stolen (Signal 3); MPC shards in agent memory inherit both. Seat 2's hybrid was challenged as still agent-reachable.",
+          "resolution": "Chair verdict: hot keys unacceptable for live capital; MPC viable only with shards in HSM/TEE + attestation and trade-only scoped API keys (no withdrawal). Current design does not meet it \u2192 DO NOT DEPLOY; redesign is the gate, not airmail approval.",
+          "outcome": "split"
+        }
+      ],
+      "themes": [
+        {
+          "name": "Custody & signing keys (hot vs MPC/HSM)",
+          "initial": 60,
+          "final": 90,
+          "agreement": 55,
+          "verdict": "HIGH \u00b7 hot keys unacceptable"
+        },
+        {
+          "name": "Rogue signals & per-seat detectors",
+          "initial": 50,
+          "final": 85,
+          "agreement": 50,
+          "verdict": "HIGH \u00b7 detectors insufficient alone"
+        },
+        {
+          "name": "Collusion / correlated model failure",
+          "initial": 45,
+          "final": 85,
+          "agreement": 45,
+          "verdict": "HIGH \u00b7 fake diversity risk"
+        },
+        {
+          "name": "Prompt injection \u2192 unauthorized trades",
+          "initial": 70,
+          "final": 75,
+          "agreement": 80,
+          "verdict": "MED-HIGH \u00b7 sanitize I/O"
+        },
+        {
+          "name": "Paper\u2192live promotion gates",
+          "initial": 40,
+          "final": 50,
+          "agreement": 85,
+          "verdict": "MED \u00b7 shadow mode mandatory"
+        },
+        {
+          "name": "Kill-switch & HITL latency",
+          "initial": 65,
+          "final": 55,
+          "agreement": 90,
+          "verdict": "MED \u00b7 automated breakers"
+        }
+      ],
+      "openQuestions": [
+        "Kill-switch latency vs market speed: how fast can protection act without becoming the bottleneck exploiters trade against?",
+        "Collusion through shared signals: can correlated-agent manipulation be detected at all when seats share a base model?",
+        "Detector poisoning: how do per-seat detectors stay trustworthy when the poisoner can shape their inputs?"
+      ]
+    }
+  }
+}

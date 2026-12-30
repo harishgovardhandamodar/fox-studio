@@ -1,36 +1,41 @@
 /** @type {import('tailwindcss').Config} */
+// Fox palette as CSS variables (RGB triples) so the studio-level
+// dark/light toggle only flips `:root[data-theme]` in styles.css.
+// Semantic colors (accent/ember/success/danger/…) intentionally stay
+// constant across themes; surfaces/text/borders flip.
+const v = (name) => `rgb(var(--fox-${name}) / <alpha-value>)`;
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
         fox: {
-          ink: "#171310",
-          surface: "#211a16",
-          alt: "#2b211b",
-          high: "#3a2d24",
-          accent: "#ff7a29",
-          deep: "#e85d0c",
-          amber: "#ffb43a",
-          cream: "#fff1e0",
-          text: "#f7ead9",
-          muted: "#b8a48d",
-          faint: "#8a7761",
-          border: "#4a3a2c",
-          success: "#8fbf6f",
-          danger: "#ff5347",
+          ink: v("ink"),
+          surface: v("surface"),
+          alt: v("alt"),
+          high: v("high"),
+          accent: v("accent"),
+          deep: v("deep"),
+          amber: v("amber"),
+          cream: v("cream"),
+          text: v("text"),
+          muted: v("muted"),
+          faint: v("faint"),
+          border: v("border"),
+          success: v("success"),
+          danger: v("danger"),
           // Ember Den tokens (spec v2.0)
-          ember: "#ff7a29",
-          emberglow: "#ff9a5c",
-          emberdeep: "#c45a10",
-          ink950: "#0a0908",
-          ink900: "#141210",
-          ink800: "#1f1c19",
-          ink700: "#2d2926",
-          trust: "#4ade80",
-          warn: "#fbbf24",
-          info: "#60a5fa",
-          violet: "#a78bfa",
+          ember: v("ember"),
+          emberglow: v("emberglow"),
+          emberdeep: v("emberdeep"),
+          ink950: v("ink950"),
+          ink900: v("ink900"),
+          ink800: v("ink800"),
+          ink700: v("ink700"),
+          trust: v("trust"),
+          warn: v("warn"),
+          info: v("info"),
+          violet: v("violet"),
         },
       },
     },
