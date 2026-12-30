@@ -209,6 +209,29 @@ fn load_json<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_str(&std::fs::read_to_string(state_file(name)).ok()?).ok()
 }
 
+fn load_approvals() -> HashMap<String, ApprovalRequest> {
+    let mut m = load_json::<HashMap<String, ApprovalRequest>>("approvals").unwrap_or_default();
+    for v in m.values_mut() {
+        if v.status == ApprovalStatus::Pending { v.status = ApprovalStatus::Expired; }
+    }
+    if m.len() > 500 {
+        let mut items: Vec<(String, ApprovalRequest)> = m.into_iter().collect();
+        items.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+        items.truncate(500);
+        m = items.into_iter().collect();
+    }
+    m
+}
+
+fn load_capped<T: serde::Serialize + serde::de::DeserializeOwned>(name: &str, cap: usize, ts: impl Fn(&T) -> &str) -> Vec<T> {
+    let mut v = load_json::<Vec<T>>(name).unwrap_or_default();
+    if v.len() > cap {
+        v.sort_by(|a, b| ts(b).cmp(ts(a)));
+        v.truncate(cap);
+    }
+    v
+}
+
 fn router_url() -> String {
     std::env::var("FOX_ROUTER_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into())
 }
@@ -298,6 +321,35 @@ async fn setup_status(State(state): State<AppState>) -> Json<Value> {
     push("eval packs", if packs_ok { "ok" } else { "warn" },
         if packs_ok { "found".into() } else { "not found".into() },
         if packs_ok { None } else { Some("set FOX_EVAL_PACKS_DIR=<fox-os>/examples/eval-packs".into()) });
+    if std::env::var("FOX_AGENTD_TOKEN").map(|v| !v.is_empty()).unwrap_or(false) {
+        push("agentd auth token", "ok", "set — mutating/SSE endpoints protected".into(), None);
+    } else {
+        push("agentd auth token", "warn", "unset — open loopback (dev default)".into(),
+            Some("set FOX_AGENTD_TOKEN in the plist and paste it into the sidebar footer field".into()));
+    }
+    if std::env::var("FOX_ARCHIVE_KEY").map(|v| !v.is_empty()).unwrap_or(false)
+        || std::env::var("FOX_ARCHIVE_KEY_FILE").map(|f| std::path::Path::new(&f).exists()).unwrap_or(false) {
+        push("archive signing", "ok", "FOX_ARCHIVE_KEY set — entries HMAC-signed".into(), None);
+    } else {
+        push("archive signing", "warn", "off — archive entries unsigned".into(),
+            Some("generate ~/.local/share/fox/archive.key (openssl rand -hex 32) and set FOX_ARCHIVE_KEY from it in the plist".into()));
+    }
+    let kc = std::env::var("FOX_MEMORY_KEYCHAIN_SERVICE").map(|v| !v.is_empty()).unwrap_or(false);
+    let kf = std::env::var("FOX_MEMORY_MASTER_KEY_FILE").map(|v| !v.is_empty()).unwrap_or(false);
+    if kc && kf {
+        push("memory master key", "warn", "Keychain set but plaintext key file fallback also present".into(),
+            Some("after verifying keychain recovery (scripts/memory_keychain.sh check), remove FOX_MEMORY_MASTER_KEY_FILE from the plist".into()));
+    } else if kc {
+        push("memory master key", "ok", "Keychain-backed (no plaintext file env)".into(), None);
+    }
+    // Dashboard operator-token probe: /api/monitor/stream checks the
+    // operator token before agent lookup (401 = configured, 400 = unset).
+    match state.client.get("http://127.0.0.1:5176/api/monitor/stream").timeout(Duration::from_secs(2)).send().await {
+        Ok(r) if r.status() == 401 => push("dashboard operator token", "ok", "configured (401 without token)".into(), None),
+        Ok(r) => push("dashboard operator token", "warn", format!("unset (probe HTTP {})", r.status()),
+            Some("set OPERATOR_TOKEN in the evaldash plist env if the dashboard is ever exposed beyond loopback".into())),
+        Err(_) => {}
+    }
     let live = format!("{:?}", state.kill_driver.mode()).to_ascii_lowercase().contains("live");
     push("enforcement drivers", if live { "ok" } else { "warn" },
         format!("kill={} snapshots={}", if live { "live" } else { "dry_run" }, state.snapshot_driver.kind().as_str()),
@@ -2851,8 +2903,14 @@ fn run_lab_py(script: &str, payload: &Value) -> Result<Value, (StatusCode, Json<
         Json(json!({"error": "fox-os python package not found (set FOX_OS_LIB)"})),
     ))?;
     let mut cmd = std::process::Command::new("python3");
-    cmd.env("PYTHONPATH", &lib)
-        .arg("-c").arg(script)
+    cmd.env("PYTHONPATH", &lib);
+    if let Ok(kf) = std::env::var("FOX_ARCHIVE_KEY_FILE") {
+        if let Ok(key) = std::fs::read_to_string(&kf) {
+            let key = key.trim();
+            if !key.is_empty() { cmd.env("FOX_ARCHIVE_KEY", key); }
+        }
+    }
+    cmd.arg("-c").arg(script)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -3251,18 +3309,22 @@ struct LogEntry {
 struct LogState {
     entries: Arc<std::sync::Mutex<std::collections::VecDeque<LogEntry>>>,
     partial: Arc<std::sync::Mutex<String>>,
+    log_file: std::sync::Mutex<Option<std::fs::File>>,
 }
 
 static LOG_STATE: std::sync::OnceLock<Arc<LogState>> = std::sync::OnceLock::new();
 
 fn logs_file() -> PathBuf { state_dir("logs.jsonl") }
 
-fn append_log_line(line: &str) {
+fn append_log_line(state: &LogState, line: &str) {
     use std::io::Write as _;
-    let p = logs_file();
-    if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-        let _ = writeln!(f, "{line}");
+    if let Ok(mut guard) = state.log_file.lock() {
+        if guard.is_none() {
+            let p = logs_file();
+            if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
+            *guard = std::fs::OpenOptions::new().create(true).append(true).open(&p).ok();
+        }
+        if let Some(f) = guard.as_mut() { let _ = writeln!(f, "{line}"); }
     }
 }
 
@@ -3331,7 +3393,7 @@ impl std::io::Write for CaptureWriter {
                     message: line,
                 };
                 if let Ok(line) = serde_json::to_string(&entry) {
-                    append_log_line(&line);
+                    append_log_line(&self.0, &line);
                 }
                 entries.push_back(entry);
                 while entries.len() > 1000 { entries.pop_front(); }
@@ -3403,13 +3465,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         started: std::time::Instant::now(),
         events: tx,
-        approvals: Arc::new(Mutex::new(
-            load_json::<HashMap<String, ApprovalRequest>>("approvals")
-                .map(|m| m.into_iter().map(|(k, mut v)| {
-                    if v.status == ApprovalStatus::Pending { v.status = ApprovalStatus::Expired; }
-                    (k, v)
-                }).collect())
-                .unwrap_or_default())),
+        approvals: Arc::new(Mutex::new(load_approvals())),
         approval_senders: Arc::new(Mutex::new(HashMap::new())),
         runs: Arc::new(std::sync::Mutex::new(load_persisted_runs())),
         pentest_tasks: Arc::new(std::sync::Mutex::new(load_persisted_tasks())),
@@ -3420,8 +3476,8 @@ async fn main() -> anyhow::Result<()> {
         kill_driver,
         wallets: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, ComputeWallet>>("wallets").unwrap_or_default())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
-        snapshots: Arc::new(std::sync::Mutex::new(load_json::<Vec<SnapshotRecord>>("snapshots").unwrap_or_default())),
-        rollbacks: Arc::new(std::sync::Mutex::new(load_json::<Vec<RollbackReport>>("rollbacks").unwrap_or_default())),
+        snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
+        rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),
         critic: Arc::new(CriticClient::from_env()?),
         critic_assessments: Arc::new(std::sync::Mutex::new(load_json::<Vec<CriticAssessment>>("critic_assessments").unwrap_or_default())),
         client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
