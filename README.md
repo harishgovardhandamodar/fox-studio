@@ -12,6 +12,14 @@ sibling checkout at `../fox-studio`.
 
 ## What's new
 
+### macOS Apple Silicon + Fox Lab (latest hardening round)
+- **Universal macOS app** (arm64 + x86_64 `.app`/`.dmg`, `UNIVERSAL=1 ./scripts/build-macos-arm64.sh`), ad-hoc signed locally; Developer ID signing/notarization scripted (`scripts/sign-and-notarize.sh`) + tag-triggered release CI; signed auto-update wired (keypair outside repo, secrets in CI).
+- **Setup & health card** (Den) diagnosing the five local processes (agentd, dashboard :5176, model router + pinned models, fox.memoryd, agent-eval) with remediation hints; opt-in agentd bearer token; Keychain-backed memory master key.
+- **Condition-aware runner**: edge conditions evaluate against caller input and structured data extracted mid-run; real `file_read` + airlock sanitize phases; macOS `sandbox-exec` confinement for command nodes.
+- **Fox Lab**: bench packs/compare/gyms, content-addressed archive (HMAC-signed), constitution evaluation + DPO export, GameLab sims, LongHorizon drift/checkpoints, publish bundles — bridged from fox-os libraries via `/api/lab/*`.
+- **Council runner**: research/crypto/finance/healthcare/legal deliberations run in-app (`POST /api/council/run`), persisted sessions, chaos→resolution visualization in Research.
+- **Native polish**: dark/light themes, HITL notifications, Alt+Space global palette, pattern topology explorer with zoom + expand overlay.
+
 ### AOS safety stack (branch `aos-srs-foundation`)
 - **Hash-chained audit ledger** — append-only SHA-256 chain; raw
   prompts/secrets can never be stored (hash-only `action_hash` + scrubbed
@@ -72,6 +80,8 @@ sibling checkout at `../fox-studio`.
 | Shared workflow schema + formal validation | `fox-core/` (`fox.os/v1alpha1`) |
 
 ## Screenshots
+
+> Captures below are from the Fox OS desktop ISO (Linux); the macOS universal build renders the same UI (dark/light themes). Fresh macOS captures pending.
 
 The Den — fleet overview on a quiet night (VM boot, desktop ISO):
 
@@ -154,6 +164,10 @@ cd fox-ui && npm ci
 cargo tauri dev                    # desktop window (needs webkit2gtk-4.1 etc.)
 cargo tauri build                  # release binary/bundles
 ```
+
+On Apple Silicon use `./scripts/build-macos-arm64.sh` (universal with
+`UNIVERSAL=1`; see [docs/MACOS.md](docs/MACOS.md) for launchd sidecars,
+Keychain memory keys, and troubleshooting).
 
 In Fox OS the desktop entry launches the Tauri binary (`fox-ui`); the
 image's primary path is web mode through fox-agentd.
