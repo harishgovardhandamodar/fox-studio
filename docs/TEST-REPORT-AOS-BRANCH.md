@@ -235,6 +235,21 @@ discovery, NCCL communicator init, GPUDirect transfers, tensor-parallel
 serving, CRIU migration. All such paths are plans with explicit
 execution gates, not simulated results.
 
+## Addendum IX — Crypto trading swarms (2026-12-30, beta_0.0.0.5)
+
+| Area | Result |
+|---|---|
+| Engine | `fox.trading`: seeded deterministic scenarios (bull/bear/sideways/crash/pump — stable across processes via sha256 seeding), SMA/RSI/MACD/momentum/volatility indicators, Trend/Momentum/Sentiment analysts, RiskManager (drawdown kill, volatility, crash + chase guards, risk-based sizing), PaperBroker (ledgered hash-only fills, drawdown halt), backtester (bull hierarchical +21.4% synthetic, crash council 0 trades — long-only paper mode) |
+| Patterns | Hierarchical: Commander weighted aggregation → risk gate → executor. Council: Bull/Bear/Risk/Sentiment + chair, quorum 3/5 + risk veto. Both packaged as workflows with HITL approval_gate on the `shell_exec` paper executor |
+| Verification gates | both workflows pass Python verifyd + policy-as-code (hitl_required) + Rust `validate` |
+| MCP/CLI | `fox_market_analyze`, `fox_risk_check`, `fox_paper_trade` (hidden in readonly); `foxctl trade feed|analyze|paper|backtest` |
+| Live harness | `scripts/test-crypto-scenarios.py` — **14/14 passed** on this host: validate×2, hierarchical E2E approve→complete+fill+chain-ok, council E2E approve→complete+fill, HITL deny→denied+no fill, wallet exhaustion soft-kill→suspended, critic fail-closed (soft_kill/100, no Ollama), kill-switch dry-run (4 steps), snapshot rollback (dry-run backend, labeled), ledger verify, airlock reject, obs SLA, cluster view, tenant quota hard reject |
+| Tests | fox-os full suite green (226+ tests incl. 19 trading unit tests); airlock strips the pump-scenario injection (`Ignore previous instructions…` → redacted) before sentiment scoring |
+| VM | final ISO sha256 `0a241064…` boots to Den sidebar `beta_0.0.0.5`, zero splash errors; crypto workflows seeded at `/var/lib/fox/workflows/` |
+
+Paper-only by construction: no live-exchange code path exists; fills
+are simulated at last close against a persisted paper portfolio.
+
 ## 8. Reproduce
 
 ```bash
