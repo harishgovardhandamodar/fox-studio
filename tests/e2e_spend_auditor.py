@@ -129,9 +129,9 @@ def main():
     try:
         with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=5) as resp:
             models = [m["name"] for m in json.loads(resp.read()).get("models", [])]
-        has8b = "llama3.2:8b" in models
-        record("P0 Environment", "local model router (Ollama :11434)", "PASS" if has8b else "WARN",
-               f"llama3.2:8b present={has8b}; llama3.1:8b={'llama3.1:8b' in models}; llama3.2:3b={'llama3.2:3b' in models}; total={len(models)} models")
+        pinned = [m for m in ["llama3.1:8b", "llama3.2:1b", "qwen3.6:35b-mlx"] if m in models]
+        record("P0 Environment", "local model router (Ollama :11434)", "PASS" if len(pinned) == 3 else "WARN",
+               f"pinned present={pinned}; total={len(models)} models")
     except Exception as e:
         record("P0 Environment", "local model router (Ollama :11434)", "FAIL", str(e))
     st, v = req("POST", "/api/aos/ledger/verify")

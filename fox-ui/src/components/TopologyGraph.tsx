@@ -73,7 +73,8 @@ export default function TopologyGraph({ wf, className = "w-full mt-2", withOverl
   const W = width + (hasRightArc ? 110 : 24);
 
   const svg = (
-    <svg viewBox={`0 0 ${W} ${height}`} className="w-full" preserveAspectRatio="xMidYMid meet">
+    <svg viewBox={`0 0 ${W} ${height}`} className="w-full" preserveAspectRatio="xMidYMid meet" role="img"
+      aria-label={`Topology of ${wf.metadata.name}: ${wf.nodes.length} nodes, ${wf.edges.length} edges`}>
       <defs>
         <marker id={`ta-${uid}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" style={{ fill: "rgb(var(--fox-faint))" }} />

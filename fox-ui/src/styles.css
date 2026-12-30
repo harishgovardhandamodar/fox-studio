@@ -37,6 +37,9 @@
   color-scheme: dark;
 }
 :root[data-theme="light"] {
+  /* Darker amber/warn so text in those hues stays legible on paper. */
+  --fox-amber: 181 100 12;
+  --fox-warn: 183 121 8;
   --fox-ink: 247 241 230;
   --fox-surface: 255 250 242;
   --fox-alt: 243 234 217;
@@ -52,6 +55,7 @@
 }
 
 html, body, #root { height: 100%; }
+:focus-visible { outline: 2px solid #ff7a29; outline-offset: 2px; }
 body {
   background: rgb(var(--fox-ink));
   color: rgb(var(--fox-text));

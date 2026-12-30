@@ -174,7 +174,8 @@ export default function DenView({
     if (!big) {
       const n = Math.max(1, list.length);
       return (
-        <svg viewBox={`0 0 ${S} ${H}`} className="w-full h-28 mt-1 cursor-zoom-in"
+        <svg viewBox={`0 0 ${S} ${H}`} className="w-full h-28 mt-1 cursor-zoom-in" role="img"
+          aria-label={`Swarm constellation (compact): ${list.length} active agents by state`}
           preserveAspectRatio="xMidYMid meet" onClick={() => setConstellationOpen(true)}>
           {list.map((a, i) => {
             const ang = (2 * Math.PI * i) / n - Math.PI / 2;
@@ -217,7 +218,8 @@ export default function DenView({
       placed.push(...items);
     });
     return (
-      <svg viewBox={`0 0 ${S} ${H}`} className="w-full max-h-[62vh]" preserveAspectRatio="xMidYMid meet">
+      <svg viewBox={`0 0 ${S} ${H}`} className="w-full max-h-[62vh]" preserveAspectRatio="xMidYMid meet" role="img"
+        aria-label={`Swarm constellation: ${list.length} agents in state rings (HITL innermost, killed outermost)`}>
         {placed.map(({ a, ringR, ang, labelAng, r }) => {
           const cx = cx0 + ringR * Math.cos(ang), cy = cy0 + ringR * Math.sin(ang);
           const lx = cx0 + (ringR + r + 16) * Math.cos(labelAng), ly = cy0 + (ringR + r + 16) * Math.sin(labelAng);

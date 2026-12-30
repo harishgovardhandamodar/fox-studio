@@ -261,7 +261,8 @@ function CouncilDeliberation() {
       </div>
       <p className="text-xs text-fox-muted">{data.topic}. Workflow pin {data.models.workflowPin}; council mesh rejected by the linear-runner formal gate (cycles) — deliberation run in council mode instead.</p>
 
-      <svg viewBox={`0 0 ${W} 232`} className="w-full" preserveAspectRatio="xMidYMid meet">
+      <svg viewBox={`0 0 ${W} 232`} className="w-full" preserveAspectRatio="xMidYMid meet" role="img"
+        aria-label="Council deliberation flow: chair brief, four seats, chair synthesis; seat-3 challenges seats 1 and 2">
         <defs>
           <marker id="council-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" style={{ fill: "rgb(var(--fox-faint))" }} />
