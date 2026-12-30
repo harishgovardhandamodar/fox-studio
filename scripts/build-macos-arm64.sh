@@ -77,6 +77,14 @@ print(f"classic-linker self-heal: removed {removed} unloadable dylib(s)")
 PYEOF
 fi
 
+# Updater artifacts are signed at build time; with a pubkey configured
+# Tauri fails without the private key. Reuse the local keypair if present
+# (CI passes TAURI_SIGNING_PRIVATE_KEY from secrets instead).
+if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" && -f "$HOME/.local/share/fox-studio/updater.key" ]]; then
+  export TAURI_SIGNING_PRIVATE_KEY="$HOME/.local/share/fox-studio/updater.key"
+  echo "Updater signing: using local key ~/.local/share/fox-studio/updater.key"
+fi
+
 cd "$UI_DIR"
 npm ci --no-audit --no-fund
 

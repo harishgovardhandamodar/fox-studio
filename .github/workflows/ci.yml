@@ -76,6 +76,27 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: UNIVERSAL=1 ./scripts/build-macos-arm64.sh
+      - name: Generate updater latest.json
+        run: |
+          python3 - <<'PYEOF'
+          import json, glob, datetime
+          sigs = glob.glob("target/**/fox-ui.app.tar.gz.sig", recursive=True)
+          if not sigs:
+              print("no updater signature artifact — skipping latest.json")
+              raise SystemExit(0)
+          sig = open(sigs[0]).read().strip()
+          url = f"https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/fox-ui.app.tar.gz"
+          entry = {"signature": sig, "url": url}
+          data = {
+              "version": "${{ github.ref_name }}".lstrip("v"),
+              "notes": "Fox Studio ${{ github.ref_name }}",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "platforms": {"darwin-aarch64": entry, "darwin-x86_64": entry},
+          }
+          out = "target/universal-apple-darwin/release/bundle/macos/latest.json"
+          json.dump(data, open(out, "w"), indent=2)
+          print("wrote", out)
+          PYEOF
       - name: Sign + notarize (only when secrets are configured)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
