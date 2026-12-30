@@ -712,6 +712,37 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Action, "execute", "running"));
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "output",
             message.chars().take(500).collect::<String>()));
+
+        // Constitution enforcement: evaluate compiled tripwires against
+        // this node's output; a violation aborts the run (denied).
+        if let Some(principles) = &wf.policy.constitution {
+            if !principles.is_empty() && !message.trim().is_empty() {
+                let payload = json!({
+                    "principles": serde_json::to_value(principles).unwrap_or(json!([])),
+                    "events": [{"text": message}],
+                });
+                let script = format!("{LAB_PREAMBLE} from fox.constitution import evaluate_constitution\n principles=[{{\"id\":str(x.get(\"id\",\"PRINCIPLE\")),\"text\":str(x.get(\"text\",\"\")),\"enforcement\":list(x.get(\"enforcement\",[\"critic\"])),\"weight\":float(x.get(\"weight\",1.0))}} for x in p.get(\"principles\",[])]\n print(json.dumps(evaluate_constitution(p.get(\"events\",[]), principles)))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+                match run_lab_py(&script, &payload) {
+                    Ok(v) => {
+                        let violations = v.get("violations").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                        if !violations.is_empty() {
+                            let ids: Vec<String> = violations.iter()
+                                .filter_map(|x| x.get("principle").and_then(|y| y.as_str()).map(str::to_string)).collect();
+                            state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "constitution_violation",
+                                format!("constitution violation(s) [{}] — run aborted", ids.join(", "))));
+                            state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                                format!("workflow {} denied by constitution at {}", wf.metadata.name, node.id)));
+                            state.record_status(&run_id, "denied");
+                            return;
+                        }
+                    }
+                    Err(_) => {
+                        state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "constitution_skipped",
+                            "constitution evaluation unavailable (fox-os lib missing?) — continuing".to_string()));
+                    }
+                }
+            }
+        }
     }
     state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_complete",
         format!("workflow {} complete", wf.metadata.name)));

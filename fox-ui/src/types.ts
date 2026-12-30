@@ -32,6 +32,7 @@ export interface AgentWorkflow {
     spectrum_level: SpectrumLevel;
     network: NetworkMode;
     eval_gate?: { require_preflight: boolean; block_on_silent_compromise?: boolean; max_privacy_risk_index?: number };
+    constitution?: { id: string; text: string; enforcement?: string[]; weight?: number }[];
   };
   nodes: WorkflowNode[];
   edges: { from: string; to: string; condition?: string }[];

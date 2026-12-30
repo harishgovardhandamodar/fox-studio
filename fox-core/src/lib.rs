@@ -153,7 +153,24 @@ pub struct Policy {
     pub network: NetworkMode,
     #[serde(default)]
     pub eval_gate: EvalGate,
+    /// Optional constitution principles enforced by the runner after
+    /// every node (fox.constitution tripwires; violation aborts the run).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constitution: Option<Vec<ConstitutionPrinciple>>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConstitutionPrinciple {
+    pub id: String,
+    pub text: String,
+    #[serde(default = "default_enforcement")]
+    pub enforcement: Vec<String>,
+    #[serde(default = "default_weight")]
+    pub weight: f64,
+}
+
+fn default_enforcement() -> Vec<String> { vec!["critic".to_string()] }
+fn default_weight() -> f64 { 1.0 }
 
 fn default_network() -> NetworkMode { NetworkMode::LanOnly }
 
@@ -593,7 +610,7 @@ pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
             tags: vec!["generated".into(), "palette".into()],
         },
         trigger,
-        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default() },
+        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None },
         nodes,
         edges,
     }
