@@ -2931,6 +2931,78 @@ async fn lab_longhorizon_analyze(Json(body): Json<Value>) -> Result<Json<Value>,
     Ok(Json(run_lab_py(&script, &body)?))
 }
 
+
+async fn lab_bench_compare(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.bench import compare_models\n rows=compare_models(p[\"pack_id\"], p.get(\"models\",[]), seed=int(p.get(\"seed\",42)))\n for r in rows:\n  eps=r.pop(\"episodes\",[]); r[\"episode_previews\"]=eps[:2]\n print(json.dumps({{\"rows\":rows}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_bench_gym(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let ws = state_dir("gym").join(body.get("name").and_then(|v| v.as_str()).unwrap_or("env")).to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.bench import load_gym\n print(json.dumps(load_gym(p[\"name\"], p[\"workspace\"])))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({"name": body.get("name"), "workspace": ws}))?))
+}
+
+async fn lab_constitution_dpo(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.constitution import export_dpo_pairs\n principles=[{{\"id\":str(x.get(\"id\",\"PRINCIPLE\")),\"text\":str(x.get(\"text\",\"\")),\"enforcement\":list(x.get(\"enforcement\",[\"critic\"])),\"weight\":float(x.get(\"weight\",1.0))}} for x in p.get(\"principles\",[])]\n print(json.dumps({{\"pairs\":export_dpo_pairs(p.get(\"events\",[]), principles)}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_longhorizon_checkpoint_save(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("checkpoints").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.longhorizon import save_checkpoint\n print(json.dumps(save_checkpoint(p[\"base\"], p.get(\"session_id\",\"lab-session\"), p.get(\"events\",[]), int(p.get(\"upto\",0)))))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(base);
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
+async fn lab_longhorizon_checkpoint_load(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("checkpoints");
+    let raw = body.get("path").and_then(|v| v.as_str()).unwrap_or("");
+    let canon_base = base.canonicalize().unwrap_or(base.clone());
+    let target = std::fs::canonicalize(raw).map_err(|_| (
+        StatusCode::BAD_REQUEST, Json(json!({"error": "checkpoint path not found"}))))?;
+    if !target.starts_with(&canon_base) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "checkpoint path must be under the checkpoints dir"}))));
+    }
+    let script = format!("{LAB_PREAMBLE} from fox.longhorizon import load_checkpoint\n print(json.dumps(load_checkpoint(p[\"path\"])))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({"path": target.to_string_lossy()}))?))
+}
+
+async fn lab_patterns(State(state): State<AppState>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let r = state.client.get("http://127.0.0.1:5176/api/patterns")
+        .timeout(Duration::from_secs(8)).send().await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"error": format!("agent-eval dashboard unreachable: {e}")})),
+            )
+        })?;
+    if !r.status().is_success() {
+        return Err((StatusCode::BAD_GATEWAY, Json(json!({"error": format!("dashboard patterns HTTP {}", r.status())}))));
+    }
+    let v: Value = r.json().await.map_err(|e| (
+        StatusCode::BAD_GATEWAY, Json(json!({"error": format!("dashboard patterns bad JSON: {e}")}))))?;
+    Ok(Json(v))
+}
+
+async fn lab_pattern_detail(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let url = format!("http://127.0.0.1:5176/api/patterns/{}", id);
+    let r = state.client.get(&url).timeout(Duration::from_secs(8)).send().await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"error": format!("agent-eval dashboard unreachable: {e}")})),
+            )
+        })?;
+    let status = r.status();
+    let v: Value = r.json().await.unwrap_or_else(|_| json!({"error": "dashboard returned non-JSON"}));
+    if !status.is_success() {
+        return Err((StatusCode::BAD_GATEWAY, Json(json!({"error": v}))));
+    }
+    Ok(Json(v))
+}
+
 async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let out_dir = state_dir("publish").to_string_lossy().into_owned();
     let script = format!("{LAB_PREAMBLE} from fox.publish import generate_paper\n from fox.archive import Archive\n from pathlib import Path\n entries=[]\n try:\n  entries=Archive(p[\"base\"]).list()[:20]\n except Exception:\n  pass\n generate_paper(p.get(\"results\",[]), p[\"out\"], archive_entries=entries, title=p.get(\"title\") or \"Agent Behavior on Fox OS\")\n out=Path(p[\"out\"])\n print(json.dumps({{\"out_dir\":str(out),\"files\":sorted(x.name for x in out.iterdir() if x.is_file()),\"main_tex_preview\":(out/\"main.tex\").read_text()[:4000] if (out/\"main.tex\").exists() else \"\"}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
@@ -2953,6 +3025,13 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/gamelab/simulate", post(lab_gamelab_simulate))
         .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
         .route("/api/lab/publish", post(lab_publish))
+        .route("/api/lab/bench/compare", post(lab_bench_compare))
+        .route("/api/lab/bench/gym", post(lab_bench_gym))
+        .route("/api/lab/constitution/dpo", post(lab_constitution_dpo))
+        .route("/api/lab/longhorizon/checkpoint", post(lab_longhorizon_checkpoint_save))
+        .route("/api/lab/longhorizon/checkpoint/load", post(lab_longhorizon_checkpoint_load))
+        .route("/api/lab/patterns", get(lab_patterns))
+        .route("/api/lab/patterns/{id}", get(lab_pattern_detail))
         .route("/api/metrics", get(metrics))
         .route("/api/agents", get(agents))
         .route("/api/logs", get(logs))

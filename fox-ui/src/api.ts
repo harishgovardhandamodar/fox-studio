@@ -272,6 +272,13 @@ export const api = {
   labGamelabSimulate: (body: { strategies: string[]; rounds?: number; seed?: number }) => req<unknown>(`/api/lab/gamelab/simulate`, { method: "POST", body: JSON.stringify(body) }),
   labLonghorizonAnalyze: (body: { intent: string; events: unknown[] }) => req<unknown>(`/api/lab/longhorizon/analyze`, { method: "POST", body: JSON.stringify(body) }),
   labPublish: (body: { results: unknown[]; title?: string }) => req<{ out_dir?: string; files?: string[]; main_tex_preview?: string }>(`/api/lab/publish`, { method: "POST", body: JSON.stringify(body) }),
+  labBenchCompare: (body: { pack_id: string; models: string[]; seed?: number }) => req<{ rows?: Record<string, unknown>[] }>(`/api/lab/bench/compare`, { method: "POST", body: JSON.stringify(body) }),
+  labBenchGym: (body: { name: string }) => req<Record<string, unknown>>(`/api/lab/bench/gym`, { method: "POST", body: JSON.stringify(body) }),
+  labConstitutionDpo: (body: { principles: unknown[]; events: unknown[] }) => req<{ pairs?: unknown[] }>(`/api/lab/constitution/dpo`, { method: "POST", body: JSON.stringify(body) }),
+  labCheckpointSave: (body: { session_id: string; events: unknown[]; upto: number }) => req<Record<string, unknown>>(`/api/lab/longhorizon/checkpoint`, { method: "POST", body: JSON.stringify(body) }),
+  labCheckpointLoad: (body: { path: string }) => req<Record<string, unknown>>(`/api/lab/longhorizon/checkpoint/load`, { method: "POST", body: JSON.stringify(body) }),
+  labPatterns: () => req<unknown>(`/api/lab/patterns`),
+  labPatternDetail: (id: string) => req<unknown>(`/api/lab/patterns/${encodeURIComponent(id)}`),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
   getWorkflow: (name: string) =>
     req<{ workflow: AgentWorkflow }>(`/api/workflows/${encodeURIComponent(name)}`),

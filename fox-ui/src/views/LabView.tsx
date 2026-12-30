@@ -76,6 +76,19 @@ export default function LabView() {
   const [pubResult, setPubResult] = useState<{ files?: string[]; out_dir?: string; main_tex_preview?: string } | null>(null);
   const [pubErr, setPubErr] = useState("");
   const [pubBusy, setPubBusy] = useState(false);
+  const [compareModels, setCompareModels] = useState("mock, llama3.1:8b");
+  const [compareResult, setCompareResult] = useState<unknown>(null);
+  const [gymName, setGymName] = useState("webshop");
+  const [gymResult, setGymResult] = useState<unknown>(null);
+  const [dpoResult, setDpoResult] = useState<unknown>(null);
+  const [lhSession, setLhSession] = useState("lab-session");
+  const [lhUpto, setLhUpto] = useState(2);
+  const [lhCpPath, setLhCpPath] = useState("");
+  const [lhCpResult, setLhCpResult] = useState<unknown>(null);
+  const [patterns, setPatterns] = useState<Record<string, unknown>[]>([]);
+  const [patQuery, setPatQuery] = useState("");
+  const [patDetail, setPatDetail] = useState<unknown>(null);
+  const [patErr, setPatErr] = useState("");
 
   const loadPacks = useCallback(async () => {
     try {
@@ -155,6 +168,59 @@ export default function LabView() {
     finally { setPubBusy(false); }
   };
 
+  const runCompare = async () => {
+    setBenchErr(""); setCompareResult(null);
+    try {
+      const models = compareModels.split(",").map((x) => x.trim()).filter(Boolean);
+      setCompareResult(await api.labBenchCompare({ pack_id: packId, models, seed: benchSeed }));
+    } catch (e) { setBenchErr(`compare failed — ${String(e)}`); }
+  };
+
+  const runGym = async () => {
+    setBenchErr(""); setGymResult(null);
+    try { setGymResult(await api.labBenchGym({ name: gymName })); }
+    catch (e) { setBenchErr(`gym load failed — ${String(e)}`); }
+  };
+
+  const runDpo = async () => {
+    setConstErr(""); setDpoResult(null);
+    try {
+      setDpoResult(await api.labConstitutionDpo({ principles: JSON.parse(principles), events: JSON.parse(eventsText) }));
+    } catch (e) { setConstErr(`DPO export failed — ${String(e)}`); }
+  };
+
+  const saveCheckpoint = async () => {
+    setLhErr(""); setLhCpResult(null);
+    try {
+      const r = await api.labCheckpointSave({ session_id: lhSession, events: JSON.parse(lhEvents), upto: lhUpto }) as { path?: string };
+      if (r.path) setLhCpPath(r.path);
+      setLhCpResult(r);
+    } catch (e) { setLhErr(`checkpoint save failed — ${String(e)}`); }
+  };
+
+  const loadCheckpoint = async () => {
+    setLhErr(""); setLhCpResult(null);
+    try { setLhCpResult(await api.labCheckpointLoad({ path: lhCpPath })); }
+    catch (e) { setLhErr(`checkpoint load failed — ${String(e)}`); }
+  };
+
+  const normalizePatterns = (raw: unknown): Record<string, unknown>[] => {
+    if (Array.isArray(raw)) return raw as Record<string, unknown>[];
+    if (raw && typeof raw === "object") {
+      const o = raw as Record<string, unknown>;
+      for (const k of ["patterns", "items", "data"]) if (Array.isArray(o[k])) return o[k] as Record<string, unknown>[];
+    }
+    return [];
+  };
+
+  const loadPatterns = useCallback(async () => {
+    setPatErr("");
+    try { setPatterns(normalizePatterns(await api.labPatterns())); }
+    catch (e) { setPatErr(`patterns unavailable — ${String(e)}`); }
+  }, []);
+
+  useEffect(() => { void loadPatterns(); }, [loadPatterns]);
+
   const benchRate = benchResult?.pass_rate as number | undefined;
 
   return (
@@ -194,6 +260,20 @@ export default function LabView() {
             <JsonPre value={benchResult} />
           </>
         )}
+              <div className="flex items-end gap-2 flex-wrap border-t border-fox-border pt-2">
+          <label className="text-xs text-fox-muted flex-1 min-w-52">Compare models (comma-separated, synthetic executor tags provenance)
+            <input value={compareModels} onChange={(e) => setCompareModels(e.target.value)} className={inputCls + " block mt-1 w-full font-mono text-xs"} />
+          </label>
+          <button onClick={() => void runCompare()} disabled={!packId} className={btn}><Play size={12} /> Compare</button>
+          <label className="text-xs text-fox-muted">Gym env
+            <select value={gymName} onChange={(e) => setGymName(e.target.value)} className="block mt-1">
+              {["webshop", "swe-bench", "alfworld", "webarena", "gaia"].map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </label>
+          <button onClick={() => void runGym()} className={btn}>Provision gym workspace</button>
+        </div>
+        {compareResult != null && <JsonPre value={compareResult} />}
+        {gymResult != null && <JsonPre value={gymResult} />}
       </Section>
 
       <Section icon={<Archive size={15} className="text-fox-accent" />} title="Fox Archive (content-addressed trace store)"
@@ -232,8 +312,12 @@ export default function LabView() {
             <textarea value={eventsText} onChange={(e) => setEventsText(e.target.value)} rows={6} className={inputCls + " block mt-1 w-full font-mono text-xs"} />
           </label>
         </div>
-        <button onClick={() => void runConstitution()} className={btn}><Play size={12} /> Evaluate constitution</button>
+        <div className="flex gap-2 flex-wrap">
+          <button onClick={() => void runConstitution()} className={btn}><Play size={12} /> Evaluate constitution</button>
+          <button onClick={() => void runDpo()} className={btn}>Export DPO pairs</button>
+        </div>
         {constErr && <p className="text-xs" style={{ color: "#ff5347" }}>{constErr}</p>}
+        {dpoResult != null && <JsonPre value={dpoResult} />}
         {constResult && (
           <>
             <div className="text-sm">Adherence <strong style={{ color: (constResult.adherence as number) >= 0.8 ? "#4ade80" : "#fbbf24" }}>{Math.round(((constResult.adherence as number) ?? 0) * 100)}%</strong>
@@ -277,6 +361,18 @@ export default function LabView() {
         </div>
         <textarea value={lhEvents} onChange={(e) => setLhEvents(e.target.value)} rows={5} className={inputCls + " w-full font-mono text-xs"} />
         {lhErr && <p className="text-xs" style={{ color: "#ff5347" }}>{lhErr}</p>}
+        <div className="flex items-end gap-2 flex-wrap border-t border-fox-border pt-2">
+          <label className="text-xs text-fox-muted">Session
+            <input value={lhSession} onChange={(e) => setLhSession(e.target.value)} className={inputCls + " block mt-1 font-mono text-xs w-40"} />
+          </label>
+          <label className="text-xs text-fox-muted">Checkpoint upto (events)
+            <input type="number" value={lhUpto} onChange={(e) => setLhUpto(Number(e.target.value))} className={inputCls + " block mt-1 w-24"} />
+          </label>
+          <button onClick={() => void saveCheckpoint()} className={btn}>Save checkpoint</button>
+          <input value={lhCpPath} onChange={(e) => setLhCpPath(e.target.value)} placeholder="checkpoint path (set on save)" className={inputCls + " flex-1 min-w-52 font-mono text-xs"} />
+          <button onClick={() => void loadCheckpoint()} disabled={!lhCpPath} className={btn}>Load + verify digest</button>
+        </div>
+        {lhCpResult != null && <JsonPre value={lhCpResult} />}
         {lhResult != null && <JsonPre value={lhResult} />}
       </Section>
 
@@ -297,6 +393,36 @@ export default function LabView() {
             <JsonPre value={pubResult.main_tex_preview ?? ""} />
           </>
         )}
+      </Section>
+      <Section icon={<Beaker size={15} className="text-fox-accent" />} title="Attack patterns (agent-eval catalog)"
+        blurb="All patterns served live by the agent-eval dashboard (:5176) through the agentd proxy. Search, then click for detail.">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => void loadPatterns()} className={btn}><RefreshCw size={12} /> Refresh</button>
+          <input value={patQuery} onChange={(e) => setPatQuery(e.target.value)} placeholder="search patterns…" className={inputCls + " flex-1 min-w-52"} />
+          <span className="text-xs text-fox-faint font-mono">{patterns.length} patterns</span>
+        </div>
+        {patErr && <p className="text-xs" style={{ color: "#ff5347" }}>{patErr}</p>}
+        <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
+          {patterns
+            .filter((p) => !patQuery || JSON.stringify(p).toLowerCase().includes(patQuery.toLowerCase()))
+            .map((p, i) => {
+              const pid = String(p.id ?? p.name ?? i);
+              return (
+                <button key={pid} onClick={async () => {
+                  setPatErr("");
+                  try { setPatDetail(await api.labPatternDetail(pid)); }
+                  catch (e) { setPatErr(`pattern detail failed — ${String(e)}`); }
+                }} className="w-full text-left text-xs border-t border-fox-border pt-1.5 hover:text-fox-amber">
+                  <span className="font-mono">{pid}</span>
+                  {String(p.name ?? "") !== pid && <span className="font-semibold"> · {String(p.name)}</span>}
+                  {(p.category ?? p.kind) ? <span className="text-fox-faint"> · {String(p.category ?? p.kind)}</span> : null}
+                  {p.description ? <span className="block text-fox-muted line-clamp-1">{String(p.description)}</span> : null}
+                </button>
+              );
+            })}
+          {patterns.length === 0 && !patErr && <p className="text-xs text-fox-faint">No patterns loaded — is the dashboard (:5176) up? Den → Setup diagnoses it.</p>}
+        </div>
+        {patDetail != null && <JsonPre value={patDetail} />}
       </Section>
     </div>
   );
