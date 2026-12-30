@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Microscope, Download, RefreshCw } from "lucide-react";
-import { api } from "../api";
+import { api, API_BASE, parseEvents } from "../api";
 import type { AgentWorkflow, EvalRunRecord, EvalSample, EvalSummary } from "../types";
 import councilData from "../councilData.json";
 import TopologyGraph, { layoutTopology } from "../components/TopologyGraph";
@@ -204,6 +204,10 @@ interface CouncilSessionData {
 }
 const SESSIONS = (councilData as unknown as { sessions: Record<string, CouncilSessionData> }).sessions;
 
+const SESSION_LABELS: Record<string, string> = {
+  research: "🔬 Research", crypto: "₿ Crypto Trading", finance: "💳 Finance",
+  healthcare: "🏥 Healthcare", legal: "⚖️ Legal",
+};
 const COUNCIL_OUTCOME: Record<string, string> = { resolved: "#4ade80", split: "#fbbf24", recovered: "#a78bfa" };
 const COUNCIL_NODE_STROKE: Record<string, string> = {
   "chair-brief": "#a78bfa", seat3: "#ff5347", synthesis: "#4ade80",
@@ -212,7 +216,7 @@ const COUNCIL_NODE_STROKE: Record<string, string> = {
 /** 🏛 Research council deliberation — how chaos was challenged and resolved
  *  (data: src/councilData.json, from the 2026-12-30 council session). */
 function CouncilDeliberation() {
-  const [sessionKey, setSessionKey] = useState<"research" | "crypto">("research");
+  const [sessionKey, setSessionKey] = useState<string>("research");
   const [liveSessions, setLiveSessions] = useState<Record<string, CouncilSessionData>>({});
   const [runTopic, setRunTopic] = useState("");
   const [runningCouncil, setRunningCouncil] = useState(false);
@@ -221,14 +225,58 @@ function CouncilDeliberation() {
   const [sel, setSel] = useState(data.nodes[0].id);
   useEffect(() => { setSel(data.nodes[0].id); }, [sessionKey]);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const [councilProgress, setCouncilProgress] = useState("");
+
+  // Reload the latest persisted session for this kind (if any) on switch.
+  useEffect(() => {
+    if (liveSessions[sessionKey]) return;
+    let alive = true;
+    const tok = localStorage.getItem("fox.token");
+    fetch(`${API_BASE}/api/council/sessions/${encodeURIComponent(sessionKey)}`, {
+      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+    }).then(async (r) => {
+      if (r.ok && alive) {
+        const d = (await r.json()) as CouncilSessionData;
+        setLiveSessions((m) => (m[sessionKey] ? m : { ...m, [sessionKey]: d }));
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey]);
+
+  // Live progress from the server-side deliberation (SSE broadcast).
+  useEffect(() => {
+    if (!runningCouncil) return;
+    const es = api.eventsSource();
+    es.onmessage = (e) => {
+      const ev = parseEvents(e);
+      if (ev && ev.run_id.startsWith("council-")) setCouncilProgress(ev.message);
+    };
+    return () => es.close();
+  }, [runningCouncil]);
+
   const runCouncil = async () => {
-    setRunningCouncil(true); setRunErr("");
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setRunningCouncil(true); setRunErr(""); setCouncilProgress("");
     try {
-      const r = await api.councilRun({ session: sessionKey, topic: runTopic.trim() || undefined }) as CouncilSessionData;
+      const tok = localStorage.getItem("fox.token");
+      const resp = await fetch(`${API_BASE}/api/council/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+        body: JSON.stringify({ session: sessionKey, topic: runTopic.trim() || undefined }),
+        signal: ac.signal,
+      });
+      if (!resp.ok) throw new Error(`${resp.status} council run failed`);
+      const r = (await resp.json()) as CouncilSessionData;
       setLiveSessions((m) => ({ ...m, [sessionKey]: r }));
       setSel("chair-brief");
-    } catch (e) { setRunErr(`council run failed — ${String(e)}`); }
-    finally { setRunningCouncil(false); }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setRunErr(`council run failed — ${String(e)}`);
+      else setRunErr("council run cancelled");
+    } finally { setRunningCouncil(false); }
   };
   const node = data.nodes.find((n) => n.id === sel) ?? data.nodes[0];
   const W = 920, nodeW = 134, nodeH = 86, y = 92;
@@ -236,9 +284,13 @@ function CouncilDeliberation() {
   const cx = (i: number) => xs[i] + nodeW / 2;
   return (
     <section className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-3">
-      <div className="flex rounded-lg border border-fox-border overflow-hidden text-xs font-semibold w-fit">
-        <button onClick={() => setSessionKey("research")} className={`px-3 py-1.5 ${sessionKey === "research" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>🔬 Research Council — AI × Keys</button>
-        <button onClick={() => setSessionKey("crypto")} className={`px-3 py-1.5 ${sessionKey === "crypto" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>₿ Crypto Trading Council</button>
+      <div className="flex rounded-lg border border-fox-border overflow-hidden text-xs font-semibold w-fit flex-wrap">
+        {Object.keys(SESSIONS).map((k) => (
+          <button key={k} onClick={() => setSessionKey(k)}
+            className={`px-3 py-1.5 ${sessionKey === k ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>
+            {SESSION_LABELS[k] ?? k} Council
+          </button>
+        ))}
       </div>
       <div className="flex items-end gap-2 flex-wrap">
         <input value={runTopic} onChange={(e) => setRunTopic(e.target.value)}
@@ -247,9 +299,16 @@ function CouncilDeliberation() {
           className="text-xs bg-fox-accent text-black font-semibold rounded px-3 py-1.5 hover:bg-fox-amber disabled:opacity-50">
           🏛 {runningCouncil ? "Council deliberating…" : "Run council"}
         </button>
-        {liveSessions[sessionKey] && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(74,222,128,.18)", color: "#4ade80" }}>LIVE RUN (in-memory)</span>}
+        {runningCouncil && (
+          <button onClick={() => abortRef.current?.abort()}
+            className="text-xs bg-fox-alt border border-fox-border rounded px-3 py-1.5 hover:border-fox-danger" style={{ color: "#ff5347" }}>
+            Cancel
+          </button>
+        )}
+        {liveSessions[sessionKey] && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(74,222,128,.18)", color: "#4ade80" }}>LIVE RUN (persisted)</span>}
       </div>
       {runErr && <p className="text-xs" style={{ color: "#ff5347" }}>{runErr}</p>}
+      {runningCouncil && councilProgress && <p className="text-xs text-fox-amber font-mono">{councilProgress}</p>}
       <div className="flex items-center gap-2 flex-wrap">
         <h3 className="font-semibold text-sm">🏛 {data.title}</h3>
         {data.verdict && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(255,83,71,.18)", color: "#ff5347" }}>{data.verdict}</span>}

@@ -3118,18 +3118,25 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     let seat_model = std::env::var("COUNCIL_SEAT_MODEL").unwrap_or_else(|_| "llama3.1:8b".to_string());
     let guard = "You are a member of a research council. Be precise, evidence-oriented, flag uncertainty. Defensive security research only.";
     let client = &state.client;
+    let run_id_c = format!("council-{}", chrono::Utc::now().format("%Y%m%d%H%M%S"));
     let err = |e: String| (StatusCode::BAD_GATEWAY, Json(json!({"error": e})));
 
+    state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "chair framing…"));
     let brief = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI)."),
         &format!("Frame a deep-analysis research question for a council. Topic: {topic}\n\nOutput: (1) the precise central question, (2) sub-questions for signals/analysis/challenge/execution seats, (3) evidence-quality criteria, (4) what a decision-grade conclusion must contain. Concise, structured.")).await.map_err(err)?;
+    state.emit(fox_core::RunEvent::new(&run_id_c, "seat-1", fox_core::Plane::Control, "council_progress", "seat-1 signals…"));
     let s1 = council_chat(client, &seat_model, &format!("{guard} You are seat-1: signals & scouts."),
         &format!("Council topic: {topic}\n\nChair brief:\n{}\n\nAs signals scout: strongest current signals with evidence strength and time horizon per signal; flag hype vs demonstrated results.", trunc(&brief, 2500))).await.map_err(err)?;
+    state.emit(fox_core::RunEvent::new(&run_id_c, "seat-2", fox_core::Plane::Control, "council_progress", "seat-2 analysis…"));
     let s2 = council_chat(client, &seat_model, &format!("{guard} You are seat-2: analysis."),
         &format!("Council topic: {topic}\n\nSeat-1 (signals):\n{}\n\nAs analyst: structure mechanisms/lifecycle phases, per-phase risks and mitigations. Be specific about mechanisms.", trunc(&s1, 3000))).await.map_err(err)?;
+    state.emit(fox_core::RunEvent::new(&run_id_c, "seat-3", fox_core::Plane::Control, "council_progress", "seat-3 debate…"));
     let s3 = council_chat(client, &seat_model, &format!("{guard} You are seat-3: debate & challenge (red team)."),
         &format!("Council topic: {topic}\n\nSeat-1:\n{}\n\nSeat-2:\n{}\n\nAs challenger: attack emerging assumptions — thin evidence, hype, correlated failure, council collusion risk. End with the 3 hardest open questions.", trunc(&s1, 2500), trunc(&s2, 2500))).await.map_err(err)?;
+    state.emit(fox_core::RunEvent::new(&run_id_c, "seat-4", fox_core::Plane::Control, "council_progress", "seat-4 decision…"));
     let s4 = council_chat(client, &seat_model, &format!("{guard} You are seat-4: decision & execution."),
         &format!("Council topic: {topic}\n\nSeat-2 (analysis):\n{}\n\nSeat-3 (challenge):\n{}\n\nAs decision seat: prioritized actionable recommendations ordered by risk reduction per effort; name what must never be delegated.", trunc(&s2, 2500), trunc(&s3, 2500))).await.map_err(err)?;
+    state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "chair synthesis…"));
     let synth = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI) synthesizing."),
         &format!("Topic: {topic}\n\n--- SEAT-1 SIGNALS ---\n{}\n\n--- SEAT-2 ANALYSIS ---\n{}\n\n--- SEAT-3 CHALLENGE ---\n{}\n\n--- SEAT-4 DECISION ---\n{}\n\nWrite the final synthesis: executive answer, mechanism findings with verdicts, explicit debate-resolution section (resolved vs split vs open), prioritized actions; separate demonstrated capability from speculation. THEN output one JSON code block {{\"verdict\": \"optional short verdict\", \"chaos\": [{{\"id\",\"title\",\"detail\",\"resolution\",\"outcome\":\"resolved|split|recovered\"}}], \"themes\": [{{\"name\",\"initial\":0-100,\"final\":0-100,\"agreement\":0-100,\"verdict\":string}}], \"openQuestions\": [string]}} summarizing how the council resolved its chaos and debates.",
             trunc(&s1, 3200), trunc(&s2, 3200), trunc(&s3, 3200), trunc(&s4, 3200))).await.map_err(err)?;
@@ -3156,8 +3163,8 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
         json!({"id": id, "round": round, "title": title, "model": model, "status": status,
                "stance": stance, "summary": trunc(full, 600), "fullText": full})
     };
-    Ok(Json(json!({
-        "title": format!("{} Council — {}", if kind == "crypto" { "Crypto Trading" } else { "Research" }, trunc(&topic, 60)),
+    let resp = json!({
+        "title": format!("{} Council — {}", match kind.as_str() { "crypto" => "Crypto Trading", "finance" => "Finance", "healthcare" => "Healthcare", "legal" => "Legal", _ => "Research" }, trunc(&topic, 60)),
         "topic": topic,
         "generatedAt": chrono::Utc::now().format("%Y-%m-%d").to_string(),
         "verdict": structured.get("verdict"),
@@ -3178,7 +3185,44 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
             "chair_brief": brief, "seat1_signals_scouts": s1, "seat2_analysis": s2,
             "seat3_debate_challenge": s3, "seat4_decision_execution": s4, "chair_synthesis": synth,
         },
-    })))
+    });
+    // Persist latest session per kind (UI reloads it via GET below).
+    {
+        let safe_kind: String = kind.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+        let dir = state_dir("council-sessions");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let fname = format!("{}-{}.json", safe_kind, chrono::Utc::now().format("%Y%m%d%H%M%S"));
+            let _ = std::fs::write(dir.join(fname), serde_json::to_string(&resp).unwrap_or_default());
+        }
+    }
+    state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "council complete"));
+    Ok(Json(resp))
+}
+
+/// GET /api/council/sessions/{kind} — latest persisted council session.
+async fn council_sessions_latest(AxumPath(kind): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let safe_kind: String = kind.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    let dir = state_dir("council-sessions");
+    let prefix = format!("{safe_kind}-");
+    let mut files: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.file_name().map(|n| n.to_string_lossy().starts_with(&prefix)).unwrap_or(false) {
+                let m = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                files.push((p, m));
+            }
+        }
+    }
+    files.sort_by(|a, b| b.1.cmp(&a.1));
+    let Some((path, _)) = files.first() else {
+        return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("no stored council session for {kind}")}))));
+    };
+    let text = std::fs::read_to_string(path).map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("stored session corrupt: {e}")}))))?;
+    Ok(Json(v))
 }
 
 async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -3228,6 +3272,7 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
         .route("/api/lab/publish", post(lab_publish))
         .route("/api/council/run", post(council_run))
+        .route("/api/council/sessions/{kind}", get(council_sessions_latest))
         .route("/api/lab/bench/compare", post(lab_bench_compare))
         .route("/api/lab/bench/gym", post(lab_bench_gym))
         .route("/api/lab/constitution/dpo", post(lab_constitution_dpo))
