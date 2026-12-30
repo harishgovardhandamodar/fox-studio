@@ -350,6 +350,11 @@ async fn setup_status(State(state): State<AppState>) -> Json<Value> {
             Some("set OPERATOR_TOKEN in the evaldash plist env if the dashboard is ever exposed beyond loopback".into())),
         Err(_) => {}
     }
+    match sandbox_bin() {
+        Some(b) => push("command sandbox", "ok", b, None),
+        None => push("command sandbox", "warn", "none — command nodes run via direct shell fallback".into(),
+            Some("set FOX_SANDBOX_BIN (on macOS the repo scripts/fox-sandbox-exec.sh is auto-detected)".into())),
+    }
     let live = format!("{:?}", state.kill_driver.mode()).to_ascii_lowercase().contains("live");
     push("enforcement drivers", if live { "ok" } else { "warn" },
         format!("kill={} snapshots={}", if live { "live" } else { "dry_run" }, state.snapshot_driver.kind().as_str()),
@@ -580,6 +585,20 @@ fn read_receipt(node: &fox_core::WorkflowNode) -> String {
     "(no receipt found in inbox)".to_string()
 }
 
+/// Sandbox binary for command execution: FOX_SANDBOX_BIN if set, else on
+/// macOS the repo's sandbox-exec wrapper (network-denied, writes confined
+/// to /tmp + fox state dir). None = direct shell fallback (dev only).
+fn sandbox_bin() -> Option<String> {
+    if let Ok(bin) = std::env::var("FOX_SANDBOX_BIN") {
+        if !bin.is_empty() { return Some(bin); }
+    }
+    if cfg!(target_os = "macos") {
+        let p = format!("{}/../scripts/fox-sandbox-exec.sh", env!("CARGO_MANIFEST_DIR"));
+        if std::path::Path::new(&p).exists() { return Some(p); }
+    }
+    None
+}
+
 async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input: Option<Value>) {
     state.emit(RunEvent::new(&run_id, "trigger", Plane::Control, "trigger",
         format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
@@ -649,8 +668,8 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         } else if let Some(cmd) = &node.command {
             let level = node.isolation.as_ref()
                 .and_then(|i| i.spectrum_level).unwrap_or(wf.policy.spectrum_level);
-            match std::env::var("FOX_SANDBOX_BIN") {
-                Ok(bin) if !bin.is_empty() => {
+            match sandbox_bin() {
+                Some(bin) => {
                     match tokio::process::Command::new(&bin)
                         .args(["run", "--level", &level.to_string(), "--criticality", "low", "--", "sh", "-c", cmd])
                         .output().await {
@@ -2193,26 +2212,21 @@ fn extract_findings(tool: &str, output: &str) -> Vec<(String, String, String)> {
 async fn exec_tool(command: &str, level: &str, risk: &str, approved: bool) -> (bool, String) {
     let mut cmd;
     let mut child_args: Vec<String> = Vec::new();
-    if let Ok(bin) = std::env::var("FOX_SANDBOX_BIN") {
-        if !bin.is_empty() {
-            child_args.push("run".into());
-            child_args.push("--level".into());
-            child_args.push(level.to_string());
-            child_args.push("--criticality".into());
-            child_args.push(if risk == "high" { "high".into() } else { "low".into() });
-            if approved || risk == "high" {
-                child_args.push("--approve".into());
-            }
-            child_args.push("--".into());
-            child_args.push("sh".into());
-            child_args.push("-c".into());
-            child_args.push(command.to_string());
-            cmd = tokio::process::Command::new(bin);
-            cmd.args(&child_args);
-        } else {
-            cmd = tokio::process::Command::new("sh");
-            cmd.args(["-c", command]);
+    if let Some(bin) = sandbox_bin() {
+        child_args.push("run".into());
+        child_args.push("--level".into());
+        child_args.push(level.to_string());
+        child_args.push("--criticality".into());
+        child_args.push(if risk == "high" { "high".into() } else { "low".into() });
+        if approved || risk == "high" {
+            child_args.push("--approve".into());
         }
+        child_args.push("--".into());
+        child_args.push("sh".into());
+        child_args.push("-c".into());
+        child_args.push(command.to_string());
+        cmd = tokio::process::Command::new(bin);
+        cmd.args(&child_args);
     } else {
         cmd = tokio::process::Command::new("sh");
         cmd.args(["-c", command]);
