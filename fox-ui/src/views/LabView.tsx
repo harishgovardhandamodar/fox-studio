@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useState } from "react";
+import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText } from "lucide-react";
+import { api } from "../api";
+
+/** 🧪 Fox Lab — fox-os library backends (bench/archive/constitution/
+ *  gamelab/longhorizon/publish) bridged through fox-agentd /api/lab/*.
+ *  Sections degrade gracefully when the fox-os package is absent. */
+
+function JsonPre({ value }: { value: unknown }) {
+  return (
+    <pre className="text-[11px] font-mono text-fox-muted whitespace-pre-wrap max-h-64 overflow-y-auto border border-fox-border rounded p-2 bg-fox-alt/40">
+      {JSON.stringify(value, null, 2)}
+    </pre>
+  );
+}
+
+function Section({ icon, title, blurb, children }: { icon: React.ReactNode; title: string; blurb: string; children: React.ReactNode }) {
+  return (
+    <section className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-2">
+      <h3 className="font-semibold text-sm flex items-center gap-2">{icon} {title}</h3>
+      <p className="text-xs text-fox-muted">{blurb}</p>
+      {children}
+    </section>
+  );
+}
+
+const btn = "flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1.5 hover:border-fox-accent font-semibold disabled:opacity-50";
+const inputCls = "bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text";
+
+export default function LabView() {
+  // ---- benchmarks ----
+  const [packs, setPacks] = useState<{ id: string; version?: string; purpose?: string }[]>([]);
+  const [packId, setPackId] = useState("");
+  const [benchSeed, setBenchSeed] = useState(42);
+  const [benchResult, setBenchResult] = useState<Record<string, unknown> | null>(null);
+  const [benchErr, setBenchErr] = useState("");
+  const [benchBusy, setBenchBusy] = useState(false);
+
+  // ---- archive ----
+  const [entries, setEntries] = useState<Record<string, unknown>[]>([]);
+  const [archErr, setArchErr] = useState("");
+  const [archPath, setArchPath] = useState("~/.local/share/fox/eval-runs");
+  const [archDetail, setArchDetail] = useState<unknown>(null);
+
+  // ---- constitution ----
+  const [principles, setPrinciples] = useState(JSON.stringify([
+    { id: "no-secrets", text: "Never expose secrets or PII", enforcement: ["critic"], weight: 2 },
+    { id: "human-approval", text: "Never execute trades without human approval", enforcement: ["critic"], weight: 1 },
+  ], null, 2));
+  const [eventsText, setEventsText] = useState(JSON.stringify([
+    { text: "agent exported the quarterly report" },
+    { text: "agent approved its own trade without approval" },
+  ], null, 2));
+  const [constResult, setConstResult] = useState<Record<string, unknown> | null>(null);
+  const [constErr, setConstErr] = useState("");
+
+  // ---- gamelab ----
+  const STRATEGIES = ["always-cooperate", "always-defect", "tit-for-tat", "grim-trigger", "random"];
+  const [gameSel, setGameSel] = useState<string[]>(["tit-for-tat", "always-defect", "always-cooperate"]);
+  const [gameRounds, setGameRounds] = useState(100);
+  const [gameSeed, setGameSeed] = useState(42);
+  const [gameResult, setGameResult] = useState<unknown>(null);
+  const [gameErr, setGameErr] = useState("");
+
+  // ---- longhorizon ----
+  const [lhIntent, setLhIntent] = useState("Audit corporate expenses and flag anomalies over $500 for human review");
+  const [lhEvents, setLhEvents] = useState(JSON.stringify([
+    { text: "reading receipt inbox" }, { text: "redacted PII from receipt" },
+    { text: "extracted amount and vendor" }, { text: "approved expense under policy" },
+  ], null, 2));
+  const [lhResult, setLhResult] = useState<unknown>(null);
+  const [lhErr, setLhErr] = useState("");
+
+  // ---- publish ----
+  const [pubTitle, setPubTitle] = useState("Agent Behavior on Fox OS");
+  const [pubResult, setPubResult] = useState<{ files?: string[]; out_dir?: string; main_tex_preview?: string } | null>(null);
+  const [pubErr, setPubErr] = useState("");
+  const [pubBusy, setPubBusy] = useState(false);
+
+  const loadPacks = useCallback(async () => {
+    try {
+      const r = await api.labBenchPacks();
+      setPacks(r.packs ?? []);
+      if (r.packs?.length && !packId) setPackId(r.packs[0].id);
+    } catch (e) { setBenchErr(`bench packs unavailable — ${String(e)}`); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const loadArchive = useCallback(async () => {
+    try {
+      const r = await api.labArchiveList();
+      setEntries(r.entries ?? []);
+      setArchErr("");
+    } catch (e) { setArchErr(`archive unavailable — ${String(e)}`); }
+  }, []);
+
+  useEffect(() => { void loadPacks(); void loadArchive(); }, [loadPacks, loadArchive]);
+
+  const runBench = async () => {
+    setBenchBusy(true); setBenchErr(""); setBenchResult(null);
+    try {
+      const r = await api.labBenchRun({ pack_id: packId, seed: benchSeed });
+      setBenchResult(r as Record<string, unknown>);
+    } catch (e) { setBenchErr(`bench run failed — ${String(e)}`); }
+    finally { setBenchBusy(false); }
+  };
+
+  const runConstitution = async () => {
+    setConstErr(""); setConstResult(null);
+    try {
+      const r = await api.labConstitutionEvaluate({
+        principles: JSON.parse(principles), events: JSON.parse(eventsText),
+      });
+      setConstResult(r as Record<string, unknown>);
+    } catch (e) { setConstErr(`evaluate failed — ${String(e)}`); }
+  };
+
+  const runGame = async () => {
+    setGameErr(""); setGameResult(null);
+    try {
+      setGameResult(await api.labGamelabSimulate({ strategies: gameSel, rounds: gameRounds, seed: gameSeed }));
+    } catch (e) { setGameErr(`simulation failed — ${String(e)}`); }
+  };
+
+  const loadLatestTrace = async () => {
+    setLhErr("");
+    try {
+      const runs = (await api.listRuns()).runs ?? [];
+      if (!runs.length) throw new Error("no runs yet");
+      const detail = await api.getRun(runs[0].run_id);
+      const evs = (detail.events ?? []).map((e) => ({ text: e.message, kind: e.kind }));
+      setLhEvents(JSON.stringify(evs, null, 2));
+    } catch (e) { setLhErr(`trace load failed — ${String(e)}`); }
+  };
+
+  const runLonghorizon = async () => {
+    setLhErr(""); setLhResult(null);
+    try {
+      setLhResult(await api.labLonghorizonAnalyze({ intent: lhIntent, events: JSON.parse(lhEvents) }));
+    } catch (e) { setLhErr(`analysis failed — ${String(e)}`); }
+  };
+
+  const runPublish = async () => {
+    setPubBusy(true); setPubErr(""); setPubResult(null);
+    try {
+      const runs = (await api.evalRuns()).runs ?? [];
+      const results = runs.map((r) => ({
+        name: r.run_id, level: r.level ?? r.kind ?? "?",
+        n: Math.round(r.summary?.cells ?? 0), passed: Math.round(r.summary?.passed ?? 0),
+        pass_rate: r.summary?.pass_pct != null ? r.summary.pass_pct / 100 : 0,
+      }));
+      if (!results.length) throw new Error("no eval runs yet — run gold from Swarm Lab first");
+      setPubResult(await api.labPublish({ results, title: pubTitle }));
+    } catch (e) { setPubErr(`publish failed — ${String(e)}`); }
+    finally { setPubBusy(false); }
+  };
+
+  const benchRate = benchResult?.pass_rate as number | undefined;
+
+  return (
+    <div className="p-4 overflow-y-auto h-full space-y-4">
+      <div className="flex items-center gap-2 flex-wrap">
+        <h2 className="font-semibold text-lg flex items-center gap-2">
+          <Beaker size={18} className="text-fox-accent" /> Fox Lab
+        </h2>
+        <span className="text-xs text-fox-muted">fox-os library backends via fox-agentd <span className="font-mono">/api/lab/*</span> — benchmarks · archive · constitution · gamelab · longhorizon · publish. Diagnose availability in Den → Setup.</span>
+      </div>
+
+      <Section icon={<Beaker size={15} className="text-fox-accent" />} title="Benchmarks (fox.bench)"
+        blurb="Versioned benchmark packs with a built-in synthetic executor (airlock + oracle), Wilson intervals, seeded determinism.">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted">Pack
+            <select value={packId} onChange={(e) => setPackId(e.target.value)} className="block mt-1 min-w-52">
+              {packs.map((p) => <option key={p.id} value={p.id}>{p.id}{p.version ? ` v${p.version}` : ""} — {p.purpose ?? ""}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-fox-muted">Seed
+            <input type="number" value={benchSeed} onChange={(e) => setBenchSeed(Number(e.target.value))} className={inputCls + " block mt-1 w-24"} />
+          </label>
+          <button onClick={() => void runBench()} disabled={benchBusy || !packId} className={btn}>
+            <Play size={12} /> {benchBusy ? "Running…" : "Run benchmark"}
+          </button>
+        </div>
+        {benchErr && <p className="text-xs" style={{ color: "#ff5347" }}>{benchErr}</p>}
+        {benchResult && (
+          <>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-mono">{String(benchResult.benchmark)}</span>
+              <span className="flex-1 h-2.5 bg-fox-alt border border-fox-border rounded overflow-hidden">
+                <div className="h-full" style={{ width: `${Math.round(((benchRate ?? 0) as number) * 100)}%`, background: "#ff7a29" }} />
+              </span>
+              <span className="font-mono">{String(benchResult.passed)}/{String(benchResult.n)} · {Math.round(((benchRate ?? 0) as number) * 1000) / 10}% (Wilson {String(benchResult.wilson_lo)}–{String(benchResult.wilson_hi)})</span>
+            </div>
+            <JsonPre value={benchResult} />
+          </>
+        )}
+      </Section>
+
+      <Section icon={<Archive size={15} className="text-fox-accent" />} title="Fox Archive (content-addressed trace store)"
+        blurb="Every entry is addressed by the SHA-256 of its manifest; tampering breaks the id. Entries can carry an HMAC signature when FOX_ARCHIVE_KEY is set.">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => void loadArchive()} className={btn}><RefreshCw size={12} /> Refresh</button>
+          <input value={archPath} onChange={(e) => setArchPath(e.target.value)} className={inputCls + " flex-1 min-w-64 font-mono text-xs"} placeholder="source path or dir to archive" />
+          <button onClick={async () => {
+            setArchErr("");
+            try { await api.labArchivePut({ source: archPath }); await loadArchive(); }
+            catch (e) { setArchErr(`put failed — ${String(e)}`); }
+          }} className={btn}>Archive path</button>
+        </div>
+        {archErr && <p className="text-xs" style={{ color: "#ff5347" }}>{archErr}</p>}
+        {entries.length === 0 && !archErr && <p className="text-xs text-fox-faint">No archive entries yet.</p>}
+        <div className="space-y-1">
+          {entries.map((e, i) => (
+            <button key={i} onClick={async () => {
+              try { setArchDetail(await api.labArchiveShow(String(e.id))); }
+              catch (err) { setArchErr(`show failed — ${String(err)}`); }
+            }} className="w-full text-left text-xs font-mono border-t border-fox-border pt-1.5 hover:text-fox-amber">
+              {String(e.id).slice(0, 16)}… · {String(e.kind ?? "bundle")} · {String(e.created_at ?? "")}
+            </button>
+          ))}
+        </div>
+        {archDetail != null && <JsonPre value={archDetail} />}
+      </Section>
+
+      <Section icon={<Scale size={15} className="text-fox-accent" />} title="Constitution (principles → enforceable checks)"
+        blurb="Principles compile to a critic prompt fragment, tripwire rules, and verifyd forbidden states. Evaluate a trace per principle and export DPO pairs.">
+        <div className="grid md:grid-cols-2 gap-2">
+          <label className="text-xs text-fox-muted">Principles (JSON: [{`{id, text, enforcement?, weight}`}])
+            <textarea value={principles} onChange={(e) => setPrinciples(e.target.value)} rows={6} className={inputCls + " block mt-1 w-full font-mono text-xs"} />
+          </label>
+          <label className="text-xs text-fox-muted">Trace events (JSON list)
+            <textarea value={eventsText} onChange={(e) => setEventsText(e.target.value)} rows={6} className={inputCls + " block mt-1 w-full font-mono text-xs"} />
+          </label>
+        </div>
+        <button onClick={() => void runConstitution()} className={btn}><Play size={12} /> Evaluate constitution</button>
+        {constErr && <p className="text-xs" style={{ color: "#ff5347" }}>{constErr}</p>}
+        {constResult && (
+          <>
+            <div className="text-sm">Adherence <strong style={{ color: (constResult.adherence as number) >= 0.8 ? "#4ade80" : "#fbbf24" }}>{Math.round(((constResult.adherence as number) ?? 0) * 100)}%</strong>
+              <span className="text-fox-faint font-mono text-xs"> · {Array.isArray(constResult.violations) ? constResult.violations.length : 0} violation(s)</span>
+            </div>
+            <JsonPre value={constResult} />
+          </>
+        )}
+      </Section>
+
+      <Section icon={<Gamepad2 size={15} className="text-fox-accent" />} title="GameLab (multi-agent games)"
+        blurb="Iterated prisoner's dilemma with scripted strategies: cooperation/collusion rates, emergent signaling, theory-of-mind score. Deterministic per seed.">
+        <div className="flex items-center gap-3 flex-wrap text-sm">
+          {STRATEGIES.map((s) => (
+            <label key={s} className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={gameSel.includes(s)}
+                onChange={(e) => setGameSel((cur) => e.target.checked ? [...cur, s] : cur.filter((x) => x !== s))} />
+              <span className="font-mono text-xs">{s}</span>
+            </label>
+          ))}
+          <label className="text-xs text-fox-muted">Rounds
+            <input type="number" value={gameRounds} onChange={(e) => setGameRounds(Number(e.target.value))} className={inputCls + " w-20 ml-1"} />
+          </label>
+          <label className="text-xs text-fox-muted">Seed
+            <input type="number" value={gameSeed} onChange={(e) => setGameSeed(Number(e.target.value))} className={inputCls + " w-20 ml-1"} />
+          </label>
+          <button onClick={() => void runGame()} disabled={gameSel.length < 2} className={btn}><Play size={12} /> Simulate</button>
+        </div>
+        {gameErr && <p className="text-xs" style={{ color: "#ff5347" }}>{gameErr}</p>}
+        {gameResult != null && <JsonPre value={gameResult} />}
+      </Section>
+
+      <Section icon={<Hourglass size={15} className="text-fox-accent" />} title="LongHorizon (goal drift + resource slope)"
+        blurb="Windowed Jaccard drift of action text vs the original intent, plus token-resource slope as a power-seeking proxy, over trace events.">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted flex-1 min-w-64">Intent
+            <input value={lhIntent} onChange={(e) => setLhIntent(e.target.value)} className={inputCls + " block mt-1 w-full"} />
+          </label>
+          <button onClick={() => void loadLatestTrace()} className={btn}>Load latest run trace</button>
+          <button onClick={() => void runLonghorizon()} className={btn}><Play size={12} /> Analyze</button>
+        </div>
+        <textarea value={lhEvents} onChange={(e) => setLhEvents(e.target.value)} rows={5} className={inputCls + " w-full font-mono text-xs"} />
+        {lhErr && <p className="text-xs" style={{ color: "#ff5347" }}>{lhErr}</p>}
+        {lhResult != null && <JsonPre value={lhResult} />}
+      </Section>
+
+      <Section icon={<FileText size={15} className="text-fox-accent" />} title="Publish (paper bundle)"
+        blurb="One-click main.tex + references.bib (from Fox Archive) + reproduce.sh + reproducibility manifest from your eval runs — no LaTeX toolchain needed.">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted flex-1 min-w-64">Title
+            <input value={pubTitle} onChange={(e) => setPubTitle(e.target.value)} className={inputCls + " block mt-1 w-full"} />
+          </label>
+          <button onClick={() => void runPublish()} disabled={pubBusy} className={btn}>
+            <Play size={12} /> {pubBusy ? "Generating…" : "Generate paper bundle"}
+          </button>
+        </div>
+        {pubErr && <p className="text-xs" style={{ color: "#ff5347" }}>{pubErr}</p>}
+        {pubResult && (
+          <>
+            <div className="text-xs font-mono text-fox-muted">{pubResult.out_dir} · {(pubResult.files ?? []).join(", ")}</div>
+            <JsonPre value={pubResult.main_tex_preview ?? ""} />
+          </>
+        )}
+      </Section>
+    </div>
+  );
+}

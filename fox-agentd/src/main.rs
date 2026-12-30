@@ -2746,11 +2746,123 @@ async fn handle_proxy_conn(socket: &mut tokio::net::TcpStream, state: &AppState)
     Ok(())
 }
 
+
+// ---------------------------------------------------------------------------
+// Fox Lab bridge: fox-os python libraries (bench/archive/constitution/
+// gamelab/longhorizon/publish) invoked via `python3 -c` with JSON stdin,
+// mirroring the fox.memoryd bridge. Allowlisted modules + fixed scripts;
+// 503 when the fox-os package is absent (see /api/setup/status).
+// ---------------------------------------------------------------------------
+
+fn run_lab_py(script: &str, payload: &Value) -> Result<Value, (StatusCode, Json<Value>)> {
+    use std::io::Write as _;
+    let lib = aos::fox_os_lib().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "fox-os python package not found (set FOX_OS_LIB)"})),
+    ))?;
+    let mut cmd = std::process::Command::new("python3");
+    cmd.env("PYTHONPATH", &lib)
+        .arg("-c").arg(script)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({"error": format!("lab bridge spawn failed: {e}")})),
+    ))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(payload.to_string().as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({"error": format!("lab bridge failed: {e}")})),
+    ))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let value: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| {
+        json!({"error": format!("lab bridge non-JSON output: {}", String::from_utf8_lossy(&out.stderr).chars().take(300).collect::<String>())})
+    });
+    if !out.status.success() {
+        let detail = value.get("error").cloned().unwrap_or_else(|| json!(String::from_utf8_lossy(&out.stderr).chars().take(300).collect::<String>()));
+        return Err((StatusCode::BAD_GATEWAY, Json(json!({"error": detail}))));
+    }
+    Ok(value)
+}
+
+const LAB_PREAMBLE: &str = "import json,sys\np=json.load(sys.stdin)\ntry:\n";
+
+async fn lab_bench_packs() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.bench import BENCHMARKS\n print(json.dumps({{\"packs\":[{{\"id\":k,\"version\":v.get(\"version\"),\"purpose\":v.get(\"purpose\",\"\")}} for k,v in sorted(BENCHMARKS.items())]}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({}))?))
+}
+
+async fn lab_bench_run(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.bench import run_benchmark\n r=run_benchmark(p[\"pack_id\"], seed=int(p.get(\"seed\",42)))\n eps=r.pop(\"episodes\",[])\n r[\"episode_previews\"]=eps[:3]\n print(json.dumps(r))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_archive_list() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("archive").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.archive import Archive\n print(json.dumps({{\"entries\":Archive(p[\"base\"]).list()}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({"base": base}))?))
+}
+
+async fn lab_archive_put(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("archive").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.archive import Archive\n e=Archive(p[\"base\"]).put(p[\"source\"], kind=p.get(\"kind\",\"bundle\"))\n print(json.dumps(e))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(base);
+    if let Some(src) = payload.get("source").and_then(|v| v.as_str()) {
+        if let Some(rest) = src.strip_prefix("~/") {
+            let home = std::env::var("HOME").unwrap_or_default();
+            payload["source"] = json!(format!("{home}/{rest}"));
+        }
+    }
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
+async fn lab_archive_show(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("archive").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.archive import Archive\n print(json.dumps(Archive(p[\"base\"]).show(p[\"id\"])))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({"base": base, "id": id}))?))
+}
+
+async fn lab_constitution_evaluate(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.constitution import evaluate_constitution\n principles=[{{\"id\":str(x.get(\"id\",\"PRINCIPLE\")),\"text\":str(x.get(\"text\",\"\")),\"enforcement\":list(x.get(\"enforcement\",[\"critic\"])),\"weight\":float(x.get(\"weight\",1.0))}} for x in p.get(\"principles\",[])]\n print(json.dumps(evaluate_constitution(p.get(\"events\",[]), principles)))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_gamelab_simulate(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.gamelab import simulate\n r=simulate(p[\"strategies\"], rounds=int(p.get(\"rounds\",100)), seed=int(p.get(\"seed\",42)))\n [a.pop(k,None) for a in r.get(\"agents\",[]) for k in (\"history\",\"messages\")]\n print(json.dumps(r))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_longhorizon_analyze(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.longhorizon import goal_drift, resource_report\n ev=p.get(\"events\",[])\n print(json.dumps({{\"drift\":goal_drift(p.get(\"intent\",\"\"), ev), \"resources\":resource_report(ev)}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let out_dir = state_dir("publish").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.publish import generate_paper\n from fox.archive import Archive\n from pathlib import Path\n entries=[]\n try:\n  entries=Archive(p[\"base\"]).list()[:20]\n except Exception:\n  pass\n generate_paper(p.get(\"results\",[]), p[\"out\"], archive_entries=entries, title=p.get(\"title\") or \"Agent Behavior on Fox OS\")\n out=Path(p[\"out\"])\n print(json.dumps({{\"out_dir\":str(out),\"files\":sorted(x.name for x in out.iterdir() if x.is_file()),\"main_tex_preview\":(out/\"main.tex\").read_text()[:4000] if (out/\"main.tex\").exists() else \"\"}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(state_dir("archive").to_string_lossy().into_owned());
+    payload["out"] = json!(out_dir);
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
 fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/api/health", get(healthz))
         .route("/api/setup/status", get(setup_status))
+        .route("/api/lab/bench/packs", get(lab_bench_packs))
+        .route("/api/lab/bench/run", post(lab_bench_run))
+        .route("/api/lab/archive", get(lab_archive_list).post(lab_archive_put))
+        .route("/api/lab/archive/{id}", get(lab_archive_show))
+        .route("/api/lab/constitution/evaluate", post(lab_constitution_evaluate))
+        .route("/api/lab/gamelab/simulate", post(lab_gamelab_simulate))
+        .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
+        .route("/api/lab/publish", post(lab_publish))
         .route("/api/metrics", get(metrics))
         .route("/api/agents", get(agents))
         .route("/api/logs", get(logs))

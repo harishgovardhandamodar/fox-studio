@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon, Beaker } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -19,10 +19,11 @@ import DenView from "./views/DenView";
 import AgentsView from "./views/AgentsView";
 import MemoryView from "./views/MemoryView";
 import ResearchView from "./views/ResearchView";
+import LabView from "./views/LabView";
 import CommandPalette from "./components/CommandPalette";
 import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
-type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "aos" | "cluster" | "logs";
+type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs";
 
 const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; forensics?: boolean }[] = [
   { id: "den", label: "Den", icon: Home },
@@ -34,6 +35,7 @@ const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; f
   { id: "live", label: "Forensics", icon: History, forensics: true },
   { id: "memory", label: "Memory", icon: Brain },
   { id: "swarm", label: "Swarm Lab", icon: FlaskConical },
+  { id: "lab", label: "Fox Lab", icon: Beaker },
   { id: "pentest", label: "Pentest", icon: Crosshair },
   { id: "aos", label: "AOS Safety & Ledger", icon: OctagonX },
   { id: "cluster", label: "Cluster Map", icon: Server },
@@ -321,6 +323,7 @@ export default function App() {
         )}
         {view === "memory" && <MemoryView initialSpiffeId={memorySpiffeId} />}
         {view === "research" && <ResearchView onLoadWorkflow={(wf) => { setAppMode("studio"); setWorkflow(wf); setView("canvas"); }} />}
+        {view === "lab" && <LabView />}
         {view === "canvas" && (
           <CanvasView workflow={workflow} onChange={setWorkflow} onRun={() => void startRun()} runEvents={events} theme={theme} />
         )}

@@ -263,6 +263,15 @@ export interface CriticAssessment {
 export const api = {
   health: () => req<{ status: string }>(`/healthz`),
   setupStatus: () => req<{ checks: { name: string; status: string; detail: string; hint?: string }[] }>(`/api/setup/status`),
+  labBenchPacks: () => req<{ packs: { id: string; version?: string; purpose?: string }[] }>(`/api/lab/bench/packs`),
+  labBenchRun: (body: { pack_id: string; seed?: number }) => req<Record<string, unknown>>(`/api/lab/bench/run`, { method: "POST", body: JSON.stringify(body) }),
+  labArchiveList: () => req<{ entries: Record<string, unknown>[] }>(`/api/lab/archive`),
+  labArchivePut: (body: { source: string; kind?: string }) => req<Record<string, unknown>>(`/api/lab/archive`, { method: "POST", body: JSON.stringify(body) }),
+  labArchiveShow: (id: string) => req<Record<string, unknown>>(`/api/lab/archive/${encodeURIComponent(id)}`),
+  labConstitutionEvaluate: (body: { principles: unknown[]; events: unknown[] }) => req<Record<string, unknown>>(`/api/lab/constitution/evaluate`, { method: "POST", body: JSON.stringify(body) }),
+  labGamelabSimulate: (body: { strategies: string[]; rounds?: number; seed?: number }) => req<unknown>(`/api/lab/gamelab/simulate`, { method: "POST", body: JSON.stringify(body) }),
+  labLonghorizonAnalyze: (body: { intent: string; events: unknown[] }) => req<unknown>(`/api/lab/longhorizon/analyze`, { method: "POST", body: JSON.stringify(body) }),
+  labPublish: (body: { results: unknown[]; title?: string }) => req<{ out_dir?: string; files?: string[]; main_tex_preview?: string }>(`/api/lab/publish`, { method: "POST", body: JSON.stringify(body) }),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
   getWorkflow: (name: string) =>
     req<{ workflow: AgentWorkflow }>(`/api/workflows/${encodeURIComponent(name)}`),
