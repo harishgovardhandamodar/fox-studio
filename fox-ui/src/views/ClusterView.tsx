@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Server, RefreshCw, BrainCircuit } from "lucide-react";
-import { api, type Metrics } from "../api";
+import { api, type ClusterViewPayload, type Metrics } from "../api";
 import type { AgentWorkflow } from "../types";
 import TrendChart from "../components/TrendChart";
 
@@ -25,6 +25,36 @@ export default function ClusterView({
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [histEvents, setHistEvents] = useState<number[]>([]);
   const [histPass, setHistPass] = useState<number[]>([]);
+  const [cluster, setCluster] = useState<ClusterViewPayload | null>(null);
+  const [clusterMsg, setClusterMsg] = useState("");
+  const [clusterBusy, setClusterBusy] = useState(false);
+  const [clusterName, setClusterName] = useState("ember-cluster-01");
+
+  const loadCluster = async () => {
+    try { setCluster(await api.aosClusterView()); }
+    catch (e) { setClusterMsg(`cluster view failed: ${String(e)}`); }
+  };
+
+  const discoverCluster = async () => {
+    setClusterBusy(true);
+    try {
+      const r = await api.aosClusterDiscover({ timeout: 3 });
+      setClusterMsg(`discovery: ${r.peers.length} peer(s) found via mDNS/FoxDash` +
+        (r.notes.length ? ` — ${r.notes.join(" · ")}` : ""));
+      await loadCluster();
+    } catch (e) { setClusterMsg(`discovery failed: ${String(e)}`); }
+    finally { setClusterBusy(false); }
+  };
+
+  const formCluster = async () => {
+    setClusterBusy(true);
+    try {
+      const r = await api.aosClusterForm({ name: clusterName.trim() || "ember-cluster-01" });
+      setClusterMsg(`✅ cluster "${r.cluster_name}" formed — leader ${r.leader}, ${r.foxdash_registry.units} unit(s) registered in foxDash`);
+      await loadCluster();
+    } catch (e) { setClusterMsg(`form failed: ${String(e)}`); }
+    finally { setClusterBusy(false); }
+  };
 
   const load = async () => {
     try {
@@ -43,6 +73,7 @@ export default function ClusterView({
 
   useEffect(() => {
     void load();
+    void loadCluster();
     const t = setInterval(() => void load(), 10000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,6 +95,61 @@ export default function ClusterView({
         <button onClick={load} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high">
           <RefreshCw size={12} /> Refresh
         </button>
+      </div>
+
+      <div className="bg-fox-surface border border-fox-border rounded-lg p-3 space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="font-semibold text-sm">🦊 DGX Spark Cluster <span className="text-xs text-fox-muted font-normal">(multi-node RDMA fabric · telemetry via foxDash bridge · {cluster?.view.formed ? `leader ${cluster.view.leader}` : "not formed"})</span></div>
+          <span className="flex-1" />
+          <input value={clusterName} onChange={(e) => setClusterName(e.target.value)} disabled={clusterBusy}
+            className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-xs font-mono w-44" placeholder="cluster name" />
+          <button onClick={() => void discoverCluster()} disabled={clusterBusy}
+            className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-xs hover:bg-fox-high disabled:opacity-50">
+            {clusterBusy ? "Scanning…" : "Discover peers"}
+          </button>
+          <button onClick={() => void formCluster()} disabled={clusterBusy}
+            className="bg-fox-accent text-black font-semibold rounded px-2 py-1 text-xs hover:bg-fox-amber disabled:opacity-50">
+            Form cluster
+          </button>
+        </div>
+        {clusterMsg && <p className="text-xs text-fox-muted">{clusterMsg}</p>}
+        {cluster?.view.note && !cluster.view.formed && (
+          <p className="text-xs text-fox-faint">{cluster.view.note}</p>
+        )}
+        <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-2">
+          {(cluster?.view.nodes ?? []).map((n) => (
+            <div key={n.node_id} className="bg-fox-ink border border-fox-border rounded-lg p-3 text-xs space-y-1">
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-sm text-fox-text">{n.node_id}</span>
+                {n.role === "leader" && <span className="bg-fox-accent text-black font-bold rounded px-1 py-px text-[9px]">LEADER</span>}
+                <span style={{ color: "#8fbf6f" }}>●</span>
+              </div>
+              <div className="text-fox-muted font-mono">{n.hardware?.platform ?? "unknown platform"}</div>
+              <div className="text-fox-muted font-mono">{n.spiffe_id ?? ""}</div>
+              <div className="flex justify-between"><span className="text-fox-faint">unified mem</span><span>{n.hardware?.gpu_memory_gb != null ? `${n.hardware.gpu_memory_gb} GB` : "—"}</span></div>
+              <div className="flex justify-between"><span className="text-fox-faint">headroom</span><span>{n.metrics?.unified_memory_headroom_gb != null ? `${n.metrics.unified_memory_headroom_gb} GB` : "—"}</span></div>
+              <div className="flex justify-between"><span className="text-fox-faint">agents</span><span>{n.metrics?.agents_running ?? 0}</span></div>
+              <div className="flex justify-between"><span className="text-fox-faint">fabric</span><span>{n.hardware?.rdma_capable ? (n.hardware.connectx_version ?? "RDMA") : "Ethernet"}</span></div>
+            </div>
+          ))}
+        </div>
+        {cluster && cluster.view.formed && (
+          <div className="text-xs font-mono text-fox-muted space-y-1">
+            <div>total GPU memory <span className="text-fox-text">{cluster.view.total_gpu_memory_gb} GB</span> · fabric <span className="text-fox-text">{cluster.view.total_fabric_gbps} Gb/s</span> · GPUDirect <span className="text-fox-text">{cluster.fabric.gpudirect.status}</span> ({cluster.fabric.gpudirect.detail})</div>
+            {cluster.view.links.map((l) => (
+              <div key={`${l.a}-${l.b}`}>{l.a} ↔ {l.b}: {l.kind} · {l.bandwidth_gbps} Gb/s nominal · {l.latency_us} µs {l.measured ? "(measured)" : "(estimated)"} {l.gpudirect ? "· GPUDirect capable" : ""}</div>
+            ))}
+          </div>
+        )}
+        {cluster && (cluster.findings.length > 0 || cluster.fabric.findings.length > 0) && (
+          <div className="text-xs space-y-0.5">
+            {[...cluster.findings, ...cluster.fabric.findings].map((f, i) => (
+              <div key={i} style={{ color: f.severity === "critical" ? "#ff5347" : f.severity === "warning" ? "#ffb43a" : "#8fbf6f" }}>
+                {f.severity === "critical" ? "🔴" : f.severity === "warning" ? "⚠️" : "ℹ️"} {f.finding}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {error && <p className="text-fox-danger text-sm">{error}</p>}

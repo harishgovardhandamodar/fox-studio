@@ -644,6 +644,76 @@ pub async fn obs_sla(Json(req): Json<ObsSlaRequest>) -> Result<Json<Value>, ApiE
     Ok(Json(value))
 }
 
+pub(crate) fn cluster_dir() -> std::path::PathBuf {
+    std::env::var("FOX_CLUSTER_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| crate::state_dir("cluster"))
+}
+
+fn run_cluster_py(script: &str, extra: &[String]) -> Result<Value, ApiError> {
+    let lib = fox_os_lib().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "fox-os python package not found (set FOX_OS_LIB)"})),
+    ))?;
+    let mut cmd = Command::new("python3");
+    cmd.env("PYTHONPATH", &lib).args(["-c", script, &cluster_dir().to_string_lossy()]);
+    cmd.args(extra);
+    let out = cmd.output().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR,
+                                         Json(json!({"error": format!("cluster bridge failed: {e}")}))))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let value: Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|_| json!({"error": "cluster bridge returned non-JSON: ".to_string() + stdout.trim()}));
+    if !out.status.success() {
+        return Err((StatusCode::BAD_GATEWAY, Json(json!({"error": value}))));
+    }
+    Ok(value)
+}
+
+/// GET /api/aos/cluster/view — DGX cluster topology + fabric health
+/// (canonical fox.cluster/fox.fabric/fox.foxdash, bridged via PYTHONPATH).
+pub async fn cluster_view() -> Result<Json<Value>, ApiError> {
+    let script = "import json,sys\nfrom pathlib import Path\nfrom fox.cluster import cluster_view\nfrom fox.fabric import fabric_health\nfrom fox.foxdash import health_findings\nv = cluster_view(Path(sys.argv[1]))\nf = fabric_health()\nprint(json.dumps({'view': v, 'fabric': {'healthy': f['healthy'], 'gpudirect': f['gpudirect'], 'findings': f['findings']}, 'findings': health_findings(v)}, default=str))";
+    Ok(Json(run_cluster_py(script, &[])?))
+}
+
+#[derive(Deserialize)]
+pub struct ClusterDiscoverRequest {
+    #[serde(default)]
+    pub timeout: Option<f64>,
+    #[serde(default)]
+    pub foxdash_url: Option<String>,
+}
+
+/// POST /api/aos/cluster/discover — mDNS + FoxDash-registry peer scan.
+pub async fn cluster_discover(Json(req): Json<ClusterDiscoverRequest>) -> Result<Json<Value>, ApiError> {
+    let script = "import json,sys\nfrom fox.cluster import discover\nprint(json.dumps(discover(float(sys.argv[2]), foxdash_url=sys.argv[3]), default=str))";
+    let timeout = req.timeout.unwrap_or(3.0).clamp(0.5, 30.0).to_string();
+    let url = req.foxdash_url.unwrap_or_default();
+    Ok(Json(run_cluster_py(script, &[timeout, url])?))
+}
+
+#[derive(Deserialize)]
+pub struct ClusterFormRequest {
+    pub name: String,
+    #[serde(default)]
+    pub timeout: Option<f64>,
+    #[serde(default)]
+    pub foxdash_url: Option<String>,
+}
+
+/// POST /api/aos/cluster/form — discover peers, elect leader, persist
+/// topology, and register units in the foxDash sparks registry.
+pub async fn cluster_form(Json(req): Json<ClusterFormRequest>) -> Result<Json<Value>, ApiError> {
+    if req.name.is_empty() || req.name.len() > 64
+        || !req.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "invalid cluster name"}))));
+    }
+    let script = "import json,sys\nfrom pathlib import Path\nfrom fox.cluster import discover, form_cluster\nfrom fox.foxdash import write_sparks_registry\nbase = Path(sys.argv[1])\nfound = discover(float(sys.argv[3]), foxdash_url=sys.argv[4])\nstate = form_cluster(sys.argv[2], found['local'], found['peers'], base_dir=base)\nstate['foxdash_registry'] = write_sparks_registry(state['topology'], base / 'sparks.json')\nprint(json.dumps(state, default=str))";
+    let timeout = req.timeout.unwrap_or(3.0).clamp(0.5, 30.0).to_string();
+    let url = req.foxdash_url.unwrap_or_default();
+    Ok(Json(run_cluster_py(script, &[req.name, timeout, url])?))
+}
+
 /// Locate the fox-os python package for the Memory Inspector bridge.
 /// The master key itself never leaves the agentd process environment
 /// (FOX_MEMORY_MASTER_KEY / TPM unseal happens inside memoryd).

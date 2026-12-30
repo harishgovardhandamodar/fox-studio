@@ -345,6 +345,14 @@ export const api = {
   aosObsSla: (body: { session_id: string; privacy_risk?: number }) =>
     req<{ passed: boolean; metrics: Record<string, number>; checks: { metric: string; threshold: number; actual: number; breached: boolean; severity: string }[]; trace: { trace_name: string; total_duration_ms: number; total_tokens: number; spans: { name: string; duration_ms: number; tokens: number }[] } }>(
       `/api/aos/obs/sla`, { method: "POST", body: JSON.stringify(body) }),
+  aosClusterView: () =>
+    req<ClusterViewPayload>(`/api/aos/cluster/view`),
+  aosClusterDiscover: (body: { timeout?: number; foxdash_url?: string } = {}) =>
+    req<{ peers: ClusterPeer[]; notes: string[]; local: ClusterNode }>(
+      `/api/aos/cluster/discover`, { method: "POST", body: JSON.stringify(body) }),
+  aosClusterForm: (body: { name: string; timeout?: number; foxdash_url?: string }) =>
+    req<{ cluster_name: string; leader: string; topology: ClusterTopology; foxdash_registry: { path: string; units: number } }>(
+      `/api/aos/cluster/form`, { method: "POST", body: JSON.stringify(body) }),
   memoryQuery: (body: { spiffe_id: string; query?: string }) =>
     req<{ spiffe_id: string; fragments: MemoryFragment[] }>(`/api/aos/memory/query`, {
       method: "POST", body: JSON.stringify(body),
@@ -413,6 +421,30 @@ export const api = {
 export function parseEvents(e: MessageEvent): RunEvent | null {
   try { return JSON.parse(e.data) as RunEvent; } catch { return null; }
 }
+
+export interface ClusterNode {
+  node_id: string;
+  hostname?: string;
+  spiffe_id?: string;
+  role?: string;
+  ip?: string;
+  hardware?: { platform?: string; profile?: string; gpu_memory_gb?: number; rdma_capable?: boolean; connectx_version?: string | null };
+  metrics?: { unified_memory_headroom_gb?: number; agents_running?: number; gpu_utilization_pct?: number | null };
+}
+export interface ClusterLink {
+  a: string; b: string; kind: string; bandwidth_gbps: number; latency_us: number; gpudirect: boolean; measured: boolean;
+}
+export interface ClusterTopology { nodes: ClusterNode[]; links: ClusterLink[]; total_fabric_gbps: number; total_gpu_memory_gb: number; avg_latency_us?: number | null }
+export interface ClusterViewPayload {
+  view: {
+    formed: boolean; cluster_name: string | null; leader: string | null;
+    nodes: ClusterNode[]; links: ClusterLink[];
+    total_gpu_memory_gb: number; total_fabric_gbps: number; note?: string;
+  };
+  fabric: { healthy: boolean; gpudirect: { status: string; detail: string }; findings: { severity: string; finding: string }[] };
+  findings: { severity: string; node_id: string; finding: string }[];
+}
+export interface ClusterPeer { node_id: string; hostname?: string; ip?: string; spiffe_id?: string; discovered_via?: string }
 
 /** Offline fallback mirroring fox-core::nl_to_workflow's keyword planner. */
 export function localPalette(text: string): AgentWorkflow {
