@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FlaskConical, Play, RotateCcw, ExternalLink, Loader2, Package, Users, Boxes, Maximize2, X,
 } from "lucide-react";
 import TopologyGraph, { layoutTopology } from "../components/TopologyGraph";
+import { useFocusTrap } from "../focusTrap";
 import { api } from "../api";
 import type {
   AgentWorkflow, EvalRunRecord, EvalRunResponse, EvalSample, SpectrumLevel,
@@ -35,6 +36,8 @@ export default function SwarmView({ onLoadWorkflow, onOpenEvalApp, onOpenResearc
   const [introSample, setIntroSample] = useState<EvalSample | null>(null);
   const [introWf, setIntroWf] = useState<AgentWorkflow | null>(null);
   const [introLoading, setIntroLoading] = useState(false);
+  const introPanelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(introPanelRef, !!introSample);
 
   useEffect(() => {
     if (!introSample) return;
@@ -321,7 +324,7 @@ export default function SwarmView({ onLoadWorkflow, onOpenEvalApp, onOpenResearc
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ background: "rgba(10,6,4,.78)", backdropFilter: "blur(3px)" }}
           onClick={() => setIntroSample(null)}>
-          <div className="bg-fox-surface border border-fox-border rounded-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl"
+          <div ref={introPanelRef} tabIndex={-1} className="bg-fox-surface border border-fox-border rounded-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl outline-none"
             onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <span className="text-fox-accent">{kindIcon(introSample.kind)}</span>

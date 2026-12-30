@@ -4,6 +4,7 @@ import { stringify as stringifyYaml } from "yaml";
 import { api, type AosTrust, type ComputeWallet, type CriticAssessment } from "../api";
 import { SPEND_AUDITOR_WORKFLOW, type AgentWorkflow, type ApprovalRequest, type WorkflowRunSummary } from "../types";
 import { deriveAgents, STATE_COLORS, STATE_GLYPH } from "../agentModel";
+import { useFocusTrap } from "../focusTrap";
 
 /**
  * 🏠 The Den — fleet overview ("Is my swarm healthy?").
@@ -68,6 +69,8 @@ export default function DenView({
   const [error, setError] = useState("");
   const [agentdOk, setAgentdOk] = useState(false);
   const [constellationOpen, setConstellationOpen] = useState(false);
+  const constellationPanelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(constellationPanelRef, constellationOpen);
   const [constFilter, setConstFilter] = useState<"active" | "all" | "healthy" | "hitl" | "warn" | "killed" | "idle">("active");
 
   useEffect(() => {
@@ -462,7 +465,7 @@ export default function DenView({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ background: "rgba(10,6,4,.78)", backdropFilter: "blur(3px)" }}
           onClick={() => setConstellationOpen(false)}>
-          <div className="bg-fox-surface border border-fox-border rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl"
+          <div ref={constellationPanelRef} tabIndex={-1} className="bg-fox-surface border border-fox-border rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl outline-none"
             onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <h3 className="font-semibold">Swarm constellation</h3>

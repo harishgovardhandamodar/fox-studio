@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useFocusTrap } from "../focusTrap";
 import { Maximize2, Minus, Plus, RotateCcw, X } from "lucide-react";
 import type { AgentWorkflow } from "../types";
 
@@ -47,6 +48,8 @@ export default function TopologyGraph({ wf, className = "w-full mt-2", withOverl
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [zoom, setZoom] = useState(1);
   const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open);
   useEffect(() => { setZoom(1); setOpen(false); }, [wf]);
   useEffect(() => {
     if (!open) return;
@@ -162,7 +165,7 @@ export default function TopologyGraph({ wf, className = "w-full mt-2", withOverl
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ background: "rgba(10,6,4,.78)", backdropFilter: "blur(3px)" }}
           onClick={() => setOpen(false)}>
-          <div className="bg-fox-surface border border-fox-border rounded-2xl max-w-6xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl"
+          <div ref={panelRef} tabIndex={-1} className="bg-fox-surface border border-fox-border rounded-2xl max-w-6xl w-full max-h-[92vh] overflow-y-auto p-4 shadow-2xl outline-none"
             onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-1">
               <h3 className="font-semibold text-sm font-mono">{wf.metadata.name}</h3>

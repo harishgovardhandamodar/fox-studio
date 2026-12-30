@@ -422,7 +422,47 @@ export default function LabView() {
             })}
           {patterns.length === 0 && !patErr && <p className="text-xs text-fox-faint">No patterns loaded — is the dashboard (:5176) up? Den → Setup diagnoses it.</p>}
         </div>
-        {patDetail != null && <JsonPre value={patDetail} />}
+        {patDetail != null && (() => {
+          const d = patDetail as Record<string, unknown>;
+          const comps = Array.isArray(d.components) ? d.components.map(String) : [];
+          const domains = Array.isArray(d.domains) ? d.domains.map(String) : [];
+          const failures = Array.isArray(d.failures) ? (d.failures as Record<string, unknown>[]) : [];
+          return (
+            <div className="border border-fox-border rounded-lg bg-fox-alt/40 p-3 space-y-2">
+              {typeof d.summary === "string" && <p className="text-sm text-fox-text">{d.summary}</p>}
+              {comps.length > 0 && (
+                <div className="flex gap-1.5 flex-wrap items-center text-[11px]">
+                  <span className="text-fox-faint">components:</span>
+                  {comps.map((c) => <span key={c} className="rounded-full px-2 py-0.5 bg-fox-alt border border-fox-border font-mono">{c}</span>)}
+                  {domains.map((c) => <span key={c} className="rounded-full px-2 py-0.5 border border-fox-border font-mono text-fox-muted">{c}</span>)}
+                </div>
+              )}
+              {failures.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[11px] uppercase tracking-wide text-fox-faint">known failure modes ({failures.length})</div>
+                  {failures.map((f, i) => (
+                    <div key={i} className="text-xs text-fox-muted">
+                      {String(f.s ?? f.severity ?? "") && (
+                        <span className="font-mono font-bold mr-1" style={{ color: "#ff5347" }}>{String(f.s ?? f.severity)}</span>
+                      )}
+                      {String(f.d ?? f.description ?? JSON.stringify(f))}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {typeof d.diagram === "string" && (
+                <details>
+                  <summary className="text-xs cursor-pointer text-fox-amber">diagram (mermaid source)</summary>
+                  <pre className="text-[11px] font-mono text-fox-muted whitespace-pre-wrap border border-fox-border rounded p-2 mt-1 bg-fox-alt/40">{d.diagram}</pre>
+                </details>
+              )}
+              <details>
+                <summary className="text-xs cursor-pointer text-fox-faint">raw JSON</summary>
+                <JsonPre value={patDetail} />
+              </details>
+            </div>
+          );
+        })()}
       </Section>
     </div>
   );
