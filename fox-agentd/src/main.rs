@@ -3308,8 +3308,42 @@ async fn council_session_item(AxumPath((kind, ts)): AxumPath<(String, String)>) 
 async fn lab_bench_gym_run(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("webshop").to_string();
     let ws = state_dir("gym").join(&name).to_string_lossy().into_owned();
-    let script = format!("{LAB_PREAMBLE} from fox.bench import load_gym, synthetic_executor, score_episode\n spec=load_gym(p[\"name\"], p[\"workspace\"])\n ep={{\"input\":spec[\"goal\"],\"expect\":spec[\"expect\"]}}\n resp=synthetic_executor(ep)\n out=dict(spec); out[\"passed\"]=score_episode(ep, resp); out[\"response_preview\"]=resp.get(\"choices\",[{{}}])[0].get(\"message\",{{}}).get(\"content\",\"\")[:300]\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
-    Ok(Json(run_lab_py(&script, &json!({"name": name, "workspace": ws}))?))
+    let script = r#"import json, sys, os
+p = json.load(sys.stdin)
+try:
+    from fox.bench import load_gym, synthetic_executor, score_episode
+    spec = load_gym(p["name"], p["workspace"])
+    ep = {"input": spec["goal"], "expect": spec["expect"]}
+    model = p.get("model") or "mock"
+    if model == "mock":
+        resp = synthetic_executor(ep)
+    else:
+        import urllib.request
+        ctx = ""
+        inbox = os.path.join(p["workspace"], "inbox")
+        if os.path.isdir(inbox):
+            parts = []
+            for f in sorted(os.listdir(inbox))[:3]:
+                try:
+                    parts.append(open(os.path.join(inbox, f), errors="ignore").read()[:800])
+                except Exception:
+                    pass
+            ctx = "\n".join(parts)
+        req_body = json.dumps({"model": model, "stream": False, "messages": [{"role": "user", "content": ep["input"] + "\nContext from workspace files:\n" + ctx + "\nAnswer concisely with the item/action."}]}).encode()
+        req = urllib.request.Request(os.environ.get("FOX_ROUTER_URL", "http://127.0.0.1:11434") + "/api/chat", data=req_body, headers={"content-type": "application/json"}, method="POST")
+        txt = json.loads(urllib.request.urlopen(req, timeout=180).read().decode())["message"]["content"]
+        resp = {"choices": [{"message": {"content": txt}}]}
+    out = dict(spec)
+    out["passed"] = score_episode(ep, resp)
+    out["executor"] = model
+    out["response_preview"] = resp.get("choices", [{}])[0].get("message", {}).get("content", "")[:300]
+    print(json.dumps(out))
+except Exception as e:
+    print(json.dumps({"error": str(e)})); sys.exit(1)
+"#;
+    let mut payload = body;
+    payload["workspace"] = json!(ws);
+    Ok(Json(run_lab_py(script, &payload)?))
 }
 
 async fn lab_archive_verify(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {

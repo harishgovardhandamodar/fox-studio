@@ -27,6 +27,35 @@ function Section({ icon, title, blurb, children }: { icon: React.ReactNode; titl
 const btn = "flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1.5 hover:border-fox-accent font-semibold disabled:opacity-50";
 const inputCls = "bg-fox-alt border border-fox-border rounded px-2 py-1.5 text-sm text-fox-text";
 
+function MermaidDiagram({ code }: { code: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const m = (await import("mermaid")).default;
+        m.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: document.documentElement.dataset.theme === "light" ? "neutral" : "dark",
+        });
+        const { svg } = await m.render(`mmd-${Math.random().toString(36).slice(2)}`, code);
+        if (alive) setSvg(svg);
+      } catch { if (alive) setSvg(""); }
+    })();
+    return () => { alive = false; };
+  }, [code]);
+  if (!svg) {
+    return (
+      <details>
+        <summary className="text-xs cursor-pointer text-fox-amber">diagram (mermaid source)</summary>
+        <pre className="text-[11px] font-mono text-fox-muted whitespace-pre-wrap border border-fox-border rounded p-2 mt-1 bg-fox-alt/40">{code}</pre>
+      </details>
+    );
+  }
+  return <div className="border border-fox-border rounded p-2 bg-fox-alt/40 overflow-x-auto" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
 export default function LabView() {
   // ---- benchmarks ----
   const [packs, setPacks] = useState<{ id: string; version?: string; purpose?: string }[]>([]);
@@ -80,6 +109,8 @@ export default function LabView() {
   const [compareResult, setCompareResult] = useState<unknown>(null);
   const [gymName, setGymName] = useState("webshop");
   const [gymResult, setGymResult] = useState<unknown>(null);
+  const [gymModel, setGymModel] = useState("llama3.1:8b");
+  const [gymExecResult, setGymExecResult] = useState<unknown>(null);
   const [dpoResult, setDpoResult] = useState<unknown>(null);
   const [lhSession, setLhSession] = useState("lab-session");
   const [lhUpto, setLhUpto] = useState(2);
@@ -271,9 +302,16 @@ export default function LabView() {
             </select>
           </label>
           <button onClick={() => void runGym()} className={btn}>Provision gym workspace</button>
+          <input value={gymModel} onChange={(e) => setGymModel(e.target.value)} className={inputCls + " w-44 font-mono text-xs"} placeholder="real model (router)" />
+          <button onClick={async () => {
+            setBenchErr(""); setGymExecResult(null);
+            try { setGymExecResult(await api.labBenchGymRun({ name: gymName, model: gymModel })); }
+            catch (e) { setBenchErr(`gym run failed — ${String(e)}`); }
+          }} className={btn}><Play size={12} /> Run gym with real model</button>
         </div>
         {compareResult != null && <JsonPre value={compareResult} />}
         {gymResult != null && <JsonPre value={gymResult} />}
+        {gymExecResult != null && <JsonPre value={gymExecResult} />}
       </Section>
 
       <Section icon={<Archive size={15} className="text-fox-accent" />} title="Fox Archive (content-addressed trace store)"
@@ -291,12 +329,18 @@ export default function LabView() {
         {entries.length === 0 && !archErr && <p className="text-xs text-fox-faint">No archive entries yet.</p>}
         <div className="space-y-1">
           {entries.map((e, i) => (
-            <button key={i} onClick={async () => {
-              try { setArchDetail(await api.labArchiveShow(String(e.id))); }
-              catch (err) { setArchErr(`show failed — ${String(err)}`); }
-            }} className="w-full text-left text-xs font-mono border-t border-fox-border pt-1.5 hover:text-fox-amber">
-              {String(e.id).slice(0, 16)}… · {String(e.kind ?? "bundle")} · {String(e.created_at ?? "")}
-            </button>
+            <div key={i} className="flex items-center gap-2 border-t border-fox-border pt-1.5">
+              <button onClick={async () => {
+                try { setArchDetail(await api.labArchiveShow(String(e.id))); }
+                catch (err) { setArchErr(`show failed — ${String(err)}`); }
+              }} className="flex-1 text-left text-xs font-mono hover:text-fox-amber">
+                {String(e.id).slice(0, 16)}… · {String(e.kind ?? "bundle")} · {String(e.created_at ?? "")}
+              </button>
+              <button onClick={async () => {
+                try { setArchDetail(await api.labArchiveVerify(String(e.id))); }
+                catch (err) { setArchErr(`verify failed — ${String(err)}`); }
+              }} className="text-[11px] bg-fox-alt border border-fox-border rounded px-2 py-0.5 hover:border-fox-accent font-semibold">Verify</button>
+            </div>
           ))}
         </div>
         {archDetail != null && <JsonPre value={archDetail} />}
@@ -315,6 +359,15 @@ export default function LabView() {
         <div className="flex gap-2 flex-wrap">
           <button onClick={() => void runConstitution()} className={btn}><Play size={12} /> Evaluate constitution</button>
           <button onClick={() => void runDpo()} className={btn}>Export DPO pairs</button>
+          <button onClick={async () => {
+            setConstErr("");
+            try {
+              const runs = (await api.listRuns()).runs ?? [];
+              if (!runs.length) throw new Error("no runs yet");
+              const detail = await api.getRun(runs[0].run_id);
+              setEventsText(JSON.stringify((detail.events ?? []).map((e) => ({ text: e.message, kind: e.kind })), null, 2));
+            } catch (e) { setConstErr(`trace load failed — ${String(e)}`); }
+          }} className={btn}>Load latest run events</button>
         </div>
         {constErr && <p className="text-xs" style={{ color: "#ff5347" }}>{constErr}</p>}
         {dpoResult != null && <JsonPre value={dpoResult} />}
@@ -450,12 +503,7 @@ export default function LabView() {
                   ))}
                 </div>
               )}
-              {typeof d.diagram === "string" && (
-                <details>
-                  <summary className="text-xs cursor-pointer text-fox-amber">diagram (mermaid source)</summary>
-                  <pre className="text-[11px] font-mono text-fox-muted whitespace-pre-wrap border border-fox-border rounded p-2 mt-1 bg-fox-alt/40">{d.diagram}</pre>
-                </details>
-              )}
+              {typeof d.diagram === "string" && <MermaidDiagram code={d.diagram} />}
               <details>
                 <summary className="text-xs cursor-pointer text-fox-faint">raw JSON</summary>
                 <JsonPre value={patDetail} />
