@@ -405,7 +405,14 @@ async fn palette(Json(body): Json<PaletteBody>) -> impl IntoResponse {
 }
 
 #[derive(Deserialize)]
-struct RunBody { workflow: AgentWorkflow }
+struct RunBody {
+    workflow: AgentWorkflow,
+    /// Optional runner input for edge-condition evaluation
+    /// (e.g. {"extracted": {"amount": 800}}). Absent = legacy behavior:
+    /// every node executes (conditions not evaluated).
+    #[serde(default)]
+    input: Option<Value>,
+}
 
 async fn start_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> impl IntoResponse {
     if let Err(errors) = body.workflow.validate() {
@@ -415,18 +422,88 @@ async fn start_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> 
     let run_id = uuid::Uuid::new_v4().to_string();
     let wf = body.workflow;
     state.record_start(&run_id, &wf);
-    tokio::spawn(run_workflow(state, run_id.clone(), wf));
+    let input = body.input;
+    tokio::spawn(run_workflow(state, run_id.clone(), wf, input));
     Json(json!({"run_id": run_id})).into_response()
 }
 
-async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
+/// Evaluate a simple edge condition (`field.path > 500`, `== true`, …)
+/// against runner input. None = field missing / unparseable.
+fn eval_condition(cond: &str, input: &Value) -> Option<bool> {
+    let cond = cond.trim();
+    for op in [">=", "<=", "==", "!=", ">", "<"] {
+        if let Some((lhs, rhs)) = cond.split_once(op) {
+            let mut cur = input;
+            for seg in lhs.trim().split('.') {
+                cur = cur.get(seg.trim())?;
+            }
+            let rhs = rhs.trim();
+            if let Some(n) = rhs.parse::<f64>().ok() {
+                let v = cur.as_f64()?;
+                return Some(match op { ">" => v > n, "<" => v < n, ">=" => v >= n, "<=" => v <= n, "==" => v == n, _ => v != n });
+            }
+            if rhs == "true" || rhs == "false" {
+                let v = cur.as_bool()?;
+                let b: bool = rhs == "true";
+                return Some(match op { "==" => v == b, "!=" => v != b, _ => return None });
+            }
+            let s = rhs.trim_matches('"');
+            let v = cur.as_str()?;
+            return Some(match op { "==" => v == s, "!=" => v != s, _ => return None });
+        }
+    }
+    None
+}
+
+/// Whether a node runs under `input`: always when it has an unconditional
+/// incoming edge or no input was supplied (legacy); otherwise when any
+/// incoming condition evaluates true.
+fn node_runs(wf: &AgentWorkflow, node_id: &str, input: &Option<Value>) -> bool {
+    let incoming: Vec<_> = wf.edges.iter().filter(|e| e.to == node_id).collect();
+    if incoming.iter().any(|e| e.condition.is_none()) { return true; }
+    let Some(input) = input else { return true };
+    incoming.iter().any(|e| e.condition.as_deref().and_then(|c| eval_condition(c, input)) == Some(true))
+}
+
+/// Dev-runner file_read: first file under the node's first ro mount
+/// (fallback: the standard expenses inbox under the state dir).
+fn read_receipt(node: &fox_core::WorkflowNode) -> String {
+    let mut bases: Vec<String> = node.isolation.as_ref()
+        .map(|i| i.filesystem.ro.clone()).unwrap_or_default();
+    let inbox = state_dir("workspaces/expenses/inbox").to_string_lossy().into_owned();
+    if !bases.iter().any(|b| b == &inbox) { bases.push(inbox); }
+    for base in &bases {
+        let path = PathBuf::from(base);
+        let file = if path.is_file() { Some(path.clone()) } else if path.is_dir() {
+            std::fs::read_dir(&path).ok()
+                .and_then(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).min_by_key(|p| p.clone()))
+        } else { None };
+        if let Some(f) = file {
+            if let Ok(text) = std::fs::read_to_string(&f) {
+                return text.chars().take(4000).collect();
+            }
+        }
+    }
+    "(no receipt found in inbox)".to_string()
+}
+
+async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input: Option<Value>) {
     state.emit(RunEvent::new(&run_id, "trigger", Plane::Control, "trigger",
         format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
                 wf.policy.spectrum_level, wf.policy.network)));
+    let mut last_output = String::new();
     for node in wf.execution_order() {
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Thinking, "plan",
             format!("role={} model={}", node.role.clone().unwrap_or_default(),
                     node.model.as_ref().map(|m| m.model_id.clone()).unwrap_or_else(|| "-".into()))));
+
+        if !node_runs(&wf, &node.id, &input) {
+            let conds = wf.edges.iter().filter(|e| e.to == node.id)
+                .filter_map(|e| e.condition.clone()).collect::<Vec<_>>().join("; ");
+            state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "skipped",
+                format!("skipped: condition unmet ({conds})")));
+            continue;
+        }
 
         // HITL approval gate: pause until the UI/CLI decides (or timeout).
         if let Some(gate) = &node.approval_gate {
@@ -468,7 +545,13 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
         // the installed path /usr/local/bin/fox-agentd (see
         // configs/systemd/fox-agentd-http.service). Unset = dev fallback
         // direct shell (never in the OS image).
-        let message = if let Some(cmd) = &node.command {
+        let message = if node.tool.as_deref() == Some("file_read") {
+            read_receipt(node)
+        } else if node.tool.as_deref() == Some("fox-airlockd") {
+            let r = fox_core::airlock::sanitize(&last_output, 8000, false);
+            let n: usize = r.redactions.iter().map(|x| x.count).sum();
+            format!("{} [airlock: {n} redaction(s)]", r.text)
+        } else if let Some(cmd) = &node.command {
             let level = node.isolation.as_ref()
                 .and_then(|i| i.spectrum_level).unwrap_or(wf.policy.spectrum_level);
             match std::env::var("FOX_SANDBOX_BIN") {
@@ -495,6 +578,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
         } else {
             format!("mock observation from {} ({:?})", node.id, node.node_type)
         };
+        last_output = message.clone();
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Action, "execute", "running"));
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "output",
             message.chars().take(500).collect::<String>()));
@@ -913,7 +997,7 @@ async fn run_named(State(state): State<AppState>, AxumPath(name): AxumPath<Strin
     }
     let run_id = uuid::Uuid::new_v4().to_string();
     state.record_start(&run_id, &wf);
-    tokio::spawn(run_workflow(state, run_id.clone(), wf));
+    tokio::spawn(run_workflow(state, run_id.clone(), wf, None));
     Json(json!({"run_id": run_id})).into_response()
 }
 
