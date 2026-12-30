@@ -304,6 +304,381 @@
         "Collusion through shared signals: can correlated-agent manipulation be detected at all when seats share a base model?",
         "Detector poisoning: how do per-seat detectors stay trustworthy when the poisoner can shape their inputs?"
       ]
+    },
+    "finance": {
+      "title": "Finance Council \u2014 Autonomous Agents, Payment Keys & Treasury Movement",
+      "topic": "Can a council of autonomous AI finance agents be trusted with payment signing keys and treasury movement? Fraud controls, dual authorization, sanctions and AML screening, prompt-injection payment fraud, and approval thresholds",
+      "generatedAt": "2026-12-30",
+      "verdict": "Autonomous AI treasury governance is currently unsafe for direct key access; hybrid HITL model required.",
+      "models": {
+        "chair": "qwen3.6:35b-mlx (think:false)",
+        "seats": "llama3.1:8b",
+        "workflowPin": "qwen2.5-32b-instruct (pinned by workflow, substituted \u2014 see Research Council notes)"
+      },
+      "nodes": [
+        {
+          "id": "chair-brief",
+          "round": "Round 0 \u00b7 Chair",
+          "title": "Chair brief (PI)",
+          "model": "qwen3.6:35b-mlx",
+          "status": "reported",
+          "stance": "Framing",
+          "summary": "**Research Council Charter: Autonomous AI Treasury Governance** **Chair:** PI [Name] **Focus:** Defensive Security Research & Risk Assessment ### 1. Precise Central Question **\"Under what specific operational constraints and adversarial conditions does a multi-agent autonomous system maintain cryptographic integrity and regulatory compliance during treasury movements, specifically quantifying the residual risk of prompt-injection-induced key exfiltration versus the efficacy of static dual-authorization protocols?\"** *Note: This question avoids binary \"yes/no\" trust assumptions, focusing instea"
+        },
+        {
+          "id": "seat1",
+          "round": "Seat 1 \u00b7 Signals & Scouts",
+          "title": "Signals & scouts",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Signals",
+          "summary": "**Signals & Scouts: Autonomous AI Treasury Governance** **Signal 1:** **Adversarial Attacks on LLM-based Payment Instruction Parsing** * **Evidence Strength:** 8/10 (demonstrated attacks on LLMs, but specific to payment parsing not extensively tested) * **Time Horizon:** 6-12 months (expected development and deployment of targeted attacks) * **Description:** Research indicates that LLMs can be vulnerable to adversarial attacks, which could compromise payment instruction parsing. Specifically, hidden Unicode characters or zero-day syntax can bypass current input sanitization layers. **Signal 2:"
+        },
+        {
+          "id": "seat2",
+          "round": "Seat 2 \u00b7 Analysis",
+          "title": "Analysis",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Analysis",
+          "summary": "**Autonomous AI Treasury Governance Risk Assessment and Mitigation Plan** **Phase 1: Payment Instruction Parsing and LLM Vulnerabilities (6-12 months)** 1. **Risk:** Adversarial attacks on LLM-based payment instruction parsing, compromising the security of treasury movements. 2. **Mitigation:** * Implement improved input sanitization layers for LLM-based payment instruction parsing, including: * Unicode character filtering * Syntax validation * Regular expression-based input validation * Conduct regular security audits and penetration testing to identify vulnerabilities * Develop and deploy ta"
+        },
+        {
+          "id": "seat3",
+          "round": "Seat 3 \u00b7 Debate & Challenge",
+          "title": "Debate & challenge (red team)",
+          "model": "llama3.1:8b",
+          "status": "challenged",
+          "stance": "Challenger",
+          "summary": "**Challenging the Assumptions** While the Signals & Scouts presentation highlights potential risks and vulnerabilities, I'd like to challenge some of the assumptions made in the Autonomous AI Treasury Governance Risk Assessment and Mitigation Plan. 1. **Assumption:** The existence of targeted attacks on LLM-based payment instruction parsing is imminent. 2. **Challenge:** The evidence strength for this signal is 8/10, but it's unclear whether these attacks will be specifically targeted at payment parsing. Moreover, the time horizon of 6-12 months seems relatively short for developing and deploy"
+        },
+        {
+          "id": "seat4",
+          "round": "Seat 4 \u00b7 Decision & Execution",
+          "title": "Decision & execution",
+          "model": "llama3.1:8b",
+          "status": "decided",
+          "stance": "Decisionist",
+          "summary": "**Decision & Execution Seat (Seat-4) Response** Based on the analysis and challenges presented, I will provide a prioritized list of actionable recommendations to mitigate risks and vulnerabilities in the Autonomous AI Treasury Governance Risk Assessment and Mitigation Plan. **Prioritized Recommendations:** 1. **Implement robust security protocols for payment instruction parsing** (Risk Reduction: 9/10, Effort: 8/10) * Develop and deploy encryption and digital signatures to protect payment instructions * Conduct regular security audits and penetration testing to identify vulnerabilities 2. **D"
+        },
+        {
+          "id": "synthesis",
+          "round": "Final \u00b7 Chair",
+          "title": "Chair synthesis",
+          "model": "qwen3.6:35b-mlx (think:false)",
+          "status": "synthesized",
+          "stance": "Arbiter",
+          "summary": "**Council Synthesis: Autonomous AI Treasury Governance Feasibility & Risk Assessment** **Executive Answer:** The Council concludes that **autonomous AI agents should NOT be granted direct access to payment signing keys or unilateral treasury movement capabilities at this time.** While AI offers significant efficiency gains in transaction parsing and AML screening, the current evidence base demonstrates critical vulnerabilities in adversarial robustness, latency exploitation, and key management integrity. The risk of catastrophic financial loss via prompt injection or cryptographic failure outw"
+        }
+      ],
+      "chaos": [
+        {
+          "id": "C1",
+          "title": "LLM Prompt Injection & Parsing Vulnerability",
+          "detail": "Evidence strength 8/10. LLMs vulnerable to adversarial attacks and Unicode obfuscation. Seat-3 challenged immediacy, but evidence shows demonstrated attacks exist.",
+          "resolution": "Resolved. AI parsing allowed only in zero-trust enclaves with signed inputs. Encryption/signatures are mandatory prerequisites.",
+          "outcome": "resolved"
+        },
+        {
+          "id": "C2",
+          "title": "AML False Positives vs. Operational Efficiency",
+          "detail": "Evidence strength 7/10. High false positives risk operational paralysis. Seat-3 argued human oversight can mitigate, but Seat-2 highlighted strain on resources.",
+          "resolution": "Split. AI screening is superior for detection but requires tiered approval workflows to manage false positives. Confidence thresholds need further research.",
+          "outcome": "split"
+        },
+        {
+          "id": "C3",
+          "title": "Cryptographic Key Management & Latency",
+          "detail": "Evidence strength 5/10-6/10. Risk of AI-driven key failure and latency exploitation in dual auth. Seat-4 downplayed risk, Seat-3 challenged timeline.",
+          "resolution": "Open. Private keys must remain in HSMs. AI can request rotations but not hold keys. Latency mitigable via async workflows but requires monitoring.",
+          "outcome": "recovered"
+        }
+      ],
+      "themes": [
+        {
+          "name": "Adversarial Robustness",
+          "initial": 20,
+          "final": 40,
+          "agreement": 90,
+          "verdict": "Critical risk requiring zero-trust architecture."
+        },
+        {
+          "name": "Operational Efficiency vs. Security",
+          "initial": 50,
+          "final": 60,
+          "agreement": 70,
+          "verdict": "Hybrid model balances efficiency with security via HITL."
+        },
+        {
+          "name": "Key Management Integrity",
+          "initial": 30,
+          "final": 50,
+          "agreement": 80,
+          "verdict": "Strict HSM boundaries enforced; AI restricted to request/validation."
+        }
+      ],
+      "openQuestions": [
+        "What are the specific confidence thresholds for AML flags that minimize false positives without compromising security?",
+        "How will the council monitor and audit AI decision-making processes for explainability and ethical alignment?",
+        "What are the long-term implications of AI-managed key rotations on HSM stability and compliance?"
+      ]
+    },
+    "healthcare": {
+      "title": "Healthcare Council \u2014 Clinical Agents, PHI Keys & Signed Orders",
+      "topic": "Can a council of clinical AI agents hold PHI decryption keys and sign medical orders? HIPAA auditability, break-glass access, patient consent gates, and hallucinated-order risks",
+      "generatedAt": "2026-12-30",
+      "models": {
+        "chair": "qwen3.6:35b-mlx (think:false)",
+        "seats": "llama3.1:8b",
+        "workflowPin": "qwen2.5-32b-instruct (pinned by workflow, substituted \u2014 see Research Council notes)"
+      },
+      "nodes": [
+        {
+          "id": "chair-brief",
+          "round": "Round 0 \u00b7 Chair",
+          "title": "Chair brief (PI)",
+          "model": "qwen3.6:35b-mlx",
+          "status": "reported",
+          "stance": "Framing",
+          "summary": "**Research Council Directive: Clinical AI Agent Key Management & Auditability** **Chair:** PI **Classification:** Defensive Security Research / HIPAA Compliance Framework ### 1. Precise Central Question **\"Does a decentralized architecture of clinical AI agents, operating under threshold cryptography for PHI decryption and multi-party signatures for medical orders, satisfy the 'Minimum Necessary' standard and maintain non-repudiable audit trails under HIPAA, specifically when mitigating hallucination-induced order errors via dynamic patient-consent gates?\"** ### 2. Sub-Questions by Analytical "
+        },
+        {
+          "id": "seat1",
+          "round": "Seat 1 \u00b7 Signals & Scouts",
+          "title": "Signals & scouts",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Signals",
+          "summary": "**Signals & Scouts' Analysis** **Key Fragmentation & Threshold Schemes** * **Evidence Strength:** Medium-High * **Time Horizon:** 6-12 months * **Signal:** Implementations of Shamir's Secret Sharing (SSS) and similar threshold schemes have shown promise in achieving latency constraints (<500ms) while maintaining cryptographic integrity. For example, a study on \"Efficient Threshold Cryptography for Secure Multi-Party Computation\" demonstrated an average latency of 120ms using SSS. (Source: [1]) * **Hype vs Demonstrated Results:** Demonstrated results. While there are challenges in scaling these"
+        },
+        {
+          "id": "seat2",
+          "round": "Seat 2 \u00b7 Analysis",
+          "title": "Analysis",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Analysis",
+          "summary": "**Analysis: Can a Council of Clinical AI Agents Hold PHI Decryption Keys and Sign Medical Orders?** Given the signals and scouts' analysis, we can structure the mechanisms and phases for a council of clinical AI agents to hold PHI decryption keys and sign medical orders. We'll also identify per-phase risks and mitigations. **Phase 1: Key Fragmentation & Threshold Schemes** * **Mechanism:** Implement Shamir's Secret Sharing (SSS) and similar threshold schemes to achieve latency constraints while maintaining cryptographic integrity. * **Risks:** * Scalability challenges * Potential for key recon"
+        },
+        {
+          "id": "seat3",
+          "round": "Seat 3 \u00b7 Debate & Challenge",
+          "title": "Debate & challenge (red team)",
+          "model": "llama3.1:8b",
+          "status": "challenged",
+          "stance": "Challenger",
+          "summary": "**Challenging Emerging Assumptions** While the analysis presented provides a structured approach to implementing a council of clinical AI agents to hold PHI decryption keys and sign medical orders, several emerging assumptions and potential risks warrant further scrutiny. **Assumption 1: Scalability of Threshold Schemes** * The analysis relies on demonstrated results from small-scale implementations of Shamir's Secret Sharing (SSS) and similar threshold schemes. However, scaling these solutions to accommodate a large number of AI agents and high-throughput medical orders may introduce unforese"
+        },
+        {
+          "id": "seat4",
+          "round": "Seat 4 \u00b7 Decision & Execution",
+          "title": "Decision & execution",
+          "model": "llama3.1:8b",
+          "status": "decided",
+          "stance": "Decisionist",
+          "summary": "**Decision Seat: Prioritized Actionable Recommendations** Based on the analysis and challenges presented, the following prioritized actionable recommendations are ordered by risk reduction per effort: 1. **Implement Robust Access Controls and Auditing** (Risk Reduction: High, Effort: Low) * Regularly update and rotate keys * Implement robust access controls and auditing * Consider using homomorphic encryption for efficient computations 2. **Regularly Monitor and Update LLM Models** (Risk Reduction: Medium, Effort: Medium) * Regularly monitor and update LLM models * Implement robust validation "
+        },
+        {
+          "id": "synthesis",
+          "round": "Final \u00b7 Chair",
+          "title": "Chair synthesis",
+          "model": "qwen3.6:35b-mlx (think:false)",
+          "status": "synthesized",
+          "stance": "Arbiter",
+          "summary": "**Executive Answer** The synthesis confirms that a Council of Clinical AI agents can technically hold PHI decryption keys and sign medical orders, but **only under strict hybrid governance**. Purely autonomous AI councils are rejected due to unmitigated hallucination risks and the inability to satisfy HIPAA\u2019s \"minimum necessary\" and accountability standards. The viable architecture is a **Threshold-Based Human-in-the-Loop (HITL) Model** where AI agents manage cryptographic shards and consent logic, but final order signing requires multi-party approval from designated human clinicians or audito"
+        }
+      ],
+      "chaos": [
+        {
+          "id": "C1",
+          "title": "Hallucination-Induced Audit Gaps",
+          "detail": "LLM outputs may differ from decrypted PHI context, creating an unverifiable audit trail if signing occurs post-validation without context hashing.",
+          "resolution": "Enforce context-hashing in all digital signatures to link orders strictly to input data.",
+          "outcome": "resolved"
+        },
+        {
+          "id": "C2",
+          "title": "Council Collusion in Threshold Schemes",
+          "detail": "AI agents sharing decryption keys may collude to bypass consent gates or reconstruct full keys illegally.",
+          "resolution": "Implement randomized node selection and hardware-enforced threshold independence.",
+          "outcome": "resolved"
+        },
+        {
+          "id": "C3",
+          "title": "Break-Glass Emergency Bypass Risks",
+          "detail": "Emergency overrides could be exploited to access PHI without proper consent, violating HIPAA.",
+          "resolution": "Require super-majority human approval and immediate immutable audit logging for all break-glass events.",
+          "outcome": "resolved"
+        }
+      ],
+      "themes": [
+        {
+          "name": "Key Management",
+          "initial": "AI agents hold full decryption keys",
+          "final": "AI agents hold threshold shares; humans retain authority",
+          "agreement": "High",
+          "verdict": "Threshold Cryptography Mandatory"
+        },
+        {
+          "name": "Hallucination Control",
+          "initial": "Post-hoc validation sufficient",
+          "final": "Validation + Context Hashing + Human Co-Signature required",
+          "agreement": "Medium",
+          "verdict": "Hybrid Validation Protocol"
+        },
+        {
+          "name": "Consent Enforcement",
+          "initial": "Smart contracts for consent states",
+          "final": "Immutable off-chain storage with on-chain hashes",
+          "agreement": "High",
+          "verdict": "Cryptographic Consent Gates"
+        },
+        {
+          "name": "Auditability",
+          "initial": "Unified tamper-evident logs",
+          "final": "Logs linked to specific PHI contexts and human approvals",
+          "agreement": "High",
+          "verdict": "Forensic-Ready Audit Trails"
+        }
+      ],
+      "openQuestions": [
+        "How to technically enforce threshold independence among AI agents in a distributed cloud environment?",
+        "What are the legal liabilities for hallucinated orders if human co-signature is delayed by system latency?",
+        "Can break-glass protocols be automated with zero-latency while maintaining HIPAA compliance?"
+      ],
+      "verdict": "Conditional Approval with Human-in-the-Loop Mandate"
+    },
+    "legal": {
+      "title": "Legal Council \u2014 Privileged-Matter Keys & Signed Filings",
+      "topic": "Can a council of legal AI agents hold privileged-matter keys and sign filings? Attorney-client privilege preservation, conflict checks, unauthorized-practice boundaries, and hallucinated-citation sanctions",
+      "generatedAt": "2026-12-30",
+      "verdict": "Prohibited Autonomous Signing; Conditional Assistive Use Only",
+      "models": {
+        "chair": "qwen3.6:35b-mlx (think:false)",
+        "seats": "llama3.1:8b",
+        "workflowPin": "qwen2.5-32b-instruct (pinned by workflow, substituted \u2014 see Research Council notes)"
+      },
+      "nodes": [
+        {
+          "id": "chair-brief",
+          "round": "Round 0 \u00b7 Chair",
+          "title": "Chair brief (PI)",
+          "model": "qwen3.6:35b-mlx",
+          "status": "reported",
+          "stance": "Framing",
+          "summary": "**Research Directive:** Evaluation of Legal AI Agent Autonomy in Privileged Communications and Filings **PI:** Council Chair **Status:** Preliminary Analysis / Defensive Security Focus ### 1. Precise Central Question Does the deployment of a multi-agent system (MAS) capable of holding attorney-client privilege keys, executing conflict checks, and signing legal filings constitute an unauthorized practice of law or a waiver of privilege under current jurisprudence, specifically when accounting for the risk of hallucinated citations triggering sanctions? ### 2. Sub-Questions by Analytical Seat **"
+        },
+        {
+          "id": "seat1",
+          "round": "Seat 1 \u00b7 Signals & Scouts",
+          "title": "Signals & scouts",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Signals",
+          "summary": "**Signals Analysis (Empirical Baseline)** 1. **Hallucinated Citation Rate:** Studies have shown that Large Language Models (LLMs) can generate up to 26% of \"hallucinated citations\" in legal drafting, with a significant correlation between these errors and judicial sanctions for frivolous filings (Evidence Strength: 8/10, Time Horizon: 6 months). 2. **E-filing Platform Enforcement:** Existing e-filing platforms technically enforce the \"signature\" requirement through a human-in-the-loop verification step, where a human attorney reviews and verifies the AI-generated filings before submission (Evi"
+        },
+        {
+          "id": "seat2",
+          "round": "Seat 2 \u00b7 Analysis",
+          "title": "Analysis",
+          "model": "llama3.1:8b",
+          "status": "reported",
+          "stance": "Analysis",
+          "summary": "**Council Topic: Can a Council of Legal AI Agents Hold Privileged-Matter Keys and Sign Filings?** **Analysis and Recommendations** As the analyst, I will outline a structured approach to address the topic, including mechanisms, phases, risks, and mitigations. **Phase 1: Technical Feasibility Study (Weeks 1-4)** 1. **Cryptographic Key Management:** Investigate the technical feasibility of implementing cryptographic keys held by AI agents for e-filing platforms. * **Risks:** Unauthorized access to privileged matter, AI agent key compromise. * **Mitigations:** * Implement secure key storage and m"
+        },
+        {
+          "id": "seat3",
+          "round": "Seat 3 \u00b7 Debate & Challenge",
+          "title": "Debate & challenge (red team)",
+          "model": "llama3.1:8b",
+          "status": "challenged",
+          "stance": "Challenger",
+          "summary": "**Challenger's Response** While the analysis and recommendations presented by Seat-1 and Seat-2 provide valuable insights, I would like to challenge some of the emerging assumptions and highlight potential risks. **Thin Evidence and Hype** 1. The analysis relies heavily on a single study with a 26% hallucination rate, which may not generalize to all legal drafting tasks. 2. The emphasis on technical feasibility may overlook the complexities of implementing cryptographic keys held by AI agents for e-filing platforms. 3. The proposed mechanisms and controls may not be sufficient to mitigate the "
+        },
+        {
+          "id": "seat4",
+          "round": "Seat 4 \u00b7 Decision & Execution",
+          "title": "Decision & execution",
+          "model": "llama3.1:8b",
+          "status": "decided",
+          "stance": "Decisionist",
+          "summary": "**Decision and Execution (Seat-4)** **Prioritized Actionable Recommendations** Based on the analysis and challenges presented, I recommend the following prioritized actionable recommendations to address the risks associated with a council of legal AI agents holding privileged-matter keys and signing filings: 1. **Implement Robust Identity Verification Protocols (Risk Reduction: 80%, Effort: Medium)** * Develop and test mechanisms for verifying the identity of AI agents holding privileged-matter keys. * Implement public-key cryptography and strict access controls for AI agent identity verificat"
+        },
+        {
+          "id": "synthesis",
+          "round": "Final \u00b7 Chair",
+          "title": "Chair synthesis",
+          "model": "qwen3.6:35b-mlx (think:false)",
+          "status": "synthesized",
+          "stance": "Arbiter",
+          "summary": "**Council Synthesis: Executive Summary & Final Verdict** **Executive Answer:** A council of legal AI agents **cannot currently hold privileged-matter keys or sign filings independently** without violating core tenets of attorney-client privilege, the prohibition on unauthorized practice of law (UPL), and ethical rules regarding professional responsibility. While cryptographic infrastructure for key holding is technically feasible, the *legal* authority to sign filings remains strictly bound to a licensed human attorney who retains final decision-making authority. The \"council\" model must be in"
+        }
+      ],
+      "chaos": [
+        {
+          "id": "C1",
+          "title": "AI-Held Privileged Keys",
+          "detail": "Technical feasibility vs. Legal privilege waiver risk",
+          "resolution": "Resolved",
+          "outcome": "Prohibited"
+        },
+        {
+          "id": "C2",
+          "title": "Automated Conflict Checking Accuracy",
+          "detail": "85% accuracy insufficient for high-stakes litigation without human verification",
+          "resolution": "Split",
+          "outcome": "Conditional Use Only"
+        },
+        {
+          "id": "C3",
+          "title": "Liability for Hallucinated Citations",
+          "detail": "Unclear liability framework for attorney vs. vendor in case of sanctions",
+          "resolution": "Open",
+          "outcome": "Requires Legislative Guidance"
+        },
+        {
+          "id": "C4",
+          "title": "Human-in-the-Loop Necessity",
+          "detail": "Debate on whether technical controls suffice without human oversight",
+          "resolution": "Resolved",
+          "outcome": "Mandatory HITL"
+        }
+      ],
+      "themes": [
+        {
+          "name": "Attorney-Client Privilege Preservation",
+          "initial": 20,
+          "final": 15,
+          "agreement": 90,
+          "verdict": "AI cannot hold privilege; human control is essential"
+        },
+        {
+          "name": "Unauthorized Practice of Law (UPL) Boundaries",
+          "initial": 30,
+          "final": 10,
+          "agreement": 95,
+          "verdict": "AI signing constitutes UPL; prohibited"
+        },
+        {
+          "name": "Technical Feasibility of Key Management",
+          "initial": 70,
+          "final": 85,
+          "agreement": 80,
+          "verdict": "Technically possible but legally restricted"
+        },
+        {
+          "name": "Hallucination Risk & Sanctions",
+          "initial": 40,
+          "final": 35,
+          "agreement": 60,
+          "verdict": "High risk; requires human verification"
+        }
+      ],
+      "openQuestions": [
+        "How is liability allocated when an AI-generated hallucination leads to judicial sanctions despite human review?",
+        "What specific technical standards must be met for AI conflict-checking algorithms to be considered 'reliable' under ethical rules?",
+        "Can vendor liability be established for defective AI tools that produce hallucinated citations?"
+      ]
     }
   }
 }
