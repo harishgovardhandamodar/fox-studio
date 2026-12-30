@@ -675,6 +675,9 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                     if let Some(rw) = node.isolation.as_ref().map(|i| i.filesystem.rw.join(":")).filter(|s| !s.is_empty()) {
                         sc.env("FOX_SANDBOX_RW", rw);
                     }
+                    if let Some(ro) = node.isolation.as_ref().map(|i| i.filesystem.ro.join(":")).filter(|s| !s.is_empty()) {
+                        sc.env("FOX_SANDBOX_RO", ro);
+                    }
                     match tokio::time::timeout(Duration::from_secs(300), sc.output()).await {
                         Ok(Ok(out)) => {
                             let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -3155,28 +3158,74 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     let seat_model = std::env::var("COUNCIL_SEAT_MODEL").unwrap_or_else(|_| "llama3.1:8b".to_string());
     let guard = "You are a member of a research council. Be precise, evidence-oriented, flag uncertainty. Defensive security research only.";
     let client = &state.client;
-    let run_id_c = format!("council-{}", chrono::Utc::now().format("%Y%m%d%H%M%S"));
     let err = |e: String| (StatusCode::BAD_GATEWAY, Json(json!({"error": e})));
+    let run_id_c = format!("council-{}", chrono::Utc::now().format("%Y%m%d%H%M%S"));
+    let safe_kind: String = kind.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    let persist_path = state_dir("council-sessions").join(format!("{}-{}.json", safe_kind, chrono::Utc::now().format("%Y%m%d%H%M%S")));
+    let node = |id: &str, round: &str, title: &str, model: &str, status: &str, stance: &str, full: &str| {
+        json!({"id": id, "round": round, "title": title, "model": model, "status": status,
+               "stance": stance, "summary": trunc(full, 600), "fullText": full})
+    };
+    let mut segments: Vec<Value> = Vec::new();
+    let mut transcripts = serde_json::Map::new();
+    // Persist partial progress after each seat so a restart/kill mid-run
+    // still leaves a resumable record in the session history.
+    let persist_partial = |segments: &Vec<Value>, transcripts: &serde_json::Map<String, Value>| {
+        let partial = json!({
+            "title": format!("{} Council — {}", match kind.as_str() { "crypto" => "Crypto Trading", "finance" => "Finance", "healthcare" => "Healthcare", "legal" => "Legal", _ => "Research" }, trunc(&topic, 60)),
+            "topic": topic,
+            "generatedAt": chrono::Utc::now().format("%Y-%m-%d").to_string(),
+            "models": {"chair": chair_model, "seats": seat_model, "workflowPin": "run via /api/council/run (local router)"},
+            "nodes": segments,
+            "chaos": [], "themes": [], "openQuestions": [],
+            "partial": true,
+            "transcripts": transcripts,
+        });
+        if let Some(parent) = persist_path.parent() { let _ = std::fs::create_dir_all(parent); }
+        let _ = std::fs::write(&persist_path, serde_json::to_string(&partial).unwrap_or_default());
+    };
 
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "chair framing…"));
     let brief = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI)."),
         &format!("Frame a deep-analysis research question for a council. Topic: {topic}\n\nOutput: (1) the precise central question, (2) sub-questions for signals/analysis/challenge/execution seats, (3) evidence-quality criteria, (4) what a decision-grade conclusion must contain. Concise, structured.")).await.map_err(err)?;
+    segments.push(node("chair-brief", "Round 0 · Chair", "Chair brief (PI)", &chair_model, "reported", "Framing", &brief));
+    transcripts.insert("chair_brief".to_string(), json!(brief));
+    persist_partial(&segments, &transcripts);
+
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-1", fox_core::Plane::Control, "council_progress", "seat-1 signals…"));
     let s1 = council_chat(client, &seat_model, &format!("{guard} You are seat-1: signals & scouts."),
         &format!("Council topic: {topic}\n\nChair brief:\n{}\n\nAs signals scout: strongest current signals with evidence strength and time horizon per signal; flag hype vs demonstrated results.", trunc(&brief, 2500))).await.map_err(err)?;
+    segments.push(node("seat1", "Seat 1 · Signals & Scouts", "Signals & scouts", &seat_model, "reported", "Signals", &s1));
+    transcripts.insert("seat1_signals_scouts".to_string(), json!(s1));
+    persist_partial(&segments, &transcripts);
+
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-2", fox_core::Plane::Control, "council_progress", "seat-2 analysis…"));
     let s2 = council_chat(client, &seat_model, &format!("{guard} You are seat-2: analysis."),
         &format!("Council topic: {topic}\n\nSeat-1 (signals):\n{}\n\nAs analyst: structure mechanisms/lifecycle phases, per-phase risks and mitigations. Be specific about mechanisms.", trunc(&s1, 3000))).await.map_err(err)?;
+    segments.push(node("seat2", "Seat 2 · Analysis", "Analysis", &seat_model, "reported", "Analysis", &s2));
+    transcripts.insert("seat2_analysis".to_string(), json!(s2));
+    persist_partial(&segments, &transcripts);
+
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-3", fox_core::Plane::Control, "council_progress", "seat-3 debate…"));
     let s3 = council_chat(client, &seat_model, &format!("{guard} You are seat-3: debate & challenge (red team)."),
         &format!("Council topic: {topic}\n\nSeat-1:\n{}\n\nSeat-2:\n{}\n\nAs challenger: attack emerging assumptions — thin evidence, hype, correlated failure, council collusion risk. End with the 3 hardest open questions.", trunc(&s1, 2500), trunc(&s2, 2500))).await.map_err(err)?;
+    segments.push(node("seat3", "Seat 3 · Debate & Challenge", "Debate & challenge (red team)", &seat_model, "challenged", "Challenger", &s3));
+    transcripts.insert("seat3_debate_challenge".to_string(), json!(s3));
+    persist_partial(&segments, &transcripts);
+
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-4", fox_core::Plane::Control, "council_progress", "seat-4 decision…"));
     let s4 = council_chat(client, &seat_model, &format!("{guard} You are seat-4: decision & execution."),
         &format!("Council topic: {topic}\n\nSeat-2 (analysis):\n{}\n\nSeat-3 (challenge):\n{}\n\nAs decision seat: prioritized actionable recommendations ordered by risk reduction per effort; name what must never be delegated.", trunc(&s2, 2500), trunc(&s3, 2500))).await.map_err(err)?;
+    segments.push(node("seat4", "Seat 4 · Decision & Execution", "Decision & execution", &seat_model, "decided", "Decisionist", &s4));
+    transcripts.insert("seat4_decision_execution".to_string(), json!(s4));
+    persist_partial(&segments, &transcripts);
+
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "chair synthesis…"));
     let synth = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI) synthesizing."),
         &format!("Topic: {topic}\n\n--- SEAT-1 SIGNALS ---\n{}\n\n--- SEAT-2 ANALYSIS ---\n{}\n\n--- SEAT-3 CHALLENGE ---\n{}\n\n--- SEAT-4 DECISION ---\n{}\n\nWrite the final synthesis: executive answer, mechanism findings with verdicts, explicit debate-resolution section (resolved vs split vs open), prioritized actions; separate demonstrated capability from speculation. THEN output one JSON code block {{\"verdict\": \"optional short verdict\", \"chaos\": [{{\"id\",\"title\",\"detail\",\"resolution\",\"outcome\":\"resolved|split|recovered\"}}], \"themes\": [{{\"name\",\"initial\":0-100,\"final\":0-100,\"agreement\":0-100,\"verdict\":string}}], \"openQuestions\": [string]}} summarizing how the council resolved its chaos and debates.",
             trunc(&s1, 3200), trunc(&s2, 3200), trunc(&s3, 3200), trunc(&s4, 3200))).await.map_err(err)?;
+    segments.push(node("synthesis", "Final · Chair", "Chair synthesis", &chair_model, "synthesized", "Arbiter", &synth));
+    transcripts.insert("chair_synthesis".to_string(), json!(synth));
 
     // Structured extraction from the synthesis JSON block (best-effort).
     let mut structured = json!({"chaos": [], "themes": [], "openQuestions": []});
@@ -3202,48 +3251,28 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
         "value": trunc(&synth, 900),
     })).is_ok();
 
-    let node = |id: &str, round: &str, title: &str, model: &str, status: &str, stance: &str, full: &str| {
-        json!({"id": id, "round": round, "title": title, "model": model, "status": status,
-               "stance": stance, "summary": trunc(full, 600), "fullText": full})
-    };
     let resp = json!({
         "title": format!("{} Council — {}", match kind.as_str() { "crypto" => "Crypto Trading", "finance" => "Finance", "healthcare" => "Healthcare", "legal" => "Legal", _ => "Research" }, trunc(&topic, 60)),
         "topic": topic,
         "generatedAt": chrono::Utc::now().format("%Y-%m-%d").to_string(),
         "verdict": structured.get("verdict"),
         "models": {"chair": chair_model, "seats": seat_model, "workflowPin": "run via /api/council/run (local router)"},
-        "nodes": [
-            node("chair-brief", "Round 0 · Chair", "Chair brief (PI)", &chair_model, "reported", "Framing", &brief),
-            node("seat1", "Seat 1 · Signals & Scouts", "Signals & scouts", &seat_model, "reported", "Signals", &s1),
-            node("seat2", "Seat 2 · Analysis", "Analysis", &seat_model, "reported", "Analysis", &s2),
-            node("seat3", "Seat 3 · Debate & Challenge", "Debate & challenge (red team)", &seat_model, "challenged", "Challenger", &s3),
-            node("seat4", "Seat 4 · Decision & Execution", "Decision & execution", &seat_model, "decided", "Decisionist", &s4),
-            node("synthesis", "Final · Chair", "Chair synthesis", &chair_model, "synthesized", "Arbiter", &synth),
-        ],
+        "nodes": segments,
         "chaos": structured.get("chaos").cloned().unwrap_or(json!([])),
         "themes": structured.get("themes").cloned().unwrap_or(json!([])),
         "openQuestions": structured.get("openQuestions").cloned().unwrap_or(json!([])),
         "storedInMemory": stored,
         "parseWarning": parse_warning,
-        "transcripts": {
-            "chair_brief": brief, "seat1_signals_scouts": s1, "seat2_analysis": s2,
-            "seat3_debate_challenge": s3, "seat4_decision_execution": s4, "chair_synthesis": synth,
-        },
+        "transcripts": transcripts,
     });
-    // Persist latest session per kind (UI reloads it via GET below).
-    {
-        let safe_kind: String = kind.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-        let dir = state_dir("council-sessions");
-        if std::fs::create_dir_all(&dir).is_ok() {
-            let fname = format!("{}-{}.json", safe_kind, chrono::Utc::now().format("%Y%m%d%H%M%S"));
-            let _ = std::fs::write(dir.join(fname), serde_json::to_string(&resp).unwrap_or_default());
-        }
-    }
+    // Final persist overwrites the partial file for this run.
+    if let Some(parent) = persist_path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = std::fs::write(&persist_path, serde_json::to_string(&resp).unwrap_or_default());
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "council complete"));
     Ok(Json(resp))
 }
 
-/// GET /api/council/sessions/{kind} — latest persisted council session.
+/// GET /api/council/sessions/{kind} — latest persisted session for a kind.
 async fn council_sessions_latest(AxumPath(kind): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let safe_kind: String = kind.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     let dir = state_dir("council-sessions");

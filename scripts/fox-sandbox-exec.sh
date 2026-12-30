@@ -33,6 +33,23 @@ PROFILE="(version 1)
 (allow default)
 (deny network-outbound)
 (deny file-write*)
-(allow file-write*$ALLOW)"
+(allow file-write*$ALLOW (literal \"/dev/null\"))"
+
+# Read confinement (only when the workflow declared ro mounts): deny
+# reads under $HOME (a global deny aborts sandbox-exec itself), then
+# re-allow the fox state dir, /tmp, /dev/null, and the workflow's ro
+# paths (FOX_SANDBOX_RO, colon-separated). System paths stay readable
+# via the default allow.
+if [[ -n "${FOX_SANDBOX_RO:-}" ]]; then
+  READ_ALLOW=" (literal \"/dev/null\") (subpath \"/tmp\") (subpath \"/private/tmp\") (subpath \"$HOME/.local/share/fox\")"
+  IFS=':' read -ra RO_PATHS <<<"$FOX_SANDBOX_RO"
+  for p in "${RO_PATHS[@]}"; do
+    esc=${p//\\/\\\\}; esc=${esc//\"/\\\"}
+    READ_ALLOW="$READ_ALLOW (subpath \"$esc\")"
+  done
+  PROFILE="$PROFILE
+(deny file-read* (subpath \"$HOME\"))
+(allow file-read*$READ_ALLOW)"
+fi
 
 exec sandbox-exec -p "$PROFILE" -- "$@"
