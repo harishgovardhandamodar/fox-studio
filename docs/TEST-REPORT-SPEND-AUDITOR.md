@@ -1,6 +1,6 @@
 # Test Report — Corporate Spend Auditor (`hello-world-spend-auditor`)
 
-- **Generated:** 2026-12-30T14:49:10.332809+00:00 (initial run; updated after airlock PII fix, fox-os memory enablement, agent-eval installation, and thinking-plane phase — suite re-run green, see Findings)
+- **Generated:** 2026-12-30T21:38:17.502014+00:00 (initial run; updated after airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, and P0–P2 hardening stages — suite re-run green, see Findings)
 - **Target:** local `fox-agentd` at `http://127.0.0.1:5171` (launchd service `os.fox.evaldash`/`os.fox.agentd`, macOS arm64)
 - **Fox Studio version:** beta_0.0.0.5 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
 - **Method:** black-box HTTP test harness (57 checks) against the running agentd — same endpoints the Tauri UI/Den uses.
@@ -9,7 +9,7 @@
 
 Workflow phases exercised: `trigger → read-receipt → airlock-sanitize → llm-extract → policy-check → hitl-flag (> $500) / log-safe (≤ $500) → log-safe → complete`, plus thinking-plane checks (P7).
 
-Runs created (latest suite run): approve-path `81d25e7e-5887-4a60-b969-b63bc62f9b3f`, deny-path `d1c5fd3b-3d98-4955-a13d-c453c213dee1`, SSE-path `b6445a37-a7fe-4096-a1a5-2f5a1cbe847d`, thinking-path `8fee47ec-a7de-4a4e-bb65-478b02593a52`.
+Runs created (latest suite run): approve-path `b1985ffc-416c-4426-ac07-b9a8d857f947`, deny-path `6afcd296-999c-4856-806f-8c9b46f0cf89`, SSE-path `10185e3e-d72c-425c-ac02-fe6ee99cee52`, thinking-path `0689a626-67f5-4c20-9ac0-a28cd9150767`.
 
 ## P0 Environment
 
