@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: fox-ui/package-lock.json
+      - name: Rust unit tests (fox-core, fox-agentd)
+        run: cargo test -p fox-core -p fox-agentd
+      - name: Frontend typecheck + build
+        working-directory: fox-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: fox-ui/package-lock.json
+      - name: Rust unit tests (fox-core)
+        run: cargo test -p fox-core
+      - name: Native arm64 Tauri build
+        working-directory: fox-ui
+        run: |
+          # macOS 26+ default ld64 emits malformed LINKEDIT dylibs that
+          # dyld rejects; the classic linker avoids it (scripts/build-macos-arm64.sh).
+          npm ci --no-audit --no-fund
+          MAJOR=$(sw_vers -productVersion | cut -d. -f1)
+          if [ "$MAJOR" -ge 26 ]; then export RUSTFLAGS="-C link-arg=-ld_classic"; fi
+          (cd src-tauri && cargo build --release --bins --features tauri/custom-protocol)
+          npx tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fox-ui-macos-arm64
+          path: |
+            target/release/bundle/macos/*.app
+            target/release/bundle/dmg/*.dmg
+          if-no-files-found: warn
