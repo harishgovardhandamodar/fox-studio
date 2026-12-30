@@ -261,7 +261,10 @@ async fn setup_status(State(state): State<AppState>) -> Json<Value> {
         _ => push("agent-eval dashboard (:5176)", "fail", "unreachable".into(),
             Some("launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/os.fox.evaldash.plist — see docs/MACOS.md".into())),
     }
-    const PINNED: [&str; 3] = ["llama3.2:8b", "llama3.2:1b", "qwen2.5-32b-instruct"];
+    // Slots: extractor (llama3.1:8b; llama3.2:8b tag unavailable in the
+    // current registry), critic (llama3.2:1b), pattern default
+    // (qwen3.6:35b-mlx substituted for qwen2.5-32b-instruct).
+    const PINNED: [&str; 3] = ["llama3.1:8b", "llama3.2:1b", "qwen3.6:35b-mlx"];
     match state.client.get(format!("{}/api/tags", router_url()))
         .timeout(Duration::from_secs(3)).send().await {
         Ok(r) if r.status().is_success() => {
@@ -1345,7 +1348,7 @@ fn slug_id(s: &str) -> String {
 
 fn wf_agent_node(id: &str, role: &str) -> Value {
     json!({"id": id, "type": "agent", "role": role,
-        "model": {"provider": "sparkdash", "model_id": "qwen2.5-32b-instruct", "node_affinity": "local-first"},
+        "model": {"provider": "sparkdash", "model_id": "qwen3.6:35b-mlx", "node_affinity": "local-first"},
         "isolation": {"filesystem": {"rw": ["/tmp/fox-work"]}, "allow_tools": []}})
 }
 

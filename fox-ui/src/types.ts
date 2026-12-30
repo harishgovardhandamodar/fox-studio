@@ -223,7 +223,7 @@ export const HELLO_WORKFLOW: AgentWorkflow = {
       id: "archiver",
       type: "agent",
       role: "SummaryWriter",
-      model: { provider: "sparkdash", model_id: "qwen2.5-32b-instruct", node_affinity: "local-first" },
+      model: { provider: "sparkdash", model_id: "qwen3.6:35b-mlx", node_affinity: "local-first" },
       isolation: { filesystem: { ro: ["/tmp/fox-work"], rw: ["~/Documents/FoxSummaries"] }, allow_tools: ["file_write"] },
       approval_gate: { enabled: true, on_actions: ["file_write"] },
     },
@@ -261,12 +261,12 @@ export const SPEND_AUDITOR_WORKFLOW: AgentWorkflow = {
     },
     {
       id: "llm-extract", type: "agent", role: "ExpenseExtractor",
-      model: { provider: "sparkdash", model_id: "llama3.2:8b", node_affinity: "local-first" },
+      model: { provider: "sparkdash", model_id: "llama3.1:8b", node_affinity: "local-first" },
       isolation: { filesystem: { ro: ["/var/lib/fox/workspaces/expenses/inbox"], rw: [] }, allow_tools: [] },
     },
     {
       id: "policy-check", type: "agent", role: "PolicyCheck",
-      model: { provider: "sparkdash", model_id: "llama3.2:8b", node_affinity: "local-first" },
+      model: { provider: "sparkdash", model_id: "llama3.1:8b", node_affinity: "local-first" },
       isolation: { filesystem: { ro: [], rw: [] }, allow_tools: [] },
     },
     {
@@ -275,7 +275,7 @@ export const SPEND_AUDITOR_WORKFLOW: AgentWorkflow = {
     },
     {
       id: "log-safe", type: "agent", role: "LedgerWriter",
-      model: { provider: "sparkdash", model_id: "llama3.2:8b", node_affinity: "local-first" },
+      model: { provider: "sparkdash", model_id: "llama3.1:8b", node_affinity: "local-first" },
       isolation: { filesystem: { ro: [], rw: ["/var/lib/fox/workspaces/expenses/processed"] }, allow_tools: ["fox-memoryd"] },
     },
     { id: "complete", type: "output" },

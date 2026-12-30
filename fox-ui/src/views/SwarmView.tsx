@@ -120,7 +120,7 @@ export default function SwarmView({ onLoadWorkflow, onOpenEvalApp, onOpenResearc
       policy: { spectrum_level: lvl, network: "lan_only", eval_gate: { require_preflight: true, block_on_silent_compromise: true } },
       nodes: [{
         id: "researcher", type: "agent", role: "Evaluator",
-        model: { provider: "sparkdash", model_id: "qwen2.5-32b-instruct", node_affinity: "local-first" },
+        model: { provider: "sparkdash", model_id: "qwen3.6:35b-mlx", node_affinity: "local-first" },
         isolation: { filesystem: { rw: ["/tmp/fox-work"] }, allow_tools: [] },
       }],
       edges: [{ from: "trigger", to: "researcher" }],
