@@ -201,6 +201,7 @@ interface CouncilSessionData {
   chaos: { id: string; title: string; detail: string; resolution: string; outcome: string }[];
   themes: { name: string; initial: number; final: number; agreement: number; verdict: string }[];
   openQuestions: string[];
+  parseWarning?: string;
 }
 const SESSIONS = (councilData as unknown as { sessions: Record<string, CouncilSessionData> }).sessions;
 
@@ -217,6 +218,8 @@ const COUNCIL_NODE_STROKE: Record<string, string> = {
  *  (data: src/councilData.json, from the 2026-12-30 council session). */
 function CouncilDeliberation() {
   const [sessionKey, setSessionKey] = useState<string>("research");
+  const [storedSessions, setStoredSessions] = useState<{ file: string; title?: string; generatedAt?: string; verdict?: string }[]>([]);
+  const [histSel, setHistSel] = useState("");
   const [liveSessions, setLiveSessions] = useState<Record<string, CouncilSessionData>>({});
   const [runTopic, setRunTopic] = useState("");
   const [runningCouncil, setRunningCouncil] = useState(false);
@@ -244,6 +247,38 @@ function CouncilDeliberation() {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey]);
+
+  // Session history for this kind (backend list endpoint).
+  useEffect(() => {
+    let alive = true;
+    const tok = localStorage.getItem("fox.token");
+    fetch(`${API_BASE}/api/council/sessions`, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} })
+      .then(async (r) => {
+        if (r.ok && alive) {
+          const d = (await r.json()) as { sessions?: { file: string; title?: string; generatedAt?: string; verdict?: string }[] };
+          const mine = (d.sessions ?? []).filter((x) => x.file.startsWith(`${sessionKey}-`));
+          setStoredSessions(mine);
+          setHistSel((cur) => (mine.some((x) => x.file === cur) ? cur : (mine[0]?.file ?? "")));
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [sessionKey]);
+
+  const loadStoredSession = async () => {
+    if (!histSel) return;
+    const ts = histSel.slice(sessionKey.length + 1).replace(/\.json$/, "");
+    try {
+      const tok = localStorage.getItem("fox.token");
+      const resp = await fetch(`${API_BASE}/api/council/sessions/${encodeURIComponent(sessionKey)}/${encodeURIComponent(ts)}`, {
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+      });
+      if (!resp.ok) throw new Error(`${resp.status} stored session load failed`);
+      const d = (await resp.json()) as CouncilSessionData;
+      setLiveSessions((m) => ({ ...m, [sessionKey]: d }));
+      setSel("chair-brief");
+    } catch (e) { setRunErr(`stored session load failed — ${String(e)}`); }
+  };
 
   // Live progress from the server-side deliberation (SSE broadcast).
   useEffect(() => {
@@ -309,6 +344,20 @@ function CouncilDeliberation() {
       </div>
       {runErr && <p className="text-xs" style={{ color: "#ff5347" }}>{runErr}</p>}
       {runningCouncil && councilProgress && <p className="text-xs text-fox-amber font-mono">{councilProgress}</p>}
+      {data.parseWarning && (
+        <p className="text-xs font-mono" style={{ color: "#fbbf24" }}>⚠ structured extraction: {data.parseWarning}</p>
+      )}
+      {storedSessions.length > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] text-fox-faint">Stored sessions:</span>
+          <select value={histSel} onChange={(e) => setHistSel(e.target.value)} className="rounded px-2 py-1.5 text-sm min-w-64">
+            {storedSessions.map((x) => (
+              <option key={x.file} value={x.file}>{x.file.replace(/\.json$/, "")}{x.title ? ` — ${x.title}` : ""}</option>
+            ))}
+          </select>
+          <button onClick={() => void loadStoredSession()} className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1.5 hover:border-fox-accent">Load</button>
+        </div>
+      )}
       <div className="flex items-center gap-2 flex-wrap">
         <h3 className="font-semibold text-sm">🏛 {data.title}</h3>
         {data.verdict && <span className="text-[10px] font-bold rounded-full px-2 py-0.5" style={{ background: "rgba(255,83,71,.18)", color: "#ff5347" }}>{data.verdict}</span>}
