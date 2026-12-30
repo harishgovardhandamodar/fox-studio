@@ -455,14 +455,52 @@ fn eval_condition(cond: &str, input: &Value) -> Option<bool> {
     None
 }
 
-/// Whether a node runs under `input`: always when it has an unconditional
-/// incoming edge or no input was supplied (legacy); otherwise when any
-/// incoming condition evaluates true.
-fn node_runs(wf: &AgentWorkflow, node_id: &str, input: &Option<Value>) -> bool {
+/// Extract structured data from a node output for condition evaluation:
+/// first a JSON object anywhere in the text, else an `amount`/`total`
+/// number (e.g. a receipt's "TOTAL: $842.10").
+fn extract_structured(text: &str) -> Option<Value> {
+    if let Some(start) = text.find('{') {
+        if let Some(end) = text.rfind('}') {
+            if end > start {
+                if let Ok(v) = serde_json::from_str::<Value>(&text[start..=end]) {
+                    if v.is_object() { return Some(v); }
+                }
+            }
+        }
+    }
+    let lower = text.to_lowercase();
+    for kw in ["amount", "total"] {
+        if let Some(mut i) = lower.find(kw) {
+            let bytes = text.as_bytes();
+            let mut num = String::new();
+            let mut seen_digit = false;
+            while i < bytes.len() {
+                let c = bytes[i] as char;
+                if c.is_ascii_digit() { seen_digit = true; num.push(c); }
+                else if seen_digit && (c == '.' || c == ',') { if c == '.' { num.push(c); } }
+                else if seen_digit { break; }
+                i += 1;
+                if num.len() > 24 { break; }
+            }
+            if seen_digit {
+                if let Ok(v) = num.parse::<f64>() {
+                    return Some(json!({"amount": v}));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Whether a node runs under the current condition context: always when
+/// it has an unconditional incoming edge, or when no context exists yet
+/// (legacy: no input supplied and nothing extracted — execute all);
+/// otherwise when any incoming condition evaluates true.
+fn node_runs(wf: &AgentWorkflow, node_id: &str, ctx: &Value, has_ctx: bool) -> bool {
     let incoming: Vec<_> = wf.edges.iter().filter(|e| e.to == node_id).collect();
     if incoming.iter().any(|e| e.condition.is_none()) { return true; }
-    let Some(input) = input else { return true };
-    incoming.iter().any(|e| e.condition.as_deref().and_then(|c| eval_condition(c, input)) == Some(true))
+    if !has_ctx { return true; }
+    incoming.iter().any(|e| e.condition.as_deref().and_then(|c| eval_condition(c, ctx)) == Some(true))
 }
 
 /// Dev-runner file_read: first file under the node's first ro mount
@@ -492,12 +530,14 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
                 wf.policy.spectrum_level, wf.policy.network)));
     let mut last_output = String::new();
+    let mut ctx: Value = input.clone().unwrap_or_else(|| json!({}));
+    let mut has_ctx: bool = input.is_some();
     for node in wf.execution_order() {
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Thinking, "plan",
             format!("role={} model={}", node.role.clone().unwrap_or_default(),
                     node.model.as_ref().map(|m| m.model_id.clone()).unwrap_or_else(|| "-".into()))));
 
-        if !node_runs(&wf, &node.id, &input) {
+        if !node_runs(&wf, &node.id, &ctx, has_ctx) {
             let conds = wf.edges.iter().filter(|e| e.to == node.id)
                 .filter_map(|e| e.condition.clone()).collect::<Vec<_>>().join("; ");
             state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "skipped",
@@ -579,6 +619,17 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
             format!("mock observation from {} ({:?})", node.id, node.node_type)
         };
         last_output = message.clone();
+        if let Some(obj) = extract_structured(&message) {
+            if let Some(map) = ctx.as_object_mut() {
+                for (k, v) in obj.as_object().cloned().unwrap_or_default() {
+                    map.entry(k).or_insert(v);
+                }
+                if !map.contains_key("extracted") {
+                    map.insert("extracted".to_string(), obj.clone());
+                }
+                has_ctx = true;
+            }
+        }
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Action, "execute", "running"));
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "output",
             message.chars().take(500).collect::<String>()));
