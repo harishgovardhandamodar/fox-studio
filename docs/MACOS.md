@@ -113,7 +113,11 @@ plist. The encrypted store also needs `FOX_MEMORY_MASTER_KEY` in the
 plist environment. Without the package the endpoints return 503 by design
 (fail-closed), not because the UI is broken. Prefer
 `FOX_MEMORY_MASTER_KEY_FILE` (path to a 0600 hex key file) over an inline
-master key in the plist.
+master key in the plist. Or store the key in the login Keychain with
+`scripts/memory_keychain.sh store --from-file <keyfile>` and set
+`FOX_MEMORY_KEYCHAIN_SERVICE=fox-studio-memory` in the plist — agentd
+fetches it via `security find-generic-password` and injects it for
+`fox.memoryd` (key-file env remains as fallback if the item is absent).
 
 ### agent-eval dashboard (:5176) + eval binaries
 

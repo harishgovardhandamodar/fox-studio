@@ -772,7 +772,27 @@ fn run_memory_cli(args: &[&str]) -> Result<Value, ApiError> {
     if let Ok(sealed) = std::env::var("FOX_MEMORY_TPM_SEALED") {
         if !sealed.is_empty() { full.push("--tpm-sealed".into()); full.push(sealed); }
     }
-    let out = Command::new("python3").env("PYTHONPATH", &lib).args(&full).output();
+    let mut cmd = Command::new("python3");
+    cmd.env("PYTHONPATH", &lib).args(&full);
+    // Optional Keychain-backed master key (macOS): fetch via `security`
+    // and inject as FOX_MEMORY_MASTER_KEY; memoryd falls back to the
+    // key file env when this is unset/absent. Never logged.
+    if let Ok(service) = std::env::var("FOX_MEMORY_KEYCHAIN_SERVICE") {
+        if !service.is_empty() {
+            let account = std::env::var("FOX_MEMORY_KEYCHAIN_ACCOUNT")
+                .unwrap_or_else(|_| "fox-studio-memory".to_string());
+            if let Ok(o) = Command::new("security")
+                .args(["find-generic-password", "-a", &account, "-s", &service, "-w"])
+                .output()
+            {
+                if o.status.success() {
+                    let key = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    if !key.is_empty() { cmd.env("FOX_MEMORY_MASTER_KEY", key); }
+                }
+            }
+        }
+    }
+    let out = cmd.output();
     let out = out.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR,
                                 Json(json!({"error": format!("memory CLI failed: {e}")}))))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
