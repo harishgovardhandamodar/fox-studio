@@ -135,10 +135,8 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
     return { label, overdue: s > 300, warn: s >= 60 && s <= 300 };
   };
 
-  // Forensics nav entry asks us to open the replay scrubber.
-  useEffect(() => {
-    if (openReplaySignal && openReplaySignal > 0) setReplayOpen(true);
-  }, [openReplaySignal]);
+  // Forensics nav entry asks us to open the replay scrubber (effect
+  // after selectPast below auto-loads the latest past run).
 
   // Recorded replay manifest (model-router cache) when available.
   useEffect(() => {
@@ -192,6 +190,17 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
       setDetail(null);
     }
   };
+
+  // Forensics signal: open replay; with no live events this session,
+  // auto-load the most recent past run so the scrubber has content.
+  useEffect(() => {
+    if (!openReplaySignal || openReplaySignal <= 0) return;
+    setReplayOpen(true);
+    if (!detail && pastRuns.length && events.filter((e) => !runId || e.run_id === runId).length === 0) {
+      void selectPast(pastRuns[0].run_id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openReplaySignal]);
 
   const effectiveEvents = detail ? detail.events : events.filter((e) => !runId || e.run_id === runId);
   const effectiveWorkflow = detail?.workflow ?? workflow;
@@ -347,11 +356,18 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
           </div>
         )}
 
-        {replayOpen && effectiveEvents.length > 0 && (
+        {replayOpen && (effectiveEvents.length > 0 ? (
           <div className="px-4 py-2 border-b border-fox-border">
             <ReplayTimeline session={recordedSession ?? synthesizedSession} />
           </div>
-        )}
+        ) : (
+          <div className="px-4 py-2 border-b border-fox-border">
+            <div className="bg-fox-surface border border-fox-border rounded-lg p-4 text-sm text-fox-faint">
+              <History size={15} className="inline mr-2 text-fox-amber" />
+              No run loaded yet — pick a past run on the right →, or start one from the Canvas (Run), then reopen Forensics.
+            </div>
+          </div>
+        ))}
 
         <div className="px-4 py-2 border-b border-fox-border bg-fox-ink/40">
           <Topology workflow={effectiveWorkflow} events={effectiveEvents} />
