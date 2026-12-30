@@ -3214,7 +3214,7 @@ fn app(state: AppState) -> Router {
 }
 
 /// In-memory tracing capture for GET /api/logs (roadmap item 11).
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct LogEntry {
     ts: String,
     level: String,
@@ -3229,6 +3229,44 @@ struct LogState {
 }
 
 static LOG_STATE: std::sync::OnceLock<Arc<LogState>> = std::sync::OnceLock::new();
+
+fn logs_file() -> PathBuf { state_dir("logs.jsonl") }
+
+fn append_log_line(line: &str) {
+    use std::io::Write as _;
+    let p = logs_file();
+    if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+fn load_persisted_logs(state: &LogState) {
+    let p = logs_file();
+    let Ok(text) = std::fs::read_to_string(&p) else { return };
+    let mut parsed: Vec<LogEntry> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    if parsed.len() > 1000 {
+        parsed.drain(..parsed.len() - 1000);
+        let kept: Vec<String> = parsed.iter().filter_map(|e| serde_json::to_string(e).ok()).collect();
+        let _ = std::fs::write(&p, kept.join("\n") + "\n");
+    }
+    if let Ok(mut entries) = state.entries.lock() {
+        for e in parsed { entries.push_back(e); }
+        while entries.len() > 1000 { entries.pop_front(); }
+    }
+}
+
+/// Retention: keep newest `keep` eval-run dirs, delete the rest.
+fn prune_eval_runs(keep: usize) {
+    let dir = eval_runs_dir();
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    let mut dirs: Vec<(PathBuf, std::time::SystemTime)> = rd.flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| (e.path(), e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
+        .collect();
+    dirs.sort_by(|a, b| b.1.cmp(&a.1));
+    for (p, _) in dirs.into_iter().skip(keep) { let _ = std::fs::remove_dir_all(p); }
+}
 
 #[derive(Clone)]
 struct CaptureMakeWriter(Arc<LogState>);
@@ -3261,12 +3299,16 @@ impl std::io::Write for CaptureWriter {
                     .find(|l| line.contains(&format!(" {l} ")))
                     .unwrap_or("INFO")
                     .to_string();
-                entries.push_back(LogEntry {
+                let entry = LogEntry {
                     ts: chrono::Utc::now().to_rfc3339(),
                     level,
                     target: String::new(),
                     message: line,
-                });
+                };
+                if let Ok(line) = serde_json::to_string(&entry) {
+                    append_log_line(&line);
+                }
+                entries.push_back(entry);
                 while entries.len() > 1000 { entries.pop_front(); }
             }
         }
@@ -3316,6 +3358,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let log_state = Arc::new(LogState::default());
     let _ = LOG_STATE.set(log_state.clone());
+    load_persisted_logs(&log_state);
     tracing_subscriber::fmt()
         .with_writer(CaptureMakeWriter(log_state))
         .with_ansi(false)
@@ -3331,6 +3374,7 @@ async fn main() -> anyhow::Result<()> {
         } else {
             Arc::new(DryRunKillDriver::new(Arc::clone(&revoked)))
         };
+    prune_eval_runs(50);
     let state = AppState {
         started: std::time::Instant::now(),
         events: tx,
