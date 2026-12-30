@@ -20,6 +20,26 @@ fn fox_versions() -> serde_json::Value {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        use tauri::Emitter;
+                        let _ = app.emit("fox://toggle-palette", ());
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            use tauri::Manager;
+            use tauri_plugin_global_shortcut::GlobalShortcutExt;
+            // System-wide: Alt+Space toggles the command palette even
+            // when Fox Studio is in the background (macOS Cmd+Space is
+            // Spotlight's, hence Alt).
+            let _ = app.global_shortcut().register("Alt+Space");
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![fox_versions])
         .run(tauri::generate_context!())
         .expect("error while running Fox Studio");

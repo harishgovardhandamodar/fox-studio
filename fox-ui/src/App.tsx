@@ -196,6 +196,36 @@ export default function App() {
 
   const pendingCount = approvals.filter((a) => a.status === "pending").length;
 
+  // Native HITL notifications (Tauri desktop only; no-op on web).
+  const prevPending = useRef(0);
+  useEffect(() => {
+    const count = approvals.filter((a) => a.status === "pending").length;
+    const increased = count > prevPending.current;
+    prevPending.current = count;
+    if (!increased || !("__TAURI_INTERNALS__" in window)) return;
+    void (async () => {
+      try {
+        const { isPermissionGranted, requestPermission, sendNotification } = await import("@tauri-apps/plugin-notification");
+        let granted = await isPermissionGranted();
+        if (!granted) granted = (await requestPermission()) === "granted";
+        if (granted) sendNotification({ title: "Fox Studio — HITL approval needed", body: `${count} run(s) awaiting your decision` });
+      } catch { /* notifications are additive */ }
+    })();
+  }, [approvals]);
+
+  // Global Alt+Space (registered in src-tauri) toggles the palette.
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        unlisten = await listen("fox://toggle-palette", () => setPaletteOpen((v) => !v));
+      } catch { /* additive */ }
+    })();
+    return () => { unlisten?.(); };
+  }, []);
+
   return (
     <div className="flex h-screen overflow-hidden">
       <aside className="w-56 shrink-0 bg-fox-surface border-r border-fox-border flex flex-col">

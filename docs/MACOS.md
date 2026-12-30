@@ -158,6 +158,7 @@ are the ones it exists for.
 | First launch blocked by Gatekeeper | Local builds are ad-hoc signed: `xattr -dr com.apple.quarantine /Applications/fox-ui.app`. Distribution builds need a Developer ID identity + notarization (below). |
 | Eval preflight “skipped”, gold run 503 | `agent-eval` binary not found — see dashboard section above (`FOX_AGENT_EVAL_BIN`). |
 | 401 from mutating agentd calls | `FOX_AGENTD_TOKEN` is set on the server but the token isn't pasted into the sidebar footer field (sent as Bearer; SSE uses `?token=`). Unset the env to return to open loopback dev mode. Plain GETs stay open by design. |
+| Cmd+Space doesn't open the palette | macOS reserves Cmd+Space for Spotlight — the palette is Ctrl+Space in-window and **Alt+Space** system-wide (global-shortcut plugin). HITL arrivals also fire native notifications when permission is granted. |
 
 ## Signing and notarization (distribution)
 

@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 # builds (without it the app tries to connect to the dev server URL
 # http://localhost:5173 at runtime and shows a blank error page).
 tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-notification = "2"
+tauri-plugin-global-shortcut = "2"
 serde.workspace = true
 serde_json.workspace = true
 fox-core = { path = "../../fox-core" }
