@@ -182,25 +182,26 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
     return () => { alive = false; clearInterval(t); };
   }, [runId, detail?.run_id]);
 
-  const selectPast = async (id: string) => {
+  const selectPast = useCallback(async (id: string) => {
     setSelectedId(id);
     try {
       setDetail(await api.getRun(id));
     } catch {
       setDetail(null);
     }
-  };
+  }, []);
 
   // Forensics signal: open replay; with no live events this session,
   // auto-load the most recent past run so the scrubber has content.
+  // Deps include pastRuns/detail so the auto-select also fires when the
+  // past-runs fetch lands after the click (mount race).
   useEffect(() => {
     if (!openReplaySignal || openReplaySignal <= 0) return;
     setReplayOpen(true);
     if (!detail && pastRuns.length && events.filter((e) => !runId || e.run_id === runId).length === 0) {
       void selectPast(pastRuns[0].run_id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openReplaySignal]);
+  }, [openReplaySignal, pastRuns, detail, events, runId, selectPast]);
 
   const effectiveEvents = detail ? detail.events : events.filter((e) => !runId || e.run_id === runId);
   const effectiveWorkflow = detail?.workflow ?? workflow;
