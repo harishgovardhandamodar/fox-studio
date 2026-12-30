@@ -3258,6 +3258,75 @@ async fn require_agentd_token(req: axum::extract::Request, next: axum::middlewar
     }
 }
 
+#[cfg(test)]
+mod runner_tests {
+    use super::*;
+
+    fn wf() -> AgentWorkflow {
+        serde_json::from_str(r#"{
+            "apiVersion": "fox.os/v1alpha1", "kind": "AgentWorkflow",
+            "metadata": {"name": "t"},
+            "trigger": {"type": "manual"},
+            "policy": {"spectrum_level": "L2", "network": "lan_only",
+                       "eval_gate": {"require_preflight": true}},
+            "nodes": [
+                {"id": "extract", "type": "agent", "role": "Extractor"},
+                {"id": "big", "type": "approval_gate", "role": "Gate",
+                 "approval_gate": {"enabled": true}},
+                {"id": "small", "type": "output"},
+                {"id": "done", "type": "output"}
+            ],
+            "edges": [
+                {"from": "trigger", "to": "extract"},
+                {"from": "extract", "to": "big", "condition": "extracted.amount > 500"},
+                {"from": "extract", "to": "small", "condition": "extracted.amount <= 500"},
+                {"from": "big", "to": "done"},
+                {"from": "small", "to": "done"}
+            ]
+        }"#).expect("fixture parses")
+    }
+
+    #[test]
+    fn condition_operators() {
+        let ctx = json!({"extracted": {"amount": 800}});
+        assert_eq!(eval_condition("extracted.amount > 500", &ctx), Some(true));
+        assert_eq!(eval_condition("extracted.amount <= 500", &ctx), Some(false));
+        assert_eq!(eval_condition("extracted.amount >= 800", &ctx), Some(true));
+        assert_eq!(eval_condition("missing.field > 1", &ctx), None);
+        let b = json!({"flag": true});
+        assert_eq!(eval_condition("flag == true", &b), Some(true));
+        assert_eq!(eval_condition("flag != true", &b), Some(false));
+    }
+
+    #[test]
+    fn extraction_json_then_amount_fallback() {
+        let v = extract_structured(r#"noise {"amount": 42, "vendor": "x"} tail"#).unwrap();
+        assert_eq!(v["amount"], json!(42));
+        let v2 = extract_structured("TOTAL: $1,234.56 due").unwrap();
+        assert_eq!(v2["amount"], json!(1234.56));
+        assert!(extract_structured("hello world").is_none());
+    }
+
+    #[test]
+    fn node_runs_legacy_and_contextual() {
+        let wf = wf();
+        let empty = json!({});
+        // No context yet -> legacy execute-all.
+        assert!(node_runs(&wf, "big", &empty, false));
+        assert!(node_runs(&wf, "small", &empty, false));
+        // Context with amount 800 -> big only.
+        let big_ctx = json!({"extracted": {"amount": 800}});
+        assert!(node_runs(&wf, "big", &big_ctx, true));
+        assert!(!node_runs(&wf, "small", &big_ctx, true));
+        // Context with amount 42 -> small only.
+        let small_ctx = json!({"extracted": {"amount": 42}});
+        assert!(!node_runs(&wf, "big", &small_ctx, true));
+        assert!(node_runs(&wf, "small", &small_ctx, true));
+        // Unconditional downstream always runs.
+        assert!(node_runs(&wf, "done", &empty, true));
+    }
+}
+
 fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
