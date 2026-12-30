@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ReactFlow, Background, Controls, addEdge, Handle, Position,
+  ReactFlow, Background, Controls, MiniMap, addEdge, Handle, Position,
   type Node, type Edge, type Connection,
 } from "@xyflow/react";
-import { Bot, Wrench, ShieldCheck, Zap, FileOutput, Plus, Play, Save, FileCheck2, FlaskConical } from "lucide-react";
+import { Bot, Wrench, ShieldCheck, Zap, FileOutput, Plus, Play, Save, FileCheck2, FlaskConical, Undo2, Redo2 } from "lucide-react";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { AgentWorkflow, NodeKind, RunEvent, SpectrumLevel, NetworkMode } from "../types";
 import { api } from "../api";
@@ -54,6 +54,51 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
   const [yamlDirty, setYamlDirty] = useState(false);
   const [status, setStatus] = useState<string>("");
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
+  // Undo/redo history (debounced workflow snapshots).
+  const pastRef = useRef<string[]>([]);
+  const futureRef = useRef<string[]>([]);
+  const applyingRef = useRef(false);
+  const histTimer = useRef<number | undefined>(undefined);
+  const [, setHistVer] = useState(0);
+  useEffect(() => {
+    if (applyingRef.current) { applyingRef.current = false; return; }
+    window.clearTimeout(histTimer.current);
+    histTimer.current = window.setTimeout(() => {
+      const snap = JSON.stringify(workflow);
+      if (pastRef.current[pastRef.current.length - 1] !== snap) {
+        pastRef.current = [...pastRef.current.slice(-49), snap];
+        futureRef.current = [];
+        setHistVer((v) => v + 1);
+      }
+    }, 450);
+    return () => window.clearTimeout(histTimer.current);
+  }, [workflow]);
+  const undo = useCallback(() => {
+    if (pastRef.current.length < 2) return;
+    const cur = pastRef.current.pop()!;
+    futureRef.current.unshift(cur);
+    applyingRef.current = true;
+    onChange(JSON.parse(pastRef.current[pastRef.current.length - 1]) as AgentWorkflow);
+    setHistVer((v) => v + 1);
+  }, [onChange]);
+  const redo = useCallback(() => {
+    const next = futureRef.current.shift();
+    if (!next) return;
+    pastRef.current.push(next);
+    applyingRef.current = true;
+    onChange(JSON.parse(next) as AgentWorkflow);
+    setHistVer((v) => v + 1);
+  }, [onChange]);
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [undo, redo]);
   const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState("");
@@ -302,6 +347,8 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
           Template Library
         </button>
         <button onClick={() => setYamlOpen(!yamlOpen)} className="text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high">YAML</button>
+        <button onClick={undo} disabled={pastRef.current.length < 2} title="Undo (Ctrl+Z)" className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high disabled:opacity-40"><Undo2 size={12} /></button>
+        <button onClick={redo} disabled={futureRef.current.length === 0} title="Redo (Ctrl+Shift+Z)" className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high disabled:opacity-40"><Redo2 size={12} /></button>
         <button onClick={validate} className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><FileCheck2 size={12} /> Validate</button>
         <button onClick={() => void evaluate()} title="Run the agent-eval framework gate (formal validation + preflight)"
           className="flex items-center gap-1 text-xs bg-fox-alt border border-fox-border rounded px-2 py-1 hover:bg-fox-high"><FlaskConical size={12} /> Evaluate</button>
@@ -354,6 +401,8 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
           >
             <Background color="#8a7761" />
             <Controls />
+            <MiniMap pannable zoomable style={{ background: "transparent" }}
+              nodeColor={(n) => KIND_META[(((n.data ?? {}) as { kind?: NodeKind }).kind ?? "agent")].color} />
           </ReactFlow>
         </div>
 
