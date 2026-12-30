@@ -174,6 +174,7 @@ pub fn create_snapshot(
         label: label.to_string(),
     };
     state.snapshots.lock().unwrap_or_else(|e| e.into_inner()).push(rec.clone());
+    state.save_snapshots();
     let _ = state.append_ledger(
         LedgerEventType::SnapshotCreated,
         &rec.workspace,
@@ -208,6 +209,7 @@ pub fn rollback_snapshot(
         detail: outcome.detail,
     };
     state.rollbacks.lock().unwrap_or_else(|e| e.into_inner()).push(report.clone());
+    state.save_snapshots();
     let _ = state.append_ledger(
         LedgerEventType::Rollback,
         &rec.workspace,
@@ -331,6 +333,7 @@ pub async fn wallets_create(
         return Err((StatusCode::CONFLICT, Json(json!({"error": "wallet id already exists"}))));
     }
     wallet_map(&state).lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), wallet.clone());
+    state.save_wallets();
     let _ = state.append_ledger(
         LedgerEventType::WalletCreated,
         &req.owner,
@@ -378,6 +381,7 @@ pub async fn wallet_charge(
         }
         (w.clone(), r)
     };
+    state.save_wallets();
     match receipt {
         Ok(receipt) => Ok(Json(json!({"wallet": wallet, "receipt": receipt, "soft_kill": false}))),
         Err(e) => Ok(Json(json!({
@@ -418,6 +422,7 @@ pub async fn wallet_preempt(
         &wallet.owner, "aos_wallet", fox_core::Plane::Control, "preempted",
         format!("wallet {} preempted by {:?} (state preserved)", id, req.preemptor_priority),
     ));
+    state.save_wallets();
     Ok(Json(wallet))
 }
 
@@ -429,7 +434,10 @@ pub async fn wallet_resume(
     let w = guard.get_mut(&id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, Json(json!({"error": "wallet not found"}))))?;
     w.resume().map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({"error": e.to_string()}))))?;
-    Ok(Json(w.clone()))
+    let cloned = w.clone();
+    drop(guard);
+    state.save_wallets();
+    Ok(Json(cloned))
 }
 
 #[derive(Deserialize)]
@@ -497,6 +505,7 @@ pub async fn critic_evaluate(
     }
     let assessment = state.critic.evaluate(&req.run_id, &req.text).await;
     critic_records(&state).lock().unwrap_or_else(|e| e.into_inner()).push(assessment.clone());
+    state.save_critic();
     let _ = state.append_ledger(
         LedgerEventType::CriticAssessment,
         &req.run_id,
@@ -559,6 +568,8 @@ fn suspend_wallets_for(state: &AppState, run_id: &str, reason: &str) {
             w.suspend(reason);
         }
     }
+    drop(guard);
+    state.save_wallets();
 }
 
 pub async fn critic_assessments(State(state): State<AppState>) -> Json<Value> {

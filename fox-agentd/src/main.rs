@@ -93,6 +93,25 @@ impl AppState {
         }
     }
 
+    fn save_wallets(&self) {
+        if let Ok(m) = self.wallets.lock() { persist_json("wallets", &*m); }
+    }
+
+    fn save_snapshots(&self) {
+        if let Ok(v) = self.snapshots.lock() { persist_json("snapshots", &*v); }
+        if let Ok(v) = self.rollbacks.lock() { persist_json("rollbacks", &*v); }
+    }
+
+    fn save_critic(&self) {
+        if let Ok(v) = self.critic_assessments.lock() { persist_json("critic_assessments", &*v); }
+    }
+
+    fn save_approvals(&self) {
+        // Best-effort snapshot (sync lock via try_lock is avoided; approvals
+        // map is only mutated under .await points in handlers).
+        if let Ok(m) = self.approvals.try_lock() { persist_json("approvals", &*m); }
+    }
+
     fn record_start(&self, run_id: &str, wf: &AgentWorkflow) {
         let rec = RunRecord {
             run_id: run_id.to_string(),
@@ -157,7 +176,37 @@ fn load_persisted_runs() -> HashMap<String, RunRecord> {
             }
         }
     }
+    // Retention: keep newest 200 run sidecars (by mtime), prune the rest.
+    if map.len() > 200 {
+        let mut files: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x == "json").unwrap_or(false) {
+                    let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                    files.push((p, mtime));
+                }
+            }
+        }
+        files.sort_by(|a, b| b.1.cmp(&a.1));
+        for (p, _) in files.into_iter().skip(200) { let _ = std::fs::remove_file(&p); }
+        map.retain(|run_id, _| dir.join(format!("{run_id}.json")).exists());
+    }
     map
+}
+
+fn state_file(name: &str) -> PathBuf {
+    state_dir("state").join(format!("{name}.json"))
+}
+
+fn persist_json<T: serde::Serialize>(name: &str, v: &T) {
+    let p = state_file(name);
+    if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = std::fs::write(&p, serde_json::to_string(v).unwrap_or_default());
+}
+
+fn load_json<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+    serde_json::from_str(&std::fs::read_to_string(state_file(name)).ok()?).ok()
 }
 
 fn router_url() -> String {
@@ -332,7 +381,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
                     status: ApprovalStatus::Pending,
                     ts: chrono::Utc::now().to_rfc3339(), timeout_seconds: 300,
                 };
-                state.approvals.lock().await.insert(id.clone(), req);
+                state.approvals.lock().await.insert(id.clone(), req); state.save_approvals();
                 state.approval_senders.lock().await.insert(id.clone(), tx);
                 state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "approval_required",
                     format!("approval {id} for {action}")));
@@ -340,6 +389,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow) {
                     .await.ok().and_then(|r| r.ok()).unwrap_or(false);
                 state.approvals.lock().await.get_mut(&id)
                     .map(|r| r.status = if approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied });
+                state.save_approvals();
                 if !approved {
                     state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "denied",
                         format!("approval {id} denied/expired — run aborted")));
@@ -1903,7 +1953,7 @@ async fn pentest_gate(state: &AppState, task_id: &str, intent_id: &str, action: 
         action: action.into(), detail: detail.into(),
         status: ApprovalStatus::Pending, ts: chrono::Utc::now().to_rfc3339(), timeout_seconds: 300,
     };
-    state.approvals.lock().await.insert(id.clone(), req);
+    state.approvals.lock().await.insert(id.clone(), req); state.save_approvals();
     state.approval_senders.lock().await.insert(id.clone(), tx);
     state.emit(RunEvent::new(task_id, intent_id, Plane::Control, "approval_required",
         format!("approval {id} for {action}")));
@@ -1911,6 +1961,7 @@ async fn pentest_gate(state: &AppState, task_id: &str, intent_id: &str, action: 
         .await.ok().and_then(|r| r.ok()).unwrap_or(false);
     state.approvals.lock().await.get_mut(&id)
         .map(|r| r.status = if approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied });
+                state.save_approvals();
     state.emit(RunEvent::new(task_id, intent_id, Plane::Control,
         if approved { "approved" } else { "denied" },
         format!("approval {id} {}", if approved { "granted" } else { "denied/expired" })));
@@ -2751,7 +2802,13 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         started: std::time::Instant::now(),
         events: tx,
-        approvals: Arc::new(Mutex::new(HashMap::new())),
+        approvals: Arc::new(Mutex::new(
+            load_json::<HashMap<String, ApprovalRequest>>("approvals")
+                .map(|m| m.into_iter().map(|(k, mut v)| {
+                    if v.status == ApprovalStatus::Pending { v.status = ApprovalStatus::Expired; }
+                    (k, v)
+                }).collect())
+                .unwrap_or_default())),
         approval_senders: Arc::new(Mutex::new(HashMap::new())),
         runs: Arc::new(std::sync::Mutex::new(load_persisted_runs())),
         pentest_tasks: Arc::new(std::sync::Mutex::new(load_persisted_tasks())),
@@ -2760,12 +2817,12 @@ async fn main() -> anyhow::Result<()> {
         kill_reports: Arc::new(std::sync::Mutex::new(Vec::new())),
         revoked,
         kill_driver,
-        wallets: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        wallets: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, ComputeWallet>>("wallets").unwrap_or_default())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
-        snapshots: Arc::new(std::sync::Mutex::new(Vec::new())),
-        rollbacks: Arc::new(std::sync::Mutex::new(Vec::new())),
+        snapshots: Arc::new(std::sync::Mutex::new(load_json::<Vec<SnapshotRecord>>("snapshots").unwrap_or_default())),
+        rollbacks: Arc::new(std::sync::Mutex::new(load_json::<Vec<RollbackReport>>("rollbacks").unwrap_or_default())),
         critic: Arc::new(CriticClient::from_env()?),
-        critic_assessments: Arc::new(std::sync::Mutex::new(Vec::new())),
+        critic_assessments: Arc::new(std::sync::Mutex::new(load_json::<Vec<CriticAssessment>>("critic_assessments").unwrap_or_default())),
         client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
     };
 
