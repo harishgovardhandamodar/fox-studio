@@ -283,6 +283,19 @@ export default function App() {
             </button>
           </div>
           <div className="text-[9px] text-fox-faint mt-0.5">remote: ssh -L 5171:localhost:5171 fox-host</div>
+          <div className="mt-1.5 flex gap-1">
+            <input id="fox-token" type="password" placeholder="auth token (if FOX_AGENTD_TOKEN set)" defaultValue={localStorage.getItem("fox.token") ?? ""}
+              className="flex-1 min-w-0 bg-fox-alt border border-fox-border rounded px-1.5 py-1 text-[10px] font-mono" />
+            <button className="bg-fox-alt border border-fox-border rounded px-2 py-1 text-[10px] hover:bg-fox-high"
+              title="Save token locally and reload (sent as Bearer on API calls, ?token= on SSE)"
+              onClick={() => {
+                const v = (document.getElementById("fox-token") as HTMLInputElement | null)?.value.trim() ?? "";
+                if (v) localStorage.setItem("fox.token", v); else localStorage.removeItem("fox.token");
+                window.location.reload();
+              }}>
+              Token
+            </button>
+          </div>
         </div>
       </aside>
 

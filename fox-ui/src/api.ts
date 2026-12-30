@@ -17,8 +17,9 @@ export const API_BASE: string =
   "http://127.0.0.1:5171";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const tok = localStorage.getItem("fox.token");
   const r = await fetch(`${API_BASE}${path}`, {
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
     ...init,
   });
   if (!r.ok) throw new Error(`${r.status} ${path}`);
@@ -433,7 +434,10 @@ export const api = {
     hard_threshold: number;
     assessments: CriticAssessment[];
   }>(`/api/aos/critic/assessments`),
-  eventsSource: () => new EventSource(`${API_BASE}/api/runs/stream`),
+  eventsSource: () => {
+    const t = localStorage.getItem("fox.token");
+    return new EventSource(`${API_BASE}/api/runs/stream${t ? `?token=${encodeURIComponent(t)}` : ""}`);
+  },
 };
 
 export function parseEvents(e: MessageEvent): RunEvent | null {

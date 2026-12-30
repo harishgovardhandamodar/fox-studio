@@ -3118,6 +3118,30 @@ async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode
     Ok(Json(run_lab_py(&script, &payload)?))
 }
 
+/// Opt-in bearer-token guard (FOX_AGENTD_TOKEN). Unset = open loopback
+/// (dev default). When set: mutating methods and SSE streams require
+/// `Authorization: Bearer <token>`, `x-fox-token`, or `?token=` (SSE
+/// cannot set headers). Plain GETs stay open for local dashboards.
+async fn require_agentd_token(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let token = std::env::var("FOX_AGENTD_TOKEN").unwrap_or_default();
+    if token.is_empty() { return next.run(req).await; }
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let is_sse = path.starts_with("/sse/") || path == "/api/runs/stream";
+    let needs = !matches!(method, axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS) || is_sse;
+    if !needs { return next.run(req).await; }
+    let bearer = format!("Bearer {token}");
+    let header_ok = req.headers().get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok()).map(|v| v == bearer).unwrap_or(false)
+        || req.headers().get("x-fox-token").and_then(|v| v.to_str().ok()).map(|v| v == token).unwrap_or(false);
+    let query_ok = req.uri().query().map(|q| q.split('&').any(|kv| kv == format!("token={token}"))).unwrap_or(false);
+    if header_ok || query_ok {
+        next.run(req).await
+    } else {
+        axum::response::IntoResponse::into_response((StatusCode::UNAUTHORIZED, Json(json!({"error": "agentd token required (set FOX_AGENTD_TOKEN on the server, paste it in the sidebar footer)"}))))
+    }
+}
+
 fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
@@ -3209,6 +3233,7 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/memory/revoke", post(aos::memory_revoke))
         // Loopback-only API consumed by the Tauri webview (tauri:// origin)
         // and browsers on :5170/:5173 — permissive CORS is appropriate here.
+        .layer(axum::middleware::from_fn(require_agentd_token))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(state)
 }

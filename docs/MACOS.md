@@ -157,6 +157,7 @@ are the ones it exists for.
 | Build fails `E0463: can't find crate` / “mis-aligned LINKEDIT string pool” | macOS 26+ ld64 bug. Use `./scripts/build-macos-arm64.sh` (adds `-C link-arg=-ld_classic` on macOS ≥26); if a stale corrupt dylib is cached, `cargo clean` and rebuild. |
 | First launch blocked by Gatekeeper | Local builds are ad-hoc signed: `xattr -dr com.apple.quarantine /Applications/fox-ui.app`. Distribution builds need a Developer ID identity + notarization (below). |
 | Eval preflight “skipped”, gold run 503 | `agent-eval` binary not found — see dashboard section above (`FOX_AGENT_EVAL_BIN`). |
+| 401 from mutating agentd calls | `FOX_AGENTD_TOKEN` is set on the server but the token isn't pasted into the sidebar footer field (sent as Bearer; SSE uses `?token=`). Unset the env to return to open loopback dev mode. Plain GETs stay open by design. |
 
 ## Signing and notarization (distribution)
 
