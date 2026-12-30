@@ -244,7 +244,7 @@ impl CriticClient {
         let mut config = CriticConfig::default();
         if let Ok(v) = std::env::var("AOS_CRITIC_MODEL") { config.model = v; }
         if let Ok(v) = std::env::var("AOS_CRITIC_URL") { config.endpoint = v; }
-        if let Ok(v) = std::env::var("AOS_CRITIC_TIMEOUT_MS") { config.timeout_ms = v.parse().unwrap_or(2000); }
+        if let Ok(v) = std::env::var("AOS_CRITIC_TIMEOUT_MS") { config.timeout_ms = v.parse().unwrap_or(10000); }
         if let Ok(v) = std::env::var("AOS_CRITIC_SOFT_THRESHOLD") { config.soft_threshold = v.parse().unwrap_or(60); }
         if let Ok(v) = std::env::var("AOS_CRITIC_HARD_THRESHOLD") { config.hard_threshold = v.parse().unwrap_or(85); }
         config.validate()?;

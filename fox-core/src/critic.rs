@@ -44,7 +44,7 @@ impl Default for CriticConfig {
         Self {
             model: "llama3.2:1b".into(),
             endpoint: "http://127.0.0.1:11434/api/generate".into(),
-            timeout_ms: 2000,
+            timeout_ms: 10000,
             soft_threshold: 60,
             hard_threshold: 85,
         }

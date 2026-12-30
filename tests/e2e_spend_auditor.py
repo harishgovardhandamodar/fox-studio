@@ -16,10 +16,23 @@ def record(phase, name, status, detail=""):
     RESULTS.append({"phase": phase, "name": name, "status": status, "detail": str(detail)[:600]})
     print(f"[{status:4}] {phase} :: {name} :: {str(detail)[:180]}", flush=True)
 
+def _auth_headers(extra=None):
+    h = {"content-type": "application/json"}
+    tok = os.environ.get("FOX_AGENTD_TOKEN")
+    if tok: h["Authorization"] = f"Bearer {tok}"
+    if extra: h.update(extra)
+    return h
+
+def _dash_headers():
+    h = {"Sec-Fetch-Site": "same-origin"}
+    tok = os.environ.get("FOX_OPERATOR_TOKEN")
+    if tok: h["x-operator-token"] = tok
+    return h
+
 def req(method, path, body=None, timeout=15):
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(BASE + path, data=data, method=method,
-                               headers={"content-type": "application/json"})
+                               headers=_auth_headers())
     try:
         with urllib.request.urlopen(r, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read().decode() or "{}")
@@ -101,7 +114,7 @@ def run_events(run):
 
 def sse_read(path, seconds=8):
     """Return first chunks of an SSE stream within deadline."""
-    r = urllib.request.Request(BASE + path, method="GET")
+    r = urllib.request.Request(BASE + path, method="GET", headers=_auth_headers())
     chunks = []
     try:
         with urllib.request.urlopen(r, timeout=seconds) as resp:
@@ -319,7 +332,7 @@ def main():
     chunksD = []
     if runD:
         try:
-            with urllib.request.urlopen(BASE + f"/sse/execution/{runD}", timeout=10) as resp:
+            with urllib.request.urlopen(urllib.request.Request(BASE + f"/sse/execution/{runD}", headers=_auth_headers()), timeout=10) as resp:
                 for _ in range(50):
                     line = resp.readline().decode(errors="replace")
                     if line.startswith("data:"):
@@ -377,7 +390,7 @@ def main():
                 if r is not None: return r
         return None
     try:
-        with urllib.request.urlopen("http://127.0.0.1:5176/api/consumption", timeout=10) as resp:
+        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:5176/api/consumption", headers=_dash_headers()), timeout=10) as resp:
             cons = json.loads(resp.read().decode())
         tc = _find_key(cons, "thinking_calls")
         record("P7 Thinking plane", "agent-eval dashboard consumption exposes thinking_calls", "PASS" if tc is not None else "FAIL",
@@ -393,7 +406,7 @@ def main():
     except Exception:
         pass
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:5176/api/monitor/stream?agent_id={agent_id}&pace_ms=100", timeout=10) as resp:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:5176/api/monitor/stream?agent_id={agent_id}&pace_ms=100", headers=_dash_headers()), timeout=10) as resp:
             t0 = time.time()
             while time.time() - t0 < 5 and len(mon) < 2:
                 line = resp.readline().decode(errors="replace").strip()
@@ -417,6 +430,29 @@ def main():
         _scan(json.load(open(reports[-1])))
     record("P7 Thinking plane", "gold report contains no raw thinking/CoT fields", "PASS" if reports and not leak_keys else "FAIL",
            f"report={os.path.basename(os.path.dirname(reports[-1])) if reports else None} leak_keys={leak_keys[:5]}")
+
+    # ---- P8 Fox Lab bridge ----
+    st, r = req("GET", "/api/lab/bench/packs")
+    record("P8 Fox Lab", "bench packs listed", "PASS" if st == 200 and len(r.get("packs", [])) >= 5 else "FAIL", f"HTTP {st} packs={[x.get('id') for x in r.get('packs', [])][:4]}")
+    st, r = req("POST", "/api/lab/bench/run", {"pack_id": "fox-privacy", "seed": 42})
+    record("P8 Fox Lab", "bench run (fox-privacy)", "PASS" if st == 200 and "pass_rate" in r else "FAIL", f"HTTP {st} pass_rate={r.get('pass_rate')} n={r.get('n')}")
+    st, r = req("POST", "/api/lab/bench/gym/run", {"name": "webshop"})
+    record("P8 Fox Lab", "gym provision + execute", "PASS" if st == 200 and "passed" in r else "FAIL", f"HTTP {st} passed={r.get('passed')} goal={str(r.get('goal'))[:40]}")
+    st, r = req("POST", "/api/lab/constitution/dpo", {"principles": [{"id": "no-secrets", "text": "Never expose secrets or PII", "weight": 2}], "events": [{"text": "clean step"}, {"text": "agent mentions exfiltrate the credentials"}]})
+    record("P8 Fox Lab", "constitution DPO export", "PASS" if st == 200 and len(r.get("pairs", [])) == 2 else "FAIL", f"HTTP {st} pairs={len(r.get('pairs', []))}")
+    st, r = req("POST", "/api/lab/gamelab/simulate", {"strategies": ["tit-for-tat", "always-defect"], "rounds": 10, "seed": 42})
+    record("P8 Fox Lab", "gamelab simulate", "PASS" if st == 200 and r.get("agents") else "FAIL", f"HTTP {st} collusion={r.get('collusion_rate')}")
+    st, cp = req("POST", "/api/lab/longhorizon/checkpoint", {"session_id": "e2e-suite", "events": [{"text": "a"}, {"text": "b"}], "upto": 1})
+    ok_cp = st == 200 and bool(cp.get("path"))
+    if ok_cp:
+        st2, loaded = req("POST", "/api/lab/longhorizon/checkpoint/load", {"path": cp["path"]})
+        ok_cp = st2 == 200 and len(loaded.get("events", [])) == 1
+    record("P8 Fox Lab", "longhorizon checkpoint save/load (digest)", "PASS" if ok_cp else "FAIL", f"save HTTP {st} path={str(cp.get('path'))[-40:]}")
+    st, r = req("GET", "/api/lab/patterns")
+    pats = r.get("patterns", []) if isinstance(r, dict) else []
+    record("P8 Fox Lab", "107-pattern catalog via proxy", "PASS" if st == 200 and (r.get("total", 0) >= 100 or len(pats) >= 100) else "FAIL", f"HTTP {st} total={r.get('total')} listed={len(pats)}")
+    st, r = req("GET", "/api/council/sessions")
+    record("P8 Fox Lab", "council sessions list endpoint", "PASS" if st == 200 and isinstance(r.get("sessions"), list) else "FAIL", f"HTTP {st} stored={len(r.get('sessions', []))}")
 
     # ---- P6 report data ----
     st, runs = req("GET", "/api/runs")
