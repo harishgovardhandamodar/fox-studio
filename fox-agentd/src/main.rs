@@ -343,8 +343,8 @@ async fn setup_status(State(state): State<AppState>) -> Json<Value> {
         push("memory master key", "ok", "Keychain-backed (no plaintext file env)".into(), None);
     }
     // Dashboard operator-token probe: /api/monitor/stream checks the
-    // operator token before agent lookup (401 = configured, 400 = unset).
-    match state.client.get("http://127.0.0.1:5176/api/monitor/stream").timeout(Duration::from_secs(2)).send().await {
+    // operator token before agent lookup (401 = configured, 404 = unset).
+    match state.client.get("http://127.0.0.1:5176/api/monitor/stream?agent_id=__setup_probe__&pace_ms=100").timeout(Duration::from_secs(2)).send().await {
         Ok(r) if r.status() == 401 => push("dashboard operator token", "ok", "configured (401 without token)".into(), None),
         Ok(r) => push("dashboard operator token", "warn", format!("unset (probe HTTP {})", r.status()),
             Some("set OPERATOR_TOKEN in the evaldash plist env if the dashboard is ever exposed beyond loopback".into())),
