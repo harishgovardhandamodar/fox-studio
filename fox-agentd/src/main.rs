@@ -670,21 +670,26 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                 .and_then(|i| i.spectrum_level).unwrap_or(wf.policy.spectrum_level);
             match sandbox_bin() {
                 Some(bin) => {
-                    match tokio::process::Command::new(&bin)
-                        .args(["run", "--level", &level.to_string(), "--criticality", "low", "--", "sh", "-c", cmd])
-                        .output().await {
-                        Ok(out) => {
+                    let mut sc = tokio::process::Command::new(&bin);
+                    sc.args(["run", "--level", &level.to_string(), "--criticality", "low", "--", "sh", "-c", cmd]);
+                    if let Some(rw) = node.isolation.as_ref().map(|i| i.filesystem.rw.join(":")).filter(|s| !s.is_empty()) {
+                        sc.env("FOX_SANDBOX_RW", rw);
+                    }
+                    match tokio::time::timeout(Duration::from_secs(300), sc.output()).await {
+                        Ok(Ok(out)) => {
                             let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
                             if out.status.success() { text } else {
                                 format!("{text}\n[sandbox-agentd exited {}]", out.status)
                             }
                         }
-                        Err(e) => format!("sandbox agentd failed to spawn ({bin}): {e}"),
+                        Ok(Err(e)) => format!("sandbox agentd failed to spawn ({bin}): {e}"),
+                        Err(_) => "[command timed out after 300s]".to_string(),
                     }
                 }
-                _ => match tokio::process::Command::new("sh").arg("-c").arg(cmd).output().await {
-                    Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
-                    Err(e) => format!("command failed to spawn: {e}"),
+                _ => match tokio::time::timeout(Duration::from_secs(300), tokio::process::Command::new("sh").arg("-c").arg(cmd).output()).await {
+                    Ok(Ok(out)) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+                    Ok(Err(e)) => format!("command failed to spawn: {e}"),
+                    Err(_) => "[command timed out after 300s]".to_string(),
                 },
             }
         } else if let Some(model) = &node.model {
@@ -3143,12 +3148,18 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
 
     // Structured extraction from the synthesis JSON block (best-effort).
     let mut structured = json!({"chaos": [], "themes": [], "openQuestions": []});
+    let mut parse_warning: Option<String> = None;
     if let Some(start) = synth.find('{') {
         if let Some(end) = synth.rfind('}') {
-            if let Ok(v) = serde_json::from_str::<Value>(&synth[start..=end]) {
-                if v.get("chaos").is_some() { structured = v; }
+            match serde_json::from_str::<Value>(&synth[start..=end]) {
+                Ok(v) if v.get("chaos").is_some() => structured = v,
+                _ => parse_warning = Some("chair synthesis JSON block missing/unparseable — chaos/themes empty".to_string()),
             }
+        } else {
+            parse_warning = Some("chair synthesis JSON block missing/unparseable — chaos/themes empty".to_string());
         }
+    } else {
+        parse_warning = Some("chair synthesis JSON block missing/unparseable — chaos/themes empty".to_string());
     }
 
     // Best-effort encrypted-memory store of the synthesis (log-safe role).
@@ -3181,6 +3192,7 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
         "themes": structured.get("themes").cloned().unwrap_or(json!([])),
         "openQuestions": structured.get("openQuestions").cloned().unwrap_or(json!([])),
         "storedInMemory": stored,
+        "parseWarning": parse_warning,
         "transcripts": {
             "chair_brief": brief, "seat1_signals_scouts": s1, "seat2_analysis": s2,
             "seat3_debate_challenge": s3, "seat4_decision_execution": s4, "chair_synthesis": synth,
@@ -3223,6 +3235,55 @@ async fn council_sessions_latest(AxumPath(kind): AxumPath<String>) -> Result<Jso
     let v: Value = serde_json::from_str(&text).map_err(|e| (
         StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("stored session corrupt: {e}")}))))?;
     Ok(Json(v))
+}
+
+/// GET /api/council/sessions — metadata list of persisted council sessions.
+async fn council_sessions_list() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let dir = state_dir("council-sessions");
+    let mut out: Vec<Value> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path())
+            .filter(|p| p.extension().map(|x| x == "json").unwrap_or(false)).collect();
+        files.sort();
+        for f in files {
+            if let Ok(text) = std::fs::read_to_string(&f) {
+                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                    out.push(json!({
+                        "file": f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                        "title": v.get("title"),
+                        "generatedAt": v.get("generatedAt"),
+                        "verdict": v.get("verdict"),
+                    }));
+                }
+            }
+        }
+    }
+    out.reverse();
+    Ok(Json(json!({"sessions": out})))
+}
+
+/// GET /api/council/sessions/{kind}/{ts} — one persisted session by timestamp.
+async fn council_session_item(AxumPath((kind, ts)): AxumPath<(String, String)>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let safe = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect::<String>();
+    let path = state_dir("council-sessions").join(format!("{}-{}.json", safe(&kind), safe(&ts)));
+    let text = std::fs::read_to_string(&path).map_err(|_| (
+        StatusCode::NOT_FOUND, Json(json!({"error": "stored council session not found"}))))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("stored session corrupt: {e}")}))))?;
+    Ok(Json(v))
+}
+
+async fn lab_bench_gym_run(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("webshop").to_string();
+    let ws = state_dir("gym").join(&name).to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.bench import load_gym, synthetic_executor, score_episode\n spec=load_gym(p[\"name\"], p[\"workspace\"])\n ep={{\"input\":spec[\"goal\"],\"expect\":spec[\"expect\"]}}\n resp=synthetic_executor(ep)\n out=dict(spec); out[\"passed\"]=score_episode(ep, resp); out[\"response_preview\"]=resp.get(\"choices\",[{{}}])[0].get(\"message\",{{}}).get(\"content\",\"\")[:300]\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({"name": name, "workspace": ws}))?))
+}
+
+async fn lab_archive_verify(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("archive").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.archive import Archive\n print(json.dumps(Archive(p[\"base\"]).verify(p[\"id\"])))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({"base": base, "id": id}))?))
 }
 
 async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -3341,9 +3402,13 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
         .route("/api/lab/publish", post(lab_publish))
         .route("/api/council/run", post(council_run))
+        .route("/api/council/sessions", get(council_sessions_list))
         .route("/api/council/sessions/{kind}", get(council_sessions_latest))
+        .route("/api/council/sessions/{kind}/{ts}", get(council_session_item))
         .route("/api/lab/bench/compare", post(lab_bench_compare))
         .route("/api/lab/bench/gym", post(lab_bench_gym))
+        .route("/api/lab/bench/gym/run", post(lab_bench_gym_run))
+        .route("/api/lab/archive/{id}/verify", post(lab_archive_verify))
         .route("/api/lab/constitution/dpo", post(lab_constitution_dpo))
         .route("/api/lab/longhorizon/checkpoint", post(lab_longhorizon_checkpoint_save))
         .route("/api/lab/longhorizon/checkpoint/load", post(lab_longhorizon_checkpoint_load))
