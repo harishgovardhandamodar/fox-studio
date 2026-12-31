@@ -331,7 +331,14 @@ impl Ledger {
         let seq = self.entries.len() as u64 + 1;
         let prev_hash = self.entries.last().map(|e| e.hash.clone()).unwrap_or_else(|| GENESIS_HASH.into());
         let entry = LedgerEntry::new(seq, event_type, actor, action_hash, metadata, prev_hash)?;
-        let mut f = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let mut opts = OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&self.path)?;
         writeln!(f, "{}", serde_json::to_string(&entry).map_err(|e| LedgerError::Io(e.to_string()))?)?;
         f.sync_all()?;
         self.segment_len += 1;

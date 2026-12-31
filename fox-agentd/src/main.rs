@@ -90,8 +90,14 @@ impl AppState {
     fn persist(&self, rec: &RunRecord) {
         let dir = runs_dir();
         if std::fs::create_dir_all(&dir).is_ok() {
-            let _ = std::fs::write(dir.join(format!("{}.json", rec.run_id)),
-                serde_json::to_string(rec).unwrap_or_default());
+            // At-rest privacy: the persisted copy is airlock-redacted
+            // wholesale (event outputs AND embedded workflow commands —
+            // both previously stored raw PII in cleartext). The live
+            // in-memory record shown in the UI is untouched.
+            let mut stored = serde_json::to_value(rec).unwrap_or(json!({}));
+            sanitize_strings(&mut stored);
+            write_atomic(&dir.join(format!("{}.json", rec.run_id)),
+                serde_json::to_string(&stored).unwrap_or_default().as_bytes());
         }
     }
 
@@ -263,10 +269,53 @@ fn state_file(name: &str) -> PathBuf {
     state_dir("state").join(format!("{name}.json"))
 }
 
+
+/// Atomically persist bytes to `path`: write a temp sibling (0600),
+/// fsync, rename over the target, fsync the directory. A crash mid-write
+/// can never truncate the live file — the previous bare fs::write could,
+/// silently resetting wallets/breakers to empty on next load.
+fn write_atomic(path: &Path, bytes: &[u8]) {
+    use std::io::Write as _;
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let res = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600)
+                .open(&tmp)
+                .and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()))
+        }
+        #[cfg(not(unix))]
+        { std::fs::write(&tmp, bytes) }
+    };
+    if res.is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            if let Ok(d) = std::fs::File::open(parent) { let _ = d.sync_all(); }
+        }
+    }
+}
+
+/// Airlock-redact a string destined for at-rest persistence (PII patterns
+/// always redacted; length capped). Live in-memory/display copies stay raw.
+fn sanitize_for_persist(text: &str) -> String {
+    fox_core::airlock::sanitize(text, 4000, false).text
+}
+
+fn sanitize_strings(v: &mut Value) {
+    match v {
+        Value::String(s) => *s = sanitize_for_persist(s),
+        Value::Array(a) => a.iter_mut().for_each(sanitize_strings),
+        Value::Object(m) => m.values_mut().for_each(sanitize_strings),
+        _ => {}
+    }
+}
+
 fn persist_json<T: serde::Serialize>(name: &str, v: &T) {
     let p = state_file(name);
-    if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(&p, serde_json::to_string(v).unwrap_or_default());
+    write_atomic(&p, serde_json::to_string(v).unwrap_or_default().as_bytes());
 }
 
 fn load_json<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
@@ -3448,8 +3497,9 @@ async fn council_deliberate(state: AppState, kind: String, topic: String, job_id
             "partial": true,
             "transcripts": transcripts,
         });
-        if let Some(parent) = persist_path.parent() { let _ = std::fs::create_dir_all(parent); }
-        let _ = std::fs::write(&persist_path, serde_json::to_string(&partial).unwrap_or_default());
+        let mut stored = partial.clone();
+        sanitize_strings(&mut stored);
+        write_atomic(&persist_path, serde_json::to_string(&stored).unwrap_or_default().as_bytes());
     };
 
     if council_job_cancelled(&state, &job_id) {
@@ -3551,8 +3601,11 @@ async fn council_deliberate(state: AppState, kind: String, topic: String, job_id
         "transcripts": transcripts,
     });
     // Final persist overwrites the partial file for this run.
-    if let Some(parent) = persist_path.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(&persist_path, serde_json::to_string(&resp).unwrap_or_default());
+    {
+        let mut stored = resp.clone();
+        sanitize_strings(&mut stored);
+        write_atomic(&persist_path, serde_json::to_string(&stored).unwrap_or_default().as_bytes());
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "council complete"));
     Ok(resp)
 }
@@ -3866,6 +3919,23 @@ mod runner_tests {
     }
 
     #[test]
+    fn write_atomic_roundtrip_and_replace() {
+        let dir = std::env::temp_dir().join(format!("fox-atomic-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("state.json");
+        write_atomic(&p, br#"{"a":1}"#);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), r#"{"a":1}"#);
+        write_atomic(&p, br#"{"a":2}"#);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), r#"{"a":2}"#);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn condition_operators() {
         let ctx = json!({"extracted": {"amount": 800}});
         assert_eq!(eval_condition("extracted.amount > 500", &ctx), Some(true));
@@ -4064,7 +4134,7 @@ fn load_persisted_logs(state: &LogState) {
     if parsed.len() > 1000 {
         parsed.drain(..parsed.len() - 1000);
         let kept: Vec<String> = parsed.iter().filter_map(|e| serde_json::to_string(e).ok()).collect();
-        let _ = std::fs::write(&p, kept.join("\n") + "\n");
+        write_atomic(&p, (kept.join("\n") + "\n").as_bytes());
     }
     if let Ok(mut entries) = state.entries.lock() {
         for e in parsed { entries.push_back(e); }
