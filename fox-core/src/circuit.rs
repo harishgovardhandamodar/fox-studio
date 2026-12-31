@@ -128,6 +128,22 @@ impl CircuitBreaker {
         }
     }
 
+    /// Advance Open → HalfOpen once the cooldown has elapsed, without
+    /// admitting a trial (that happens in `allow()` at gate-check time).
+    /// Read paths (breaker list) call this so UIs don't show stale OPEN.
+    /// Returns true if the state transitioned.
+    pub fn refresh(&mut self, now_unix: i64) -> bool {
+        if self.state != BreakerState::Open { return false; }
+        let ready = self.opened_at_unix
+            .map(|t| now_unix - t >= self.cooldown_secs as i64)
+            .unwrap_or(true);
+        if ready {
+            self.state = BreakerState::HalfOpen;
+            self.consecutive_successes = 0;
+            true
+        } else { false }
+    }
+
     pub fn is_open(&self) -> bool { self.state == BreakerState::Open }
 
     pub fn reset(&mut self) {
@@ -191,6 +207,23 @@ mod tests {
         assert!(!b.record_success()); // 1 of 2
         assert!(b.record_success()); // closes
         assert_eq!(b.state, BreakerState::Closed);
+    }
+
+    #[test]
+    fn refresh_transitions_open_after_cooldown_without_trial() {
+        let mut b = CircuitBreaker::new("workflow:t", "workflow", 2, 60, 1);
+        b.record_failure("x", "t0", 1000, true);
+        assert_eq!(b.state, BreakerState::Open);
+        assert!(!b.refresh(1030));
+        assert_eq!(b.state, BreakerState::Open);
+        assert!(b.refresh(1061));
+        assert_eq!(b.state, BreakerState::HalfOpen);
+        // refresh must not admit the trial — allow() still owns that and
+        // reports no *new* transition afterwards.
+        let (allowed, transitioned) = b.allow(1061);
+        assert!(allowed);
+        assert!(!transitioned);
+        assert!(b.trial_in_flight);
     }
 
     #[test]

@@ -386,8 +386,18 @@ async fn docs_image(AxumPath(name): AxumPath<String>) -> Result<axum::response::
 /// card: every local dependency the studio needs, with remediation hints.
 /// GET /api/aos/circuit-breakers — all breaker states (rogue-agent suppression).
 async fn circuit_breakers_list(State(state): State<AppState>) -> Json<Value> {
-    let map = state.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list: Vec<_> = map.values().cloned().collect();
+    let now = chrono::Utc::now().timestamp();
+    let mut changed = false;
+    let mut list: Vec<_> = {
+        let mut map = state.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
+        for b in map.values_mut() {
+            // Surface Open → HalfOpen once cooldown elapses (allow() does this
+            // at gate-check time; read paths refresh so the UI doesn't lie).
+            if b.refresh(now) { changed = true; }
+        }
+        map.values().cloned().collect()
+    };
+    if changed { state.save_breakers(); }
     list.sort_by(|a, b| a.id.cmp(&b.id));
     Json(json!({"breakers": list}))
 }
@@ -622,6 +632,10 @@ async fn start_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> 
     if !allowed {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for workflow {}", body.workflow.metadata.name), "breaker": br}))).into_response();
     }
+    let (g_allowed, g_br) = state.breaker_allows("global", "__global__");
+    if !g_allowed {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for global scope ({})", g_br.last_reason.clone().unwrap_or_default()), "breaker": g_br}))).into_response();
+    }
     let run_id = uuid::Uuid::new_v4().to_string();
     let wf = body.workflow;
     state.record_start(&run_id, &wf);
@@ -747,7 +761,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
                 wf.policy.spectrum_level, wf.policy.network)));
     let mut last_output = String::new();
-    let mut loop_counts: std::collections::HashMap<String, (String, u32)> = std::collections::HashMap::new();
+    let mut loop_counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut ctx: Value = input.clone().unwrap_or_else(|| json!({}));
     let mut has_ctx: bool = input.is_some();
     for node in wf.execution_order() {
@@ -870,9 +884,18 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
             }
         }
         {
-            let ent = loop_counts.entry(node.id.clone()).or_insert_with(|| (String::new(), 0));
-            if ent.0 == message && !message.is_empty() { ent.1 += 1; } else { ent.0 = message.clone(); ent.1 = 1; }
-            if ent.1 >= 3 {
+            // Loop detection keyed by output hash across ALL nodes in the
+            // run: three identical outputs (from any nodes) = stuck swarm.
+            let mut loop_hit = false;
+            if !message.trim().is_empty() {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                message.hash(&mut hasher);
+                let ent = loop_counts.entry(format!("{:x}", hasher.finish())).or_insert(0);
+                *ent += 1;
+                loop_hit = *ent >= 3;
+            }
+            if loop_hit {
                 state.record_breaker_failure("agent", &run_id, &format!("loop detected at {}", node.id), false);
                 state.record_breaker_failure("workflow", &wf.metadata.name, &format!("loop detected at {}", node.id), false);
                 state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "circuit_loop_detected",
@@ -911,8 +934,9 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                             state.record_status(&run_id, "denied");
                             return;
                         }
-                        state.record_breaker_success("agent", &run_id);
-                        state.record_breaker_success("workflow", &wf.metadata.name);
+                        // No per-node breaker success: workflow streaks settle
+                        // per-run at completion, so one clean node can't mask
+                        // an unfolding violation pattern in the same run.
                     }
                     Err(_) => {
                         state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "constitution_skipped",
@@ -922,6 +946,8 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
             }
         }
     }
+    // Per-run outcome settles the workflow-breaker streak exactly once.
+    state.record_breaker_success("workflow", &wf.metadata.name);
     state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_complete",
         format!("workflow {} complete", wf.metadata.name)));
     state.record_status(&run_id, "complete");
@@ -1373,6 +1399,10 @@ async fn run_named(State(state): State<AppState>, AxumPath(name): AxumPath<Strin
     let (allowed, br) = state.breaker_allows("workflow", &wf.metadata.name);
     if !allowed {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for workflow {}", wf.metadata.name), "breaker": br}))).into_response();
+    }
+    let (g_allowed, g_br) = state.breaker_allows("global", "__global__");
+    if !g_allowed {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for global scope ({})", g_br.last_reason.clone().unwrap_or_default()), "breaker": g_br}))).into_response();
     }
     let run_id = uuid::Uuid::new_v4().to_string();
     state.record_start(&run_id, &wf);
@@ -4030,6 +4060,13 @@ async fn main() -> anyhow::Result<()> {
         critic_assessments: Arc::new(std::sync::Mutex::new(load_json::<Vec<CriticAssessment>>("critic_assessments").unwrap_or_default())),
         client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
     };
+
+    // Warm the critic model in the background so the first evaluation of
+    // the day isn't a cold Ollama load (which fail-closes at score 100).
+    {
+        let critic = state.critic.clone();
+        tokio::spawn(async move { critic.warm().await; });
+    }
 
     // Web mode: serve the same fox-ui frontend on 127.0.0.1:5170.
     let dist = std::env::var("FOX_UI_DIST").ok()

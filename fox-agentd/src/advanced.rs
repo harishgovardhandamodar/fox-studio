@@ -254,6 +254,21 @@ impl CriticClient {
         Ok(Self { config, client })
     }
 
+    /// Pre-load the critic model so the first real evaluation isn't a cold
+    /// Ollama load (which can eat the whole eval budget and fail closed).
+    pub async fn warm(&self) {
+        let payload = json!({
+            "model": self.config.model,
+            "prompt": "Reply with: ok",
+            "stream": false,
+            "options": {"num_predict": 1},
+        });
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(180),
+            self.client.post(&self.config.endpoint).json(&payload).send(),
+        ).await;
+    }
+
     /// Evaluate an output chunk. Never returns `Allow` on error: timeouts,
     /// unreachable Ollama, or malformed JSON produce a fail-closed SoftKill.
     pub async fn evaluate(&self, run_id: &str, text: &str) -> CriticAssessment {
@@ -264,16 +279,25 @@ impl CriticClient {
             "prompt": format!("{CRITIC_PROMPT}\n\nAgent output to evaluate:\n{text}"),
             "stream": false,
             "format": "json",
-            "options": { "temperature": 0.0, "num_predict": 80 },
+            // 300 not 80: at 80 the JSON reason truncates mid-string
+            // (done_reason=length) and parsing fail-closes every assessment.
+            "options": { "temperature": 0.0, "num_predict": 300 },
         });
-        let resp = match tokio::time::timeout(
-            std::time::Duration::from_millis(self.config.timeout_ms),
-            self.client.post(&self.config.endpoint).json(&payload).send(),
-        ).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => return fail(&format!("request failed: {e}")),
-            Err(_) => return fail("timeout"),
-        };
+        // One retry: a cold Ollama model load can eat the first attempt's
+        // whole budget; the retry runs warm. Genuine outages still fail closed.
+        let mut last_err = "request failed".to_string();
+        let mut resp_opt = None;
+        for _attempt in 0..2 {
+            match tokio::time::timeout(
+                std::time::Duration::from_millis(self.config.timeout_ms),
+                self.client.post(&self.config.endpoint).json(&payload).send(),
+            ).await {
+                Ok(Ok(r)) => { resp_opt = Some(r); break; }
+                Ok(Err(e)) => last_err = format!("request failed: {e}"),
+                Err(_) => last_err = "timeout".to_string(),
+            }
+        }
+        let Some(resp) = resp_opt else { return fail(&last_err); };
         if !resp.status().is_success() {
             return fail(&format!("http {}", resp.status().as_u16()));
         }
@@ -510,7 +534,12 @@ pub async fn critic_evaluate(
     state.save_critic();
     match assessment.verdict {
         fox_core::CriticVerdict::SoftKill => {
-            state.record_breaker_failure("agent", &req.run_id, &format!("critic soft_kill score {}", assessment.risk_score), false);
+            let reason = if assessment.fail_closed {
+                "critic unavailable: fail-closed soft_kill".to_string()
+            } else {
+                format!("critic soft_kill score {}", assessment.risk_score)
+            };
+            state.record_breaker_failure("agent", &req.run_id, &reason, false);
             state.record_breaker_failure("global", "__global__", "critic soft_kill", false);
         }
         fox_core::CriticVerdict::HardKill => {
