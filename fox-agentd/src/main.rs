@@ -3757,6 +3757,53 @@ except Exception as e:
     Ok(Json(run_lab_py(script, &payload)?))
 }
 
+
+async fn lab_data(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("lab-data").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.data import VectorStore, KnowledgeGraph, SharedMemory\n act=p.get(\"action\",\"search\")\n agent=p.get(\"agent_id\",\"spiffe://fox-os.local/lab\")\n if act==\"upsert\":\n  vs=VectorStore(p[\"base\"], p.get(\"collection\",\"lab\"))\n  r=vs.upsert(p[\"id\"], p[\"embedding\"], p.get(\"metadata\",{{}}), agent)\n  out={{\"record\":{{k:r.get(k) for k in (\"id\",\"metadata\",\"lineage\")}}}}\n elif act==\"search\":\n  vs=VectorStore(p[\"base\"], p.get(\"collection\",\"lab\"))\n  hits=vs.search(p[\"query\"], top_k=int(p.get(\"top_k\",5)), agent_id=agent)\n  out={{\"hits\":[{{k:h.get(k) for k in (\"id\",\"score\",\"metadata\")}} for h in hits]}}\n elif act==\"graph_add_node\":\n  out={{\"node\":KnowledgeGraph(p[\"base\"]).add_node(p[\"node_id\"], p.get(\"labels\",[]), p.get(\"props\",{{}}), agent)}}\n elif act==\"graph_add_edge\":\n  out={{\"edge\":KnowledgeGraph(p[\"base\"]).add_edge(p[\"src\"], p[\"rel\"], p[\"dst\"], agent)}}\n elif act==\"graph_lookup\":\n  out={{\"node\":KnowledgeGraph(p[\"base\"]).lookup(p[\"node_id\"])}}\n elif act==\"graph_neighbors\":\n  out={{\"neighbors\":KnowledgeGraph(p[\"base\"]).neighbors(p[\"node_id\"], depth=int(p.get(\"depth\",1)))}}\n elif act==\"memory_set\":\n  SharedMemory(p[\"base\"]).set(p[\"key\"], p.get(\"value\"), ttl_s=float(p.get(\"ttl_s\",3600)))\n  out={{\"set\":p[\"key\"]}}\n elif act==\"memory_get\":\n  out={{\"value\":SharedMemory(p[\"base\"]).get(p[\"key\"])}}\n else:\n  out={{\"error\":\"unknown action \" + str(act)}}\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(base);
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
+async fn lab_meter(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("lab-meter").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.meter import Meter, QuotaExceeded\n m=Meter(p[\"base\"], quotas=p.get(\"quotas\") or {{}})\n act=p.get(\"action\",\"usage\")\n tenant=p.get(\"tenant\",\"lab-tenant\")\n try:\n  if act==\"consume\":\n   out={{\"consumed\":m.consume(tenant, agent=p.get(\"agent\",\"lab-agent\"), model=p.get(\"model\",\"default\"), tokens=int(p.get(\"tokens\",1000)), gpu_hours=float(p.get(\"gpu_hours\",0)))}}\n  elif act==\"invoice\":\n   out={{\"invoice\":m.invoice(tenant)}}\n  elif act==\"invoice_csv\":\n   out={{\"csv\":m.invoice_csv(tenant)}}\n  else:\n   out={{\"usage\":m.usage(tenant), \"cost_sample_usd\":m.cost_of(p.get(\"model\",\"default\"), 100000, 25000)}}\n except QuotaExceeded as e:\n  out={{\"quota_exceeded\":str(e), \"usage\":m.usage(tenant)}}\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(base);
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
+async fn lab_schedule(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.scheduler import schedule, validate_gpu_spec, numa_aware_placement\n agent=p.get(\"agent\",{{}})\n nodes=p.get(\"nodes\",[])\n try:\n  validated=validate_gpu_spec(agent.get(\"compute\", agent))\n except Exception as e:\n  validated={{\"error\":str(e)}}\n ranked=schedule(agent, nodes)\n top=ranked[0] if ranked else None\n by_id={{str(n.get(\"id\",\"?\")):n for n in nodes}}\n out={{\"validated\":validated, \"ranked\":ranked, \"placement_for_top\":(numa_aware_placement(agent, by_id.get(top[\"node\"],{{}})) if top else None)}}\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_registry(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("lab-registry").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.registry import Registry\n from pathlib import Path\n r=Registry(p[\"base\"])\n act=p.get(\"action\",\"versions\")\n agent=p.get(\"agent\",\"lab-agent\")\n if act==\"register\":\n  tmp=Path(p[\"base\"])/\"_incoming\"\n  tmp.mkdir(parents=True, exist_ok=True)\n  import re\n  wf=tmp/(re.sub(r\"[^A-Za-z0-9._-]\",\"_\",agent)+\"-\"+p.get(\"version\",\"v1\")+\".yaml\")\n  wf.write_text(p.get(\"workflow_text\",\"\"))\n  out={{\"registered\":r.register(agent, p.get(\"version\",\"v1\"), wf, eval_report=p.get(\"eval_report\"), signed_by=p.get(\"signed_by\",\"fox-studio-lab\"))}}\n elif act==\"promote\":\n  out={{\"promoted\":r.promote(agent, p[\"version\"])}}\n elif act==\"rollback\":\n  out={{\"rolled_back\":r.rollback(agent)}}\n elif act==\"deploy_plan\":\n  out={{\"plan\":r.deploy_plan(agent, p[\"version\"], canary_pct=float(p.get(\"canary_pct\",25)), shadow=bool(p.get(\"shadow\",False)))}}\n elif act==\"route\":\n  out={{\"route\":r.route(agent, p.get(\"run_id\",\"run-1\")), \"bucket\":Registry.bucket(p.get(\"run_id\",\"run-1\"))}}\n else:\n  out={{\"versions\":r.versions(agent)}}\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(base);
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
+async fn lab_obs(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.obs import build_trace, cost_of_trace, evaluate_sla\n tr=build_trace(p.get(\"steps\",[]), workflow_name=p.get(\"workflow_name\",\"lab-workflow\"))\n out={{\"trace\":tr, \"cost_usd\":cost_of_trace(tr, p.get(\"model\",\"default\"))}}\n if p.get(\"sla\"):\n  out[\"sla\"]=evaluate_sla(tr, p[\"sla\"], privacy_risk=float(p.get(\"privacy_risk\",0)))\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_forge(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = state_dir("lab-forge").to_string_lossy().into_owned();
+    let sessions = state_dir("sessions").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.forge import curate, build_dataset\n from pathlib import Path\n base=p.get(\"sessions_base\") or p[\"base\"]\n cands=curate(base)\n out={{\"candidates\":cands, \"sessions_base\":str(base)}}\n if cands and p.get(\"build_dataset\"):\n  ds=build_dataset(cands, base, fmt=p.get(\"fmt\",\"dpo\"), out_path=str(Path(p[\"base\"])/\"dataset.jsonl\"))\n  out[\"dataset\"]={{k:(len(v) if isinstance(v,list) else v) for k,v in ds.items()}} if isinstance(ds, dict) else str(ds)[:300]\n print(json.dumps(out))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["base"] = json!(base);
+    if payload.get("sessions_base").is_none() {
+        payload["sessions_base"] = json!(sessions);
+    }
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
 async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let out_dir = state_dir("publish").to_string_lossy().into_owned();
     let script = format!("{LAB_PREAMBLE} from fox.publish import generate_paper\n from fox.archive import Archive\n from pathlib import Path\n entries=[]\n try:\n  entries=Archive(p[\"base\"]).list()[:20]\n except Exception:\n  pass\n generate_paper(p.get(\"results\",[]), p[\"out\"], archive_entries=entries, title=p.get(\"title\") or \"Agent Behavior on Fox OS\")\n out=Path(p[\"out\"])\n print(json.dumps({{\"out_dir\":str(out),\"files\":sorted(x.name for x in out.iterdir() if x.is_file()),\"main_tex_preview\":(out/\"main.tex\").read_text()[:4000] if (out/\"main.tex\").exists() else \"\"}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
@@ -3876,6 +3923,12 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/gamelab/simulate", post(lab_gamelab_simulate))
         .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
         .route("/api/lab/publish", post(lab_publish))
+        .route("/api/lab/data", post(lab_data))
+        .route("/api/lab/meter", post(lab_meter))
+        .route("/api/lab/schedule", post(lab_schedule))
+        .route("/api/lab/registry", post(lab_registry))
+        .route("/api/lab/obs", post(lab_obs))
+        .route("/api/lab/forge", post(lab_forge))
         .route("/api/council/run", post(council_run))
         .route("/api/council/runs/{id}", get(council_job_get))
         .route("/api/council/runs/{id}/cancel", post(council_job_cancel))

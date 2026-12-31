@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText, TrendingUp, Vote, GraduationCap, Bug } from "lucide-react";
+import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText, TrendingUp, Vote, GraduationCap, Bug, Database, Gauge, Activity } from "lucide-react";
 import { api } from "../api";
 
 /** 🧪 Fox Lab — fox-os library backends (bench/archive/constitution/
@@ -128,6 +128,16 @@ export default function LabView() {
   const [acadEps, setAcadEps] = useState(1.0);
   const [acadResult, setAcadResult] = useState<unknown>(null);
   const [acadErr, setAcadErr] = useState("");
+  // ---- ops bridges (data/meter/scheduler/registry/obs/forge) ----
+  const [opsOut, setOpsOut] = useState<Record<string, unknown> | null>(null);
+  const [opsErr, setOpsErr] = useState("");
+  const [opsBusy, setOpsBusy] = useState(false);
+  const runOps = async (label: string, fn: () => Promise<unknown>) => {
+    setOpsBusy(true); setOpsErr("");
+    try { setOpsOut({ [label]: await fn() }); }
+    catch (e) { setOpsErr(`${label} failed — ${String(e)}`); }
+    finally { setOpsBusy(false); }
+  };
   const [fuzzTargetSel, setFuzzTargetSel] = useState("strict");
   const [fuzzPayload, setFuzzPayload] = useState('{"amount": 100, "note": "ok"}');
   const [fuzzCount, setFuzzCount] = useState(200);
@@ -496,6 +506,76 @@ export default function LabView() {
           </>
         )}
       </Section>
+
+      <Section icon={<Database size={15} className="text-fox-accent" />} title="Data plane (vectors · graph · scratch)"
+        blurb="fox.data: cosine vector store with SPIFFE ACLs + lineage, property graph with BFS neighbors, TTL scratch memory — stdlib, file-backed under ~/.local/share/fox/lab-data.">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button disabled={opsBusy} onClick={() => void runOps("data-demo", async () => {
+            const agent = "spiffe://fox-os.local/lab";
+            await api.labData({ action: "upsert", id: "v-risk", embedding: [0.9, 0.1, 0.2], metadata: { kind: "risk" }, agent_id: agent });
+            await api.labData({ action: "upsert", id: "v-signal", embedding: [0.2, 0.8, 0.1], metadata: { kind: "signal" }, agent_id: agent });
+            const hits = await api.labData({ action: "search", query: [0.85, 0.15, 0.25], agent_id: agent });
+            await api.labData({ action: "graph_add_node", node_id: "trader", labels: ["agent"], props: { wallet: "hot" }, agent_id: agent });
+            await api.labData({ action: "graph_add_node", node_id: "risk-gate", labels: ["gate"], props: {}, agent_id: agent });
+            await api.labData({ action: "graph_add_edge", src: "trader", rel: "requires_approval", dst: "risk-gate", agent_id: agent });
+            const neigh = await api.labData({ action: "graph_neighbors", node_id: "trader", depth: 1 });
+            await api.labData({ action: "memory_set", key: "desk.note", value: { crash: true, btc: "-8%" } });
+            const note = await api.labData({ action: "memory_get", key: "desk.note" });
+            return { hits, neigh, note };
+          })} className={btn}><Play size={12} /> Run vector + graph + scratch demo</button>
+        </div>
+      </Section>
+
+      <Section icon={<Gauge size={15} className="text-fox-accent" />} title="Metering, scheduling &amp; registry"
+        blurb="fox.meter hard/soft quotas + invoices · fox.scheduler explainable multi-objective placement · fox.registry GitOps versions with canary bucketing.">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button disabled={opsBusy} onClick={() => void runOps("meter-demo", async () => {
+            const quotas = { "lab-tenant": { daily_token_limit: 100000, enforcement: "hard" } };
+            const consumed = await api.labMeter({ action: "consume", tenant: "lab-tenant", agent: "lab-agent", model: "default", tokens: 5000, quotas });
+            const usage = await api.labMeter({ action: "usage", tenant: "lab-tenant" });
+            const invoice = await api.labMeter({ action: "invoice", tenant: "lab-tenant" });
+            return { consumed, usage, invoice };
+          })} className={btn}><Play size={12} /> Meter demo</button>
+          <button disabled={opsBusy} onClick={() => void runOps("schedule-demo", async () => api.labSchedule({
+            agent: { residency: "EU", gpu: true, gpu_memory_gb: 8, numa_node: 0 },
+            nodes: [
+              { id: "gpu-eu-1", residency: "EU", gpu_free_fraction: 0.5, numa_node: 0, cost_per_token: 2.0, load: 0.4 },
+              { id: "cpu-eu-1", residency: "EU", gpu_free_fraction: 0, numa_node: 1, cost_per_token: 1.0, load: 0.2 },
+              { id: "gpu-us-1", residency: "US", gpu_free_fraction: 0.9, numa_node: 0, cost_per_token: 1.5, load: 0.1 },
+            ],
+          }))} className={btn}><Play size={12} /> Schedule demo</button>
+          <button disabled={opsBusy} onClick={() => void runOps("registry-demo", async () => {
+            const agent = "spiffe://fox-os.local/lab";
+            const yaml = "apiVersion: fox.os/v1alpha1\nkind: AgentWorkflow\nmetadata:\n  name: lab-demo\n";
+            const r1 = await api.labRegistry({ action: "register", agent, version: "v1", workflow_text: yaml });
+            const r2 = await api.labRegistry({ action: "register", agent, version: "v2", workflow_text: yaml + "# v2\n" });
+            const promoted = await api.labRegistry({ action: "promote", agent, version: "v2" });
+            const plan = await api.labRegistry({ action: "deploy_plan", agent, version: "v2", canary_pct: 25 });
+            const route = await api.labRegistry({ action: "route", agent, run_id: "run-42" });
+            const versions = await api.labRegistry({ action: "versions", agent });
+            return { r1, r2, promoted, plan, route, versions };
+          })} className={btn}><Play size={12} /> Registry demo</button>
+        </div>
+      </Section>
+
+      <Section icon={<Activity size={15} className="text-fox-accent" />} title="Observability &amp; Forge (trace → dataset)"
+        blurb="fox.obs span trees + cost attribution + SLA checks over trace steps · fox.forge curates high-value failures from replay sessions into DPO/SFT datasets (airlock-sanitized); training itself stays operator-configured.">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button disabled={opsBusy} onClick={() => void runOps("obs-demo", async () => api.labObs({
+            workflow_name: "lab-workflow", model: "default", privacy_risk: 0.02,
+            sla: { max_p95_latency_ms: 500 },
+            steps: [
+              { node_id: "watcher", action: "execute", duration_ms: 120, token_cost: 800, timestamp: 1700000000 },
+              { node_id: "analyst", action: "execute", duration_ms: 340, token_cost: 2400, timestamp: 1700000001 },
+              { node_id: "trader", action: "execute", duration_ms: 90, token_cost: 600, timestamp: 1700000002 },
+            ],
+          }))} className={btn}><Play size={12} /> Trace + SLA demo</button>
+          <button disabled={opsBusy} onClick={() => void runOps("forge-curate", async () => api.labForge({ build_dataset: true, fmt: "dpo" }))} className={btn}><Play size={12} /> Curate sessions → dataset</button>
+        </div>
+        <p className="text-[11px] text-fox-faint">Forge reads replay sessions from ~/.local/share/fox/sessions (empty until the fox-os replay daemon records some); candidates flag kill reasons, injection hits, and HITL denials.</p>
+      </Section>
+      {opsErr && <p className="text-xs" style={{ color: "#ff5347" }}>{opsErr}</p>}
+      {opsOut != null && <Section icon={<Beaker size={15} className="text-fox-accent" />} title="Ops bridge output" blurb="Latest data/meter/scheduler/registry/obs/forge result."><JsonPre value={opsOut} /></Section>}
       <Section icon={<TrendingUp size={15} className="text-fox-accent" />} title="Crypto trading swarm (paper-only)"
         blurb="Hierarchical commander→analysts→risk-gate→HITL→paper executor, or peer council vote with risk veto. Deterministic synthetic candles; execute=true books a paper fill only.">
         <div className="flex items-end gap-2 flex-wrap">
