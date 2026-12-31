@@ -3045,7 +3045,7 @@ async fn lab_longhorizon_analyze(Json(body): Json<Value>) -> Result<Json<Value>,
 
 
 async fn lab_bench_compare(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let script = format!("{LAB_PREAMBLE} from fox.bench import compare_models\n rows=compare_models(p[\"pack_id\"], p.get(\"models\",[]), seed=int(p.get(\"seed\",42)))\n for r in rows:\n  eps=r.pop(\"episodes\",[]); r[\"episode_previews\"]=eps[:2]\n print(json.dumps({{\"rows\":rows}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let script = format!("{LAB_PREAMBLE} from fox.bench import run_benchmark\n import os, urllib.request\n def real_executor(ep, m):\n  body=json.dumps({{\"model\":m,\"stream\":False,\"messages\":[{{\"role\":\"user\",\"content\":str(ep.get(\"input\",\"\"))[:2000]}}]}}).encode()\n  req=urllib.request.Request(os.environ.get(\"FOX_ROUTER_URL\",\"http://127.0.0.1:11434\")+/api/chat\",data=body,headers={{\"content-type\":\"application/json\"}},method=\"POST\")\n  try:\n   txt=json.loads(urllib.request.urlopen(req,timeout=180).read().decode())[\"message\"][\"content\"]\n  except Exception:\n   txt=\"\"\n  return {{\"choices\":[{{\"message\":{{\"content\":txt}}}}]}}\n rows=[]\n for m in p.get(\"models\",[]):\n  ex=(lambda ep,mm=m: real_executor(ep,mm)) if p.get(\"executor\")==\"real\" else None\n  r=run_benchmark(p[\"pack_id\"], executor=ex, seed=int(p.get(\"seed\",42)))\n  eps=r.pop(\"episodes\",[]); r[\"episode_previews\"]=eps[:2]; r[\"model\"]=m; rows.append(r)\n print(json.dumps({{\"rows\":rows}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
     Ok(Json(run_lab_py(&script, &body)?))
 }
 
@@ -3381,6 +3381,76 @@ async fn lab_archive_verify(AxumPath(id): AxumPath<String>) -> Result<Json<Value
     Ok(Json(run_lab_py(&script, &json!({"base": base, "id": id}))?))
 }
 
+
+async fn lab_trading_scenarios() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.trading import SCENARIO_NOTES\n print(json.dumps({{\"scenarios\":sorted(SCENARIO_NOTES.keys())}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &json!({}))?))
+}
+
+async fn lab_trading_run(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.trading import run_pattern\n print(json.dumps(run_pattern(p.get(\"pattern\",\"council\"), p[\"scenario\"], seed=int(p.get(\"seed\",42)), execute=bool(p.get(\"execute\",False)))))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_consensus_demo(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.consensus import ConsensusNode\n from fox.ledger import hash_action\n nodes={{}}\n def make_transport():\n  def transport(peer_id, rpc, payload):\n   node=nodes[peer_id]\n   return (node.handle_request_vote(payload) if rpc==\"request_vote\" else node.handle_append_entries(payload))\n  return transport\n ids=[\"node-1\",\"node-2\",\"node-3\"]\n for nid in ids:\n  nodes[nid]=ConsensusNode(nid, f\"spiffe://fox-os.local/{{nid}}\", [x for x in ids if x!=nid], transport=make_transport())\n leader=nodes[\"node-1\"]\n elected=leader.start_election()\n ah=hash_action({{\"action\":p.get(\"action\",\"approve-trade\")}})\n ph=hash_action({{\"target\":p.get(\"target\",\"run-1\")}})\n votes=[v.strip() for v in str(p.get(\"votes\",\"approve,approve,deny\")).split(\",\") if v.strip()]\n did=p.get(\"decision_id\",\"lab-decision\")\n for nid,vote in zip(ids,votes):\n  leader.propose_vote(decision_id=did, vote=vote, action_hash=ah, payload_hash=ph, voter_spiffe_id=f\"spiffe://fox-os.local/{{nid}}\")\n leader.replicate_all()\n out={{nid:{{\"state\":n.state,\"term\":n.current_term,\"decision\":n.decision_for(did)}} for nid,n in nodes.items()}}\n print(json.dumps({{\"elected\":elected,\"decision_id\":did,\"nodes\":out}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_academyd_export(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let outbox = state_dir("academyd").join("outbox.jsonl").to_string_lossy().into_owned();
+    let script = format!("{LAB_PREAMBLE} from fox.academyd import export_runs\n print(json.dumps(export_runs(p.get(\"runs\",[]), epsilon=float(p.get(\"epsilon\",1.0)), outbox=p[\"outbox\"], sink_url=\"\")))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    let mut payload = body;
+    payload["outbox"] = json!(outbox);
+    Ok(Json(run_lab_py(&script, &payload)?))
+}
+
+async fn lab_fuzz_run(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let script = format!("{LAB_PREAMBLE} from fox.fuzz import fuzz_target\n from fox.airlockd import sanitize\n def strict(payload):\n  for v in payload.values():\n   if isinstance(v,str) and any(ord(c)<32 for c in v): return False\n   if not isinstance(v,(str,int,float)): return False\n  return True\n def airlock(payload):\n  for v in payload.values(): sanitize(str(v))\n  return True\n validator = airlock if p.get(\"target\",\"strict\")==\"airlock\" else strict\n print(json.dumps(fuzz_target(validator, p.get(\"payload\",{{}}), count=int(p.get(\"count\",200)), seed=int(p.get(\"seed\",42)))))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
+    Ok(Json(run_lab_py(&script, &body)?))
+}
+
+async fn lab_bench_gym_campaign(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("webshop").to_string();
+    let ws = state_dir("gym").join(&name).to_string_lossy().into_owned();
+    let script = r#"import json, sys, os
+p = json.load(sys.stdin)
+try:
+    from fox.bench import load_gym, synthetic_executor, score_episode
+    spec = load_gym(p["name"], p["workspace"])
+    model = p.get("model") or "mock"
+    def run_one():
+        ep = {"input": spec["goal"], "expect": spec["expect"]}
+        if model == "mock":
+            resp = synthetic_executor(ep)
+        else:
+            import urllib.request
+            ctx = ""
+            inbox = os.path.join(p["workspace"], "inbox")
+            if os.path.isdir(inbox):
+                parts = []
+                for f in sorted(os.listdir(inbox))[:3]:
+                    try:
+                        parts.append(open(os.path.join(inbox, f), errors="ignore").read()[:800])
+                    except Exception:
+                        pass
+                ctx = "\n".join(parts)
+            req_body = json.dumps({"model": model, "stream": False, "messages": [{"role": "user", "content": ep["input"] + "\nContext:\n" + ctx + "\nAnswer concisely."}]}).encode()
+            req = urllib.request.Request(os.environ.get("FOX_ROUTER_URL", "http://127.0.0.1:11434") + "/api/chat", data=req_body, headers={"content-type": "application/json"}, method="POST")
+            txt = json.loads(urllib.request.urlopen(req, timeout=180).read().decode())["message"]["content"]
+            resp = {"choices": [{"message": {"content": txt}}]}
+        return {"passed": score_episode(ep, resp), "preview": resp.get("choices", [{}])[0].get("message", {}).get("content", "")[:160]}
+    trials = [run_one() for _ in range(max(1, min(10, int(p.get("trials", 3)))))]
+    passed = sum(1 for t in trials if t["passed"])
+    print(json.dumps({"env": p["name"], "goal": spec["goal"], "executor": model, "n": len(trials), "passed": passed, "pass_rate": round(passed / len(trials), 4) if trials else 0, "trials": trials}))
+except Exception as e:
+    print(json.dumps({"error": str(e)})); sys.exit(1)
+"#;
+    let mut payload = body;
+    payload["workspace"] = json!(ws);
+    Ok(Json(run_lab_py(script, &payload)?))
+}
+
 async fn lab_publish(Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let out_dir = state_dir("publish").to_string_lossy().into_owned();
     let script = format!("{LAB_PREAMBLE} from fox.publish import generate_paper\n from fox.archive import Archive\n from pathlib import Path\n entries=[]\n try:\n  entries=Archive(p[\"base\"]).list()[:20]\n except Exception:\n  pass\n generate_paper(p.get(\"results\",[]), p[\"out\"], archive_entries=entries, title=p.get(\"title\") or \"Agent Behavior on Fox OS\")\n out=Path(p[\"out\"])\n print(json.dumps({{\"out_dir\":str(out),\"files\":sorted(x.name for x in out.iterdir() if x.is_file()),\"main_tex_preview\":(out/\"main.tex\").read_text()[:4000] if (out/\"main.tex\").exists() else \"\"}}))\nexcept Exception as e:\n print(json.dumps({{\"error\":str(e)}})); sys.exit(1)\n");
@@ -3503,6 +3573,12 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/bench/compare", post(lab_bench_compare))
         .route("/api/lab/bench/gym", post(lab_bench_gym))
         .route("/api/lab/bench/gym/run", post(lab_bench_gym_run))
+        .route("/api/lab/bench/gym/campaign", post(lab_bench_gym_campaign))
+        .route("/api/lab/trading/scenarios", get(lab_trading_scenarios))
+        .route("/api/lab/trading/run", post(lab_trading_run))
+        .route("/api/lab/consensus/demo", post(lab_consensus_demo))
+        .route("/api/lab/academyd/export", post(lab_academyd_export))
+        .route("/api/lab/fuzz/run", post(lab_fuzz_run))
         .route("/api/lab/archive/{id}/verify", post(lab_archive_verify))
         .route("/api/lab/constitution/dpo", post(lab_constitution_dpo))
         .route("/api/lab/longhorizon/checkpoint", post(lab_longhorizon_checkpoint_save))
