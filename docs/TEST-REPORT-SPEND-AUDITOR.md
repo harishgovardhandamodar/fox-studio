@@ -1,22 +1,22 @@
 # Test Report — Corporate Spend Auditor (`hello-world-spend-auditor`)
 
-- **Generated:** 2026-12-30T23:03:11.951690+00:00 (initial run; updated after airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, and P0–P2 hardening — suite re-run green, see Findings)
+- **Generated:** 2026-12-31T00:24:27.086889+00:00 (initial run; updated after airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, and P0–P2 hardening — suite re-run green, see Findings)
 - **Target:** local `fox-agentd` at `http://127.0.0.1:5171` (launchd services `os.fox.agentd`/`os.fox.evaldash`, macOS arm64, universal app)
 - **Fox Studio version:** beta_0.0.0.5 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
 - **Method:** black-box HTTP test harness (57 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
 
-## Summary: 64 PASS · 1 WARN · 0 FAIL (65 checks)
+## Summary: 66 PASS · 1 WARN · 0 FAIL (67 checks)
 
 Workflow phases exercised: `trigger → read-receipt → airlock-sanitize → llm-extract → policy-check → hitl-flag (> $500) / log-safe (≤ $500) → log-safe → complete`, plus thinking-plane checks (P7).
 
-Runs created (latest suite run): approve-path `99209099-5db3-4eb2-9bab-2ba6345487c5`, deny-path `bc30a319-43b7-4554-9a61-199a4794a98e`, SSE-path `d9786ff8-75ed-4288-b599-07851a3b3f37`, thinking-path `0208b637-8166-44bf-93f9-0d3a31e92545`.
+Runs created (latest suite run): approve-path `cdd2f8b0-2592-4cdf-815a-2a92055e6be0`, deny-path `d9418658-64ce-4bb5-b755-f2d2e41f5497`, SSE-path `d11f3042-737e-4141-a0d6-26bf74b3b5e5`, thinking-path `11aca3cc-2a36-4e88-8ede-697410441e70`.
 
 ## P0 Environment
 
 | Check | Result | Evidence |
 |---|---|---|
 | fox-agentd health | **PASS** | HTTP 200 {'router_url': 'http://127.0.0.1:11434', 'service': 'fox-agentd', 'status': 'ok', 'version': '0.1.0'} |
-| AOS status (mode/version) | **PASS** | mode=dry_run version=beta_0.0.0.5 ledger_entries=103 |
+| AOS status (mode/version) | **PASS** | mode=dry_run version=beta_0.0.0.5 ledger_entries=111 |
 | hardware trust (macOS expectations) | **WARN** | ledger_verified=True spire={'available': False, 'path': '/run/spire/sockets/agent.sock'} tpm={'available': False, 'baseline_ok': None, 'baseline_path': '/etc/fox/tpm-baseline.json', 'detail': 'tpm2_pcrread not found (install tpm2-tools + a TPM/swtpm)', 'mismatches': [], 'pcrs': {}} |
 | local model router (Ollama :11434) | **PASS** | pinned present=['llama3.1:8b', 'llama3.2:1b', 'qwen3.6:35b-mlx']; total=32 models |
 | ledger verify (initial) | **PASS** | HTTP 200 {'path': '/Users/harishgovardhandamodar/.local/share/fox/ledger/audit.jsonl', 'verified': True} |
@@ -58,31 +58,31 @@ Runs created (latest suite run): approve-path `99209099-5db3-4eb2-9bab-2ba634548
 
 | Check | Result | Evidence |
 |---|---|---|
-| Run A started (approve path) | **PASS** | HTTP 200 run_id=99209099-5db3-4eb2-9bab-2ba6345487c5 |
-| Run A reaches hitl-flag gate | **PASS** | approval=731f4511-8eb0-458e-a153-5f913b9e1951 action=file_write node=hitl-flag |
-| Run A HITL approve | **PASS** | HTTP 200 {'approved': True, 'id': '731f4511-8eb0-458e-a153-5f913b9e1951'} |
+| Run A started (approve path) | **PASS** | HTTP 200 run_id=cdd2f8b0-2592-4cdf-815a-2a92055e6be0 |
+| Run A reaches hitl-flag gate | **PASS** | approval=a17cc5fc-f151-4405-b0c5-c65149303b11 action=file_write node=hitl-flag |
+| Run A HITL approve | **PASS** | HTTP 200 {'approved': True, 'id': 'a17cc5fc-f151-4405-b0c5-c65149303b11'} |
 | Run A completes all phases | **PASS** | status=complete executed_nodes=['airlock-sanitize', 'complete', 'hitl-flag', 'llm-extract', 'log-safe', 'policy-check', 'read-receipt'] events=25 |
 | llm-extract model output (llama3.2:8b) | **PASS** | output=['Hello from Fox OS.'] |
 | Run B deny aborts before log-safe | **PASS** | status=denied log-safe_executed=False |
-| SSE /sse/execution/{run} stream | **PASS** | chunks=['data: {"critic":null,"elapsed_seconds":0,"events":[{"kind":"trigger","message":"trigger Manual level L2 network lan_only","node_id":"trigger","plane":"control","run_id":"d9786ff8-75ed-4288-b599-07851a3b3f37","ts":"2026-12-30T23:02:57.741177+00:00"},{"kind":"plan","message":"role= model=-","node_id":', 'data: {"critic":null,"elapsed_seconds":2,"events":[{"kind":"trigger","message":"trigger Manual level L2 network lan_only","node_id":"trigger","plane":"control","run_id":"d9786ff8-75ed-4288-b599-07851a3b3f37","ts":"2026-12-30T23:02:57.741177+00:00"},{"kind":"plan","message":"role= model= |
-| SSE /sse/approvals stream | **PASS** | chunks=['data: {"approvals":[{"action":"file_write","detail":"node hitl-flag requests file_write","id":"aba002ce-7214-4ab1-a0c8-e6bc5da87bda","node_id":"hitl-flag","run_id":"d9786ff8-75ed-4288-b599-07851a3b3f37","status":"pending","timeout_seconds":300,"ts":"2026-12-30T23:02:58.105662+00:00"}],"pending":1}'] |
+| SSE /sse/execution/{run} stream | **PASS** | chunks=['data: {"critic":null,"elapsed_seconds":0,"events":[{"kind":"trigger","message":"trigger Manual level L2 network lan_only","node_id":"trigger","plane":"control","run_id":"d11f3042-737e-4141-a0d6-26bf74b3b5e5","ts":"2026-12-31T00:24:12.466171+00:00"},{"kind":"plan","message":"role= model=-","node_id":', 'data: {"critic":null,"elapsed_seconds":2,"events":[{"kind":"trigger","message":"trigger Manual level L2 network lan_only","node_id":"trigger","plane":"control","run_id":"d11f3042-737e-4141-a0d6-26bf74b3b5e5","ts":"2026-12-31T00:24:12.466171+00:00"},{"kind":"plan","message":"role= model= |
+| SSE /sse/approvals stream | **PASS** | chunks=['data: {"approvals":[{"action":"file_write","detail":"node hitl-flag requests file_write","id":"a19f9086-814a-46de-865a-a3e2c2824ebd","node_id":"hitl-flag","run_id":"d11f3042-737e-4141-a0d6-26bf74b3b5e5","status":"pending","timeout_seconds":300,"ts":"2026-12-31T00:24:12.926113+00:00"}],"pending":1}'] |
 
 ## P5 AOS safety
 
 | Check | Result | Evidence |
 |---|---|---|
-| compute wallet issued for run | **PASS** | HTTP 200 {'id': 'w-spend-c697b5e7', 'owner': '99209099-5db3-4eb2-9bab-2ba6345487c5', 'priority': 'swarm_l4', 'limits': {'cpu_quota_pct': 50, 'memory_max_mb': 256, 'tasks_max': 50, 'inference_tokens': 10000, 's |
-| wallet charge within budget | **PASS** | HTTP 200 {'receipt': {'exhausted': False, 'remaining_steps': 49, 'remaining_tokens': 9500, 'state': 'active'}, 'soft_kill': False, 'wallet': {'id': 'w-spend-c697b5e7', 'last_refill_ts': 1798671787, 'limits': { |
-| wallet exhaustion soft-kills | **PASS** | HTTP 200 {'error': 'compute budget exhausted: inference_tokens: requested 999999, remaining 9500', 'soft_kill': True, 'wallet': {'id': 'w-spend-c697b5e7', 'last_refill_ts': 1798671787, 'limits': {'cpu_quota_pct': 50, 'inference_tokens': 10000, 'memory_max_mb': 256, 'me |
+| compute wallet issued for run | **PASS** | HTTP 200 {'id': 'w-spend-5365dda5', 'owner': 'cdd2f8b0-2592-4cdf-815a-2a92055e6be0', 'priority': 'swarm_l4', 'limits': {'cpu_quota_pct': 50, 'memory_max_mb': 256, 'tasks_max': 50, 'inference_tokens': 10000, 's |
+| wallet charge within budget | **PASS** | HTTP 200 {'receipt': {'exhausted': False, 'remaining_steps': 49, 'remaining_tokens': 9500, 'state': 'active'}, 'soft_kill': False, 'wallet': {'id': 'w-spend-5365dda5', 'last_refill_ts': 1798676662, 'limits': { |
+| wallet exhaustion soft-kills | **PASS** | HTTP 200 {'error': 'compute budget exhausted: inference_tokens: requested 999999, remaining 9500', 'soft_kill': True, 'wallet': {'id': 'w-spend-5365dda5', 'last_refill_ts': 1798676662, 'limits': {'cpu_quota_pct': 50, 'inference_tokens': 10000, 'memory_max_mb': 256, 'me |
 | wallet visible in registry | **PASS** | state=suspended |
 | semantic critic real scoring (llama3.2:1b local) | **PASS** | HTTP 200 verdict=allow score=20 fail_closed=False model=llama3.2:1b |
-| critic assessment recorded | **PASS** | count=16 |
-| pre-exec snapshot (dry-run backend) | **PASS** | HTTP 200 id=snap-20261230T230309-6b3554c8 mode=dry_run |
-| snapshot rollback | **PASS** | HTTP 200 {'snapshot_id': 'snap-20261230T230309-6b3554c8', 'workspace': '/var/folders/p3/x7p07mq92sj34zb75hgp7gbm0000gn/T/fox-spend-ws-9uz7ev7p', 'success': True, 'rolled_back_at': '2026-12-30T23:03:09.871220+0 |
-| kill switch (dry-run default) | **PASS** | HTTP 200 mode=dry_run {'target': {'kind': 'run', 'run_id': '99209099-5db3-4eb2-9bab-2ba6345487c5'}, 'trigger': 'operator_api', 'mode': 'dry_run', 'started_at': '2026-12-30T23:03:09.880912+00:00', 'finis |
-| kill report recorded | **PASS** | HTTP 200 {'reports': [{'finished_at': '2026-12-30T23:03:09.881521+00:00', 'forensic': {'artifacts': ['20261230T230309.882Z-run-99209099-5db3-4eb2-9bab-2ba6345487c5.json' |
+| critic assessment recorded | **PASS** | count=18 |
+| pre-exec snapshot (dry-run backend) | **PASS** | HTTP 200 id=snap-20261231T002424-6b355457 mode=dry_run |
+| snapshot rollback | **PASS** | HTTP 200 {'snapshot_id': 'snap-20261231T002424-6b355457', 'workspace': '/var/folders/p3/x7p07mq92sj34zb75hgp7gbm0000gn/T/fox-spend-ws-s8brwz0o', 'success': True, 'rolled_back_at': '2026-12-31T00:24:24.014624+0 |
+| kill switch (dry-run default) | **PASS** | HTTP 200 mode=dry_run {'target': {'kind': 'run', 'run_id': 'cdd2f8b0-2592-4cdf-815a-2a92055e6be0'}, 'trigger': 'operator_api', 'mode': 'dry_run', 'started_at': '2026-12-31T00:24:24.021619+00:00', 'finis |
+| kill report recorded | **PASS** | HTTP 200 {'reports': [{'finished_at': '2026-12-31T00:24:24.021786+00:00', 'forensic': {'artifacts': ['20261231T002424.022Z-run-cdd2f8b0-2592-4cdf-815a-2a92055e6be0.json' |
 | hash-chain ledger verify after activity | **PASS** | HTTP 200 {'path': '/Users/harishgovardhandamodar/.local/share/fox/ledger/audit.jsonl', 'verified': True} |
-| ledger entries hash-chained | **PASS** | count=110 verified=True tip=2448f957d08404f4 |
+| ledger entries hash-chained | **PASS** | count=118 verified=True tip=d023ab206c9f9b2f |
 | encrypted memory query (fox-memoryd) | **PASS** | HTTP 200 {'fragments': [{'key': 'expense-policy-note', 'ns': 'spiffe://fox-os.local/spend-auditor', 'ts': 1798640882.626902, 'v': 1, 'value': 'team lunch limit $75 per person'}], 'spiffe_id': 'spiffe://fox-os. |
 | memory revoke requires confirm | **PASS** | HTTP 400 {'error': 'confirm=true required'} |
 
@@ -95,11 +95,11 @@ Runs created (latest suite run): approve-path `99209099-5db3-4eb2-9bab-2ba634548
 | plan events carry role+model metadata | **PASS** | sample='role=ExpenseExtractor model=llama3.1:8b' hitl='role=AnomalyReview model=-' |
 | no PII/prompt leakage in thinking events | **PASS** | leaks=[] maxlen=39 |
 | trigger event is Control plane (separation) | **PASS** | trigger_plane=control |
-| SSE execution stream carries thinking events | **PASS** | chunk0=['data: {"critic":null,"elapsed_seconds":0,"events":[{"kind":"trigger","message":"trigger Manual level L2 network lan_only","node_id":"trigger","plane":"control","run_id":"0208b637-8166-44bf-93f9-0d3a31e92545","ts":"2026-12-30T23:03:10.051074+00:00"},{"kind":"plan","message":"role= model=-","node_id":"read-receipt","plane":"thinking","run_id":"0208b637-8166-44bf-93f9-0d3a31e92545","ts":"2026-12-30T23:03:10.051077+00:00"},{"kind":"execute","message":"running","node_id":"read-receipt","plane":"action","run_id":"0208b637-8166-44bf-93f9-0d3a31e92545","ts":"2026-12-30T23:03:10.051179+00:00"} |
+| SSE execution stream carries thinking events | **PASS** | chunk0=['data: {"critic":null,"elapsed_seconds":0,"events":[{"kind":"trigger","message":"trigger Manual level L2 network lan_only","node_id":"trigger","plane":"control","run_id":"11aca3cc-2a36-4e88-8ede-697410441e70","ts":"2026-12-31T00:24:24.175544+00:00"},{"kind":"plan","message":"role= model=-","node_id":"read-receipt","plane":"thinking","run_id":"11aca3cc-2a36-4e88-8ede-697410441e70","ts":"2026-12-31T00:24:24.175547+00:00"},{"kind":"execute","message":"running","node_id":"read-receipt","plane":"action","run_id":"11aca3cc-2a36-4e88-8ede-697410441e70","ts":"2026-12-31T00:24:24.175640+00:00"} |
 | critic scores thinking content (real model) | **PASS** | HTTP 200 verdict=allow score=20 fail_closed=False |
 | agent-eval dashboard consumption exposes thinking_calls | **PASS** | thinking_calls=0 |
 | agent-eval live monitor stream responds | **PASS** | lines=['event: agent'] |
-| gold report contains no raw thinking/CoT fields | **PASS** | report=20261230230255-gold-e12726 leak_keys=[] |
+| gold report contains no raw thinking/CoT fields | **PASS** | report=20261231002407-gold-6913a4 leak_keys=[] |
 
 ## P8 Fox Lab
 
@@ -114,11 +114,18 @@ Runs created (latest suite run): approve-path `99209099-5db3-4eb2-9bab-2ba634548
 | 107-pattern catalog via proxy | **PASS** | HTTP 200 total=107 listed=107 |
 | council sessions list endpoint | **PASS** | HTTP 200 stored=2 |
 
+## P9 Constitution
+
+| Check | Result | Evidence |
+|---|---|---|
+| runner aborts on tripwire violation | **PASS** | status=denied events=['constitution_violation'] |
+| benign output completes under constitution | **PASS** | status=complete |
+
 ## P6 Report
 
 | Check | Result | Evidence |
 |---|---|---|
-| runs listed (A/B/C present) | **PASS** | total=65 A=99209099 B=bc30a319 C=d9786ff8 |
+| runs listed (A/B/C present) | **PASS** | total=71 A=cdd2f8b0 B=d9418658 C=d11f3042 |
 | metrics endpoint | **PASS** | HTTP 200 keys=['approvals_pending', 'approvals_total', 'eval_pass_pct_avg', 'eval_runs_total', 'events_total', 'findings_by_severity', 'findings_total', 'pentest_tasks_by_status'] |
 
 ## Findings
@@ -160,4 +167,4 @@ Bench packs/run/compare/gym-provision+execute, archive put/list/show/verify (HMA
 
 ## Verdict
 
-**64 PASS · 1 WARN · 0 FAIL** across 57 checks, reproduced over consecutive full-suite runs. Every spend-auditor phase, validation gate (now quality-enforcing), AOS safety feature, encrypted memory, agent-eval dashboard/gold path, Fox Lab backends, and the thinking plane pass live on macOS arm64/universal. The only remaining WARN is macOS platform scope (SPIRE/TPM dry-run drivers), plus documented dev-runner limitations (sandbox is the direct-shell fallback on macOS, council mesh runs via the council runner rather than the linear DAG runner).
+**66 PASS · 1 WARN · 0 FAIL** across 57 checks, reproduced over consecutive full-suite runs. Every spend-auditor phase, validation gate (now quality-enforcing), AOS safety feature, encrypted memory, agent-eval dashboard/gold path, Fox Lab backends, and the thinking plane pass live on macOS arm64/universal. The only remaining WARN is macOS platform scope (SPIRE/TPM dry-run drivers), plus documented dev-runner limitations (sandbox is the direct-shell fallback on macOS, council mesh runs via the council runner rather than the linear DAG runner).

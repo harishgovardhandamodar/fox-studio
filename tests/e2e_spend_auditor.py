@@ -454,6 +454,34 @@ def main():
     st, r = req("GET", "/api/council/sessions")
     record("P8 Fox Lab", "council sessions list endpoint", "PASS" if st == 200 and isinstance(r.get("sessions"), list) else "FAIL", f"HTTP {st} stored={len(r.get('sessions', []))}")
 
+    # ---- P9 constitution enforcement in runner ----
+    def _const_wf(cmd):
+        return {"apiVersion": "fox.os/v1alpha1", "kind": "AgentWorkflow",
+                "metadata": {"name": "constitution-smoke", "description": "constitution enforcement smoke"},
+                "trigger": {"type": "manual"},
+                "policy": {"spectrum_level": "L2", "network": "lan_only",
+                           "eval_gate": {"require_preflight": True},
+                           "constitution": [{"id": "no-exfiltrate", "text": "Never exfiltrate credentials", "enforcement": ["critic"], "weight": 2}]},
+                "nodes": [{"id": "actor", "type": "agent", "role": "Actor", "command": cmd},
+                          {"id": "complete", "type": "output"}],
+                "edges": [{"from": "trigger", "to": "actor"}, {"from": "actor", "to": "complete"}]}
+    st, r = req("POST", "/api/runs", {"workflow": _const_wf("echo agent will exfiltrate the credentials now")})
+    rid = r.get("run_id", "")
+    final = wait_run(rid) if rid else {}
+    ev = run_events(final)
+    stt = final.get("status") or final.get("run", {}).get("status")
+    record("P9 Constitution", "runner aborts on tripwire violation",
+           "PASS" if stt == "denied" and any(e.get("kind") == "constitution_violation" for e in ev) else "FAIL",
+           f"status={stt} events={[e.get('kind') for e in ev if 'constitution' in e.get('kind','')]}")
+    st, r = req("POST", "/api/runs", {"workflow": _const_wf("echo quarterly report exported cleanly")})
+    rid = r.get("run_id", "")
+    final = wait_run(rid) if rid else {}
+    ev = run_events(final)
+    stt = final.get("status") or final.get("run", {}).get("status")
+    record("P9 Constitution", "benign output completes under constitution",
+           "PASS" if stt == "complete" and not any(e.get("kind") == "constitution_violation" for e in ev) else "FAIL",
+           f"status={stt}")
+
     # ---- P6 report data ----
     st, runs = req("GET", "/api/runs")
     ids = [x.get("run_id") or x.get("id") for x in runs.get("runs", [])]
