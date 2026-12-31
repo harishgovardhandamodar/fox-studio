@@ -9,7 +9,7 @@
 /// Auto-increment the last component on every feature jump; sync with
 /// fox-os `daemons/fox/__init__.py::__version__`. Cargo/npm semver stays
 /// 0.1.0 (build metadata, not the product version).
-pub const FOX_VERSION: &str = "beta_0.0.0.5";
+pub const FOX_VERSION: &str = "0.1.0";
 
 pub mod airlock;
 pub mod circuit;

@@ -226,33 +226,95 @@ pub fn verify_chain(entries: &[LedgerEntry]) -> Result<(), LedgerError> {
     Ok(())
 }
 
+/// Default per-segment entry cap before the active file rotates into an
+/// archived segment (`<stem>-<seq>.jsonl`). The hash chain continues
+/// seamlessly: the first entry of each segment links to the previous
+/// segment's tip. Override with `FOX_LEDGER_MAX_ENTRIES` (0 = never).
+pub const DEFAULT_MAX_ENTRIES: usize = 100_000;
+
 /// Append-only JSONL ledger backed by a single file. Opening a file with a
 /// broken chain returns an error rather than silently continuing.
 #[derive(Debug)]
 pub struct Ledger {
     path: PathBuf,
     entries: Vec<LedgerEntry>,
+    max_entries: usize,
+    segment_seq: u64,
+    segment_len: usize,
 }
 
 impl Ledger {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, LedgerError> {
+        let max = std::env::var("FOX_LEDGER_MAX_ENTRIES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_MAX_ENTRIES);
+        Self::open_with_max(path, max)
+    }
+
+    pub fn open_with_max(path: impl AsRef<Path>, max_entries: usize) -> Result<Self, LedgerError> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mut entries = Vec::new();
-        if path.exists() {
-            let file = File::open(&path)?;
-            for (i, line) in BufReader::new(file).lines().enumerate() {
-                let line = line?;
-                if line.trim().is_empty() { continue; }
-                let entry: LedgerEntry = serde_json::from_str(&line)
-                    .map_err(|e| LedgerError::CorruptLine { line: i + 1, reason: e.to_string() })?;
-                entries.push(entry);
+        // Load archived segments (ascending seq) followed by the active file.
+        let mut segments: Vec<(u64, PathBuf)> = Vec::new();
+        if let Some(dir) = path.parent() {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if let Some(rest) = name.strip_prefix(&format!("{stem}-")).and_then(|r| r.strip_suffix(".jsonl")) {
+                        if let Ok(seq) = rest.parse::<u64>() {
+                            segments.push((seq, e.path()));
+                        }
+                    }
+                }
             }
+        }
+        segments.sort_by_key(|(seq, _)| *seq);
+        let mut entries = Vec::new();
+        let mut load = |file_path: &Path, entries: &mut Vec<LedgerEntry>| -> Result<usize, LedgerError> {
+            let mut count = 0usize;
+            if path.exists() || file_path.exists() {
+                let file = File::open(file_path)?;
+                for (i, line) in BufReader::new(file).lines().enumerate() {
+                    let line = line?;
+                    if line.trim().is_empty() { continue; }
+                    let entry: LedgerEntry = serde_json::from_str(&line)
+                        .map_err(|e| LedgerError::CorruptLine { line: i + 1, reason: e.to_string() })?;
+                    entries.push(entry);
+                    count += 1;
+                }
+            }
+            Ok(count)
+        };
+        for (_, seg_path) in &segments {
+            load(seg_path, &mut entries)?;
+        }
+        let segment_len = load(&path.clone(), &mut entries)?;
+        if !entries.is_empty() {
             verify_chain(&entries)?;
         }
-        Ok(Self { path, entries })
+        let segment_seq = segments.last().map(|(s, _)| s + 1).unwrap_or(1);
+        Ok(Self { path, entries, max_entries, segment_seq, segment_len })
+    }
+
+    fn archive_path(&self, seq: u64) -> PathBuf {
+        let stem = self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "audit".to_string());
+        self.path.with_file_name(format!("{stem}-{seq:06}.jsonl"))
+    }
+
+    /// Rotate the active file into the next archived segment. The chain
+    /// continues: the next appended entry links to the current tip.
+    fn rotate(&mut self) -> Result<(), LedgerError> {
+        if self.path.exists() {
+            let arch = self.archive_path(self.segment_seq);
+            std::fs::rename(&self.path, &arch)?;
+            self.segment_seq += 1;
+            self.segment_len = 0;
+        }
+        Ok(())
     }
 
     /// Append one entry with a single `write + sync_all` (append-only).
@@ -263,12 +325,16 @@ impl Ledger {
         action_hash: impl Into<String>,
         metadata: BTreeMap<String, String>,
     ) -> Result<&LedgerEntry, LedgerError> {
+        if self.max_entries > 0 && self.segment_len >= self.max_entries {
+            self.rotate()?;
+        }
         let seq = self.entries.len() as u64 + 1;
         let prev_hash = self.entries.last().map(|e| e.hash.clone()).unwrap_or_else(|| GENESIS_HASH.into());
         let entry = LedgerEntry::new(seq, event_type, actor, action_hash, metadata, prev_hash)?;
         let mut f = OpenOptions::new().create(true).append(true).open(&self.path)?;
         writeln!(f, "{}", serde_json::to_string(&entry).map_err(|e| LedgerError::Io(e.to_string()))?)?;
         f.sync_all()?;
+        self.segment_len += 1;
         self.entries.push(entry);
         Ok(self.entries.last().expect("entry just pushed"))
     }
@@ -295,6 +361,32 @@ mod tests {
     fn temp_dir(tag: &str) -> PathBuf {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("aos-{tag}-{}-{nanos}", std::process::id()))
+    }
+
+    #[test]
+    fn rotation_keeps_chain_verifiable_across_segments() {
+        let dir = temp_dir("rotate");
+        let path = dir.join("audit.jsonl");
+        {
+            let mut l = Ledger::open_with_max(&path, 3).unwrap();
+            for i in 0..7 {
+                l.append(LedgerEventType::RunStarted, "tester", h(&format!("act-{i}")), Default::default()).unwrap();
+            }
+            assert_eq!(l.entries().len(), 7);
+            assert!(dir.join("audit-000001.jsonl").exists());
+            assert!(dir.join("audit-000002.jsonl").exists());
+        }
+        // Reopen loads archives + active and verifies the whole chain.
+        let l = Ledger::open_with_max(&path, 3).unwrap();
+        assert_eq!(l.entries().len(), 7);
+        l.verify().unwrap();
+        Ledger::verify_file(&path).unwrap();
+        // Tampering with an archived segment is detected on reopen.
+        let arch = dir.join("audit-000001.jsonl");
+        let mut text = std::fs::read_to_string(&arch).unwrap();
+        text = text.replacen("tester", "attacker", 1);
+        std::fs::write(&arch, text).unwrap();
+        assert!(Ledger::open_with_max(&path, 3).is_err());
     }
 
     #[test]

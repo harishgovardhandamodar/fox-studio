@@ -85,6 +85,16 @@ if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" && -f "$HOME/.local/share/fox-studio/u
   echo "Updater signing: using local key ~/.local/share/fox-studio/updater.key"
 fi
 
+# No signing key anywhere (e.g. CI without secrets): disable updater
+# artifact creation for this build instead of failing post-bundle.
+# The app still builds (ad-hoc signed); signed updates resume once
+# TAURI_SIGNING_PRIVATE_KEY is configured.
+TAURI_CONFIG_ARGS=()
+if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+  echo "Updater signing: NO key configured - building without signed updater artifacts"
+  TAURI_CONFIG_ARGS=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+fi
+
 cd "$UI_DIR"
 npm ci --no-audit --no-fund
 
@@ -116,7 +126,7 @@ fi
 
 # bundle.active, targets, icon, and minimumSystemVersion come from
 # tauri.macos.conf.json (merged automatically on macOS).
-npx tauri build "${TAURI_TARGET_ARGS[@]}"
+npx tauri build "${TAURI_TARGET_ARGS[@]}" "${TAURI_CONFIG_ARGS[@]}"
 
 # Workspace builds land in $ROOT/target (fox-ui/src-tauri is a member of
 # the root workspace); look there and in the per-package dir just in case.

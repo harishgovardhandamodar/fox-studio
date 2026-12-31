@@ -165,13 +165,12 @@ are the ones it exists for.
 
 Local builds are ad-hoc signed by default. `scripts/sign-and-notarize.sh`
 wraps the steps below (no-op with instructions when
-`APPLE_SIGNING_IDENTITY` is unset). CI's `release` job (tag `v*`) builds a
-universal binary, runs that script when the `APPLE_SIGNING_IDENTITY` /
-`NOTARY_KEYCHAIN_PROFILE` secrets are configured, and drafts a GitHub
-release — without secrets it ships ad-hoc signed. The Tauri updater
-plugin is intentionally **not** wired up yet: it needs a signing keypair
-(`cargo tauri signer generate`) generated and held by the maintainer plus a
-published update endpoint; until then updates are manual (.dmg reinstall).
+`APPLE_SIGNING_IDENTITY` is unset). CI's `release` job (tags `v*` or
+`Beta_*`) builds a universal binary, runs that script when the
+`APPLE_SIGNING_IDENTITY` / `NOTARY_KEYCHAIN_PROFILE` secrets are
+configured, and drafts a GitHub release — without secrets it ships
+ad-hoc signed (the build script disables signed updater artifacts when
+no updater key is configured instead of failing).
 For distribution outside Xcode:
 
 1. Set `bundle.macOS.signingIdentity` in `fox-ui/src-tauri/tauri.macos.conf.json`
@@ -194,6 +193,23 @@ that file's contents as the `TAURI_SIGNING_PRIVATE_KEY` repo secret
 `.app.tar.gz` artifacts + `latest.json` for the updater. Until a tagged
 release is published with those artifacts, “Check for updates” simply
 reports no update available.
+
+**Release checklist:**
+
+1. Bump `version` in `fox-ui/src-tauri/tauri.conf.json`, `fox-ui/package.json`,
+   and workspace `Cargo.toml` to the same value.
+2. `git tag v0.1.0 && git push origin v0.1.0` — CI `release` job builds the
+   universal binary and drafts a GitHub release.
+3. Publish the draft in the GitHub web UI (the updater endpoint
+   `releases/latest/download/latest.json` resolves only once published).
+4. Optional but recommended: add repo secrets via *Settings → Secrets and
+   variables → Actions* — `TAURI_SIGNING_PRIVATE_KEY` (contents of your local
+   updater key), `APPLE_CERTIFICATE_P12` (base64), `APPLE_CERTIFICATE_PASSWORD`,
+   `APPLE_SIGNING_IDENTITY`, `NOTARY_KEYCHAIN_PROFILE`. Without them releases
+   ship ad-hoc signed with no updater artifacts (build still succeeds).
+5. Code-required secrets cannot be set from a machine without `gh` CLI or
+   browser access — that step is manual by necessity, not oversight. The
+   generated updater keypair itself never enters the repo.
 
 An Intel Mac can also cross-compile the arm64 target with
 `--target aarch64-apple-darwin` because Apple's SDK is universal, but building
