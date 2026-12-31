@@ -1,15 +1,19 @@
 # Test Report — Corporate Spend Auditor (`hello-world-spend-auditor`)
 
-- **Generated:** 2026-12-31T00:24:27.086889+00:00 (initial run; updated after airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, and P0–P2 hardening — suite re-run green, see Findings)
+- **Generated:** 2026-12-31T17:37:51Z (latest full run; earlier history: initial run, airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, P0–P2 hardening, then P10 hardening — suite re-run green, see Findings)
 - **Target:** local `fox-agentd` at `http://127.0.0.1:5171` (launchd services `os.fox.agentd`/`os.fox.evaldash`, macOS arm64, universal app)
-- **Fox Studio version:** beta_0.0.0.5 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
-- **Method:** black-box HTTP test harness (57 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
+- **Fox Studio version:** 0.1.0 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
+- **Method:** black-box HTTP test harness (82 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
 
-## Summary: 66 PASS · 1 WARN · 0 FAIL (67 checks)
+## Summary: 81 PASS · 1 WARN · 0 FAIL (82 checks)
 
-Workflow phases exercised: `trigger → read-receipt → airlock-sanitize → llm-extract → policy-check → hitl-flag (> $500) / log-safe (≤ $500) → log-safe → complete`, plus thinking-plane checks (P7).
+Workflow phases exercised: `trigger → read-receipt → airlock-sanitize → llm-extract → policy-check → hitl-flag (> $500) / log-safe (≤ $500) → log-safe → complete`, plus thinking-plane checks (P7) and hardening checks (P10, below).
 
-Runs created (latest suite run): approve-path `cdd2f8b0-2592-4cdf-815a-2a92055e6be0`, deny-path `d9418658-64ce-4bb5-b755-f2d2e41f5497`, SSE-path `d11f3042-737e-4141-a0d6-26bf74b3b5e5`, thinking-path `11aca3cc-2a36-4e88-8ede-697410441e70`.
+Runs created (latest suite run): approve-path `e2b5ee00-081f-4719-aa20-54d0f614f177`, deny-path `03e36777-12ed-45ed-8bb4-6f57d4419607`, SSE-path `ac525fc7-ab1b-4ec6-abf0-51a2fb4c33b4`, thinking-path `de7bf00b-808a-4a04-ac1c-ef679a91f728`.
+
+### P10 Hardening (added after the deep-analysis fixes)
+
+All PASS in the latest run: loop detector fires on identical outputs ×3 across nodes (`circuit_loop_detected` → denied); critic returns a real non-fail-closed hard verdict (score 90, `fail_closed=false` — the earlier “score 100” was `num_predict=80` JSON truncation, now 300); global breaker gates run starts (503 `circuit breaker open for global scope`); probe breaker opens after 3 consecutive violations, `half_open` surfaces via the list endpoint past the 120s cooldown, and two clean trial runs close it; council async mode returns 202 + job_id and cooperative cancel settles at a seat boundary; lab bridges smoke green (data search, meter usage, scheduler residency exclusion, registry versions, obs trace+cost, forge curate). The suite resets global/workflow breakers at P7/P9/P10 boundaries because P5's critic/wallet abuse legitimately opens the global breaker, which now gates run starts. Per-check evidence: `$TMPDIR/spend_results.json` from the run.
 
 ## P0 Environment
 
