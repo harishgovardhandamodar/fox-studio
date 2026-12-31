@@ -121,6 +121,10 @@ AOS \u2192 Circuit Breakers tab \u2014 live breaker states with operator reset:
 
 ![Circuit Breakers \u2014 AOS Tab](docs/screenshots/breakers-aos.png)
 
+Help tab — the GitBook manual (docs/gitbook/) rendered in-app via fox-agentd (chapter sidebar, internal links, embedded diagrams):
+
+![Help Tab — GitBook Rendered In-App](docs/screenshots/help.png)
+
 ## Samples
 
 Host (control plane dry-run by default):
