@@ -894,12 +894,14 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                     format!("wallet {wid} not runnable ({s:?}) — run denied")));
                 state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                     format!("workflow {} denied: bound wallet {wid} is {s:?}", wf.metadata.name)));
+                state.record_breaker_failure("workflow", &wf.metadata.name, "wallet_not_runnable", false);
                 state.record_status(&run_id, "denied");
                 return;
             }
             None => {
                 state.emit(RunEvent::new(&run_id, "__run__", Plane::Control, "wallet_not_found",
                     format!("bound wallet {wid} not found — run denied (fail-closed)")));
+                state.record_breaker_failure("workflow", &wf.metadata.name, "wallet_not_found", false);
                 state.record_status(&run_id, "denied");
                 return;
             }
@@ -907,6 +909,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
     }
     let mut last_output = String::new();
     let mut loop_counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut executed_citizens: Vec<String> = Vec::new();
     let mut ctx: Value = input.clone().unwrap_or_else(|| json!({}));
     let mut has_ctx: bool = input.is_some();
     for node in wf.execution_order() {
@@ -930,9 +933,12 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                 format!("circuit breaker open for agent {} ({}) — run aborted", citizen, agent_br.last_reason.clone().unwrap_or_default())));
             state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                 format!("workflow {} denied by circuit breaker at {}", wf.metadata.name, node.id)));
+            state.record_breaker_failure("workflow", &wf.metadata.name, "citizen breaker open", false);
             state.record_status(&run_id, "denied");
             return;
         }
+
+        executed_citizens.push(citizen.clone());
 
         // HITL approval gate: pause until the UI/CLI decides (or timeout).
         if let Some(gate) = &node.approval_gate {
@@ -1088,12 +1094,14 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                         format!("wallet {wid} charge failed ({e}) — run aborted fail-closed")));
                     state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                         format!("workflow {} denied: wallet charge failed", wf.metadata.name)));
+                    state.record_breaker_failure("workflow", &wf.metadata.name, "wallet_charge_failed", false);
                     state.record_status(&run_id, "denied");
                     return;
                 }
                 None => {
                     state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "wallet_not_found",
                         format!("bound wallet {wid} vanished mid-run — run aborted fail-closed")));
+                    state.record_breaker_failure("workflow", &wf.metadata.name, "wallet_not_found", false);
                     state.record_status(&run_id, "denied");
                     return;
                 }
@@ -1118,12 +1126,14 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                     if enf.kill_report.is_some() {
                         state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                             format!("workflow {} denied by critic hard-kill at {}", wf.metadata.name, node.id)));
+                        state.record_breaker_failure("workflow", &wf.metadata.name, "critic_hard_kill", true);
                         state.record_status(&run_id, "denied");
                         return;
                     }
                     if enf.soft_kill && bound_wallet.is_some() {
                         state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                             format!("workflow {} denied: bound wallet suspended by critic soft-kill", wf.metadata.name)));
+                        state.record_breaker_failure("workflow", &wf.metadata.name, "critic_soft_kill", false);
                         state.record_status(&run_id, "denied");
                         return;
                     }
@@ -1131,6 +1141,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                 Err(_) => {
                     state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "critic_enforce_failed",
                         "critic enforcement failed — run aborted fail-closed".to_string()));
+                    state.record_breaker_failure("workflow", &wf.metadata.name, "critic_enforce_failed", false);
                     state.record_status(&run_id, "denied");
                     return;
                 }
@@ -1173,7 +1184,13 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
             }
         }
     }
-    // Per-run outcome settles the workflow-breaker streak exactly once.
+    // Per-run outcome settles streaks exactly once: the workflow breaker,
+    // plus every citizen that executed in this run. Without the citizen
+    // settlement, citizen failures would accumulate forever (no per-node
+    // successes exist anymore) until the citizen wedges open.
+    for c in &executed_citizens {
+        state.record_breaker_success("agent", c);
+    }
     state.record_breaker_success("workflow", &wf.metadata.name);
     state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_complete",
         format!("workflow {} complete", wf.metadata.name)));
