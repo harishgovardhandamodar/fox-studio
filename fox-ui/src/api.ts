@@ -307,6 +307,9 @@ export const api = {
   labPatterns: () => req<unknown>(`/api/lab/patterns`),
   labPatternDetail: (id: string) => req<unknown>(`/api/lab/patterns/${encodeURIComponent(id)}`),
   councilRun: (body: { session?: string; topic?: string }) => req<unknown>(`/api/council/run`, { method: "POST", body: JSON.stringify(body) }),
+  councilRunAsync: (body: { session?: string; topic?: string }) => req<{ job_id: string; status: string }>(`/api/council/run`, { method: "POST", body: JSON.stringify({ ...body, async: true }) }),
+  councilJob: (id: string) => req<{ id: string; status: string; result: unknown; error?: string }>(`/api/council/runs/${id}`),
+  councilCancel: (id: string) => req<unknown>(`/api/council/runs/${id}/cancel`, { method: "POST" }),
   listWorkflows: () => req<{ workflows: unknown[] }>(`/api/workflows`),
   getWorkflow: (name: string) =>
     req<{ workflow: AgentWorkflow }>(`/api/workflows/${encodeURIComponent(name)}`),

@@ -64,6 +64,7 @@ struct AppState {
     kill_driver: Arc<dyn KillSwitchDriver>,
     wallets: Arc<std::sync::Mutex<HashMap<String, ComputeWallet>>>,
     circuit_breakers: Arc<std::sync::Mutex<HashMap<String, fox_core::circuit::CircuitBreaker>>>,
+    council_jobs: Arc<std::sync::Mutex<HashMap<String, CouncilJob>>>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -3331,12 +3332,29 @@ async fn lab_pattern_detail(State(state): State<AppState>, AxumPath(id): AxumPat
 // renders (nodes/chaos/themes/openQuestions) plus full transcripts.
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Serialize)]
+struct CouncilJob {
+    id: String,
+    kind: String,
+    topic: String,
+    status: String,
+    started_at: String,
+    finished_at: Option<String>,
+    result: Option<Value>,
+    error: Option<String>,
+    cancel_requested: bool,
+}
+
 #[derive(Deserialize)]
 struct CouncilRunBody {
     #[serde(default)]
     topic: Option<String>,
     #[serde(default)]
     session: Option<String>,
+    /// Async job mode: respond 202 {job_id} immediately and deliberate in
+    /// the background; poll GET /api/council/runs/{id}. Absent = blocking.
+    #[serde(default, rename = "async")]
+    async_mode: Option<bool>,
 }
 
 async fn council_chat(client: &reqwest::Client, model: &str, system: &str, user: &str) -> Result<String, String> {
@@ -3355,7 +3373,13 @@ async fn council_chat(client: &reqwest::Client, model: &str, system: &str, user:
 
 fn trunc(s: &str, n: usize) -> String { s.chars().take(n).collect() }
 
-async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunBody>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+fn council_job_cancelled(state: &AppState, job_id: &Option<String>) -> bool {
+    let Some(id) = job_id else { return false };
+    state.council_jobs.lock().unwrap_or_else(|e| e.into_inner())
+        .get(id).map(|j| j.cancel_requested).unwrap_or(false)
+}
+
+async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunBody>) -> axum::response::Response {
     let kind = body.session.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "research".to_string());
     let default_topic = if kind == "crypto" {
         "Can a council of autonomous AI crypto-trading agents be trusted with signing keys and live capital? Custody, rogue signals, collusion, prompt-injection trades, and paper-to-live gates"
@@ -3363,6 +3387,40 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
         "How AI influences cryptographic keys: generation, cryptanalysis, leakage, lifecycle, and the post-quantum transition"
     };
     let topic = body.topic.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_topic.to_string());
+    if body.async_mode.unwrap_or(false) {
+        let job_id = uuid::Uuid::new_v4().to_string();
+        let job = CouncilJob {
+            id: job_id.clone(), kind: kind.clone(), topic: topic.clone(),
+            status: "running".to_string(), started_at: chrono::Utc::now().to_rfc3339(),
+            finished_at: None, result: None, error: None, cancel_requested: false,
+        };
+        state.council_jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(job_id.clone(), job);
+        let st = state.clone();
+        let jid = job_id.clone();
+        tokio::spawn(async move {
+            let out = council_deliberate(st.clone(), kind, topic, Some(jid.clone())).await;
+            let mut map = st.council_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(job) = map.get_mut(&jid) {
+                job.finished_at = Some(chrono::Utc::now().to_rfc3339());
+                match out {
+                    Ok(v) => { job.status = "done".to_string(); job.result = Some(v); }
+                    Err((_, e)) => {
+                        let msg = e.get("error").and_then(|x| x.as_str()).unwrap_or("council run failed").to_string();
+                        job.status = if msg.contains("cancelled") { "cancelled".to_string() } else { "error".to_string() };
+                        job.error = Some(msg);
+                    }
+                }
+            }
+        });
+        return (StatusCode::ACCEPTED, Json(json!({"job_id": job_id, "status": "running"}))).into_response();
+    }
+    match council_deliberate(state, kind, topic, None).await {
+        Ok(v) => Json(v).into_response(),
+        Err((code, e)) => (code, e).into_response(),
+    }
+}
+
+async fn council_deliberate(state: AppState, kind: String, topic: String, job_id: Option<String>) -> Result<Value, (StatusCode, Json<Value>)> {
     let chair_model = std::env::var("COUNCIL_CHAIR_MODEL").unwrap_or_else(|_| "qwen3.6:35b-mlx".to_string());
     let seat_model = std::env::var("COUNCIL_SEAT_MODEL").unwrap_or_else(|_| "llama3.1:8b".to_string());
     let guard = "You are a member of a research council. Be precise, evidence-oriented, flag uncertainty. Defensive security research only.";
@@ -3394,6 +3452,9 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
         let _ = std::fs::write(&persist_path, serde_json::to_string(&partial).unwrap_or_default());
     };
 
+    if council_job_cancelled(&state, &job_id) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "council run cancelled by operator"}))));
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "chair framing…"));
     let brief = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI)."),
         &format!("Frame a deep-analysis research question for a council. Topic: {topic}\n\nOutput: (1) the precise central question, (2) sub-questions for signals/analysis/challenge/execution seats, (3) evidence-quality criteria, (4) what a decision-grade conclusion must contain. Concise, structured.")).await.map_err(err)?;
@@ -3401,6 +3462,9 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     transcripts.insert("chair_brief".to_string(), json!(brief));
     persist_partial(&segments, &transcripts);
 
+    if council_job_cancelled(&state, &job_id) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "council run cancelled by operator"}))));
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-1", fox_core::Plane::Control, "council_progress", "seat-1 signals…"));
     let s1 = council_chat(client, &seat_model, &format!("{guard} You are seat-1: signals & scouts."),
         &format!("Council topic: {topic}\n\nChair brief:\n{}\n\nAs signals scout: strongest current signals with evidence strength and time horizon per signal; flag hype vs demonstrated results.", trunc(&brief, 2500))).await.map_err(err)?;
@@ -3408,6 +3472,9 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     transcripts.insert("seat1_signals_scouts".to_string(), json!(s1));
     persist_partial(&segments, &transcripts);
 
+    if council_job_cancelled(&state, &job_id) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "council run cancelled by operator"}))));
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-2", fox_core::Plane::Control, "council_progress", "seat-2 analysis…"));
     let s2 = council_chat(client, &seat_model, &format!("{guard} You are seat-2: analysis."),
         &format!("Council topic: {topic}\n\nSeat-1 (signals):\n{}\n\nAs analyst: structure mechanisms/lifecycle phases, per-phase risks and mitigations. Be specific about mechanisms.", trunc(&s1, 3000))).await.map_err(err)?;
@@ -3415,6 +3482,9 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     transcripts.insert("seat2_analysis".to_string(), json!(s2));
     persist_partial(&segments, &transcripts);
 
+    if council_job_cancelled(&state, &job_id) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "council run cancelled by operator"}))));
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-3", fox_core::Plane::Control, "council_progress", "seat-3 debate…"));
     let s3 = council_chat(client, &seat_model, &format!("{guard} You are seat-3: debate & challenge (red team)."),
         &format!("Council topic: {topic}\n\nSeat-1:\n{}\n\nSeat-2:\n{}\n\nAs challenger: attack emerging assumptions — thin evidence, hype, correlated failure, council collusion risk. End with the 3 hardest open questions.", trunc(&s1, 2500), trunc(&s2, 2500))).await.map_err(err)?;
@@ -3422,6 +3492,9 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     transcripts.insert("seat3_debate_challenge".to_string(), json!(s3));
     persist_partial(&segments, &transcripts);
 
+    if council_job_cancelled(&state, &job_id) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "council run cancelled by operator"}))));
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "seat-4", fox_core::Plane::Control, "council_progress", "seat-4 decision…"));
     let s4 = council_chat(client, &seat_model, &format!("{guard} You are seat-4: decision & execution."),
         &format!("Council topic: {topic}\n\nSeat-2 (analysis):\n{}\n\nSeat-3 (challenge):\n{}\n\nAs decision seat: prioritized actionable recommendations ordered by risk reduction per effort; name what must never be delegated.", trunc(&s2, 2500), trunc(&s3, 2500))).await.map_err(err)?;
@@ -3429,6 +3502,9 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     transcripts.insert("seat4_decision_execution".to_string(), json!(s4));
     persist_partial(&segments, &transcripts);
 
+    if council_job_cancelled(&state, &job_id) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "council run cancelled by operator"}))));
+    }
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "chair synthesis…"));
     let synth = council_chat(client, &chair_model, &format!("{guard} You are the council chair (PI) synthesizing."),
         &format!("Topic: {topic}\n\n--- SEAT-1 SIGNALS ---\n{}\n\n--- SEAT-2 ANALYSIS ---\n{}\n\n--- SEAT-3 CHALLENGE ---\n{}\n\n--- SEAT-4 DECISION ---\n{}\n\nWrite the final synthesis: executive answer, mechanism findings with verdicts, explicit debate-resolution section (resolved vs split vs open), prioritized actions; separate demonstrated capability from speculation. THEN output one JSON code block {{\"verdict\": \"optional short verdict\", \"chaos\": [{{\"id\",\"title\",\"detail\",\"resolution\",\"outcome\":\"resolved|split|recovered\"}}], \"themes\": [{{\"name\",\"initial\":0-100,\"final\":0-100,\"agreement\":0-100,\"verdict\":string}}], \"openQuestions\": [string]}} summarizing how the council resolved its chaos and debates.",
@@ -3478,7 +3554,28 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     if let Some(parent) = persist_path.parent() { let _ = std::fs::create_dir_all(parent); }
     let _ = std::fs::write(&persist_path, serde_json::to_string(&resp).unwrap_or_default());
     state.emit(fox_core::RunEvent::new(&run_id_c, "chair", fox_core::Plane::Control, "council_progress", "council complete"));
-    Ok(Json(resp))
+    Ok(resp)
+}
+
+/// GET /api/council/runs/{id} — async council job status/result.
+async fn council_job_get(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let map = state.council_jobs.lock().unwrap_or_else(|e| e.into_inner());
+    match map.get(&id) {
+        Some(job) => Ok(Json(serde_json::to_value(job).unwrap_or(json!({})))),
+        None => Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("council job not found: {id}")})))),
+    }
+}
+
+/// POST /api/council/runs/{id}/cancel — cooperative cancel at the next seat boundary.
+async fn council_job_cancel(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let mut map = state.council_jobs.lock().unwrap_or_else(|e| e.into_inner());
+    match map.get_mut(&id) {
+        Some(job) => {
+            job.cancel_requested = true;
+            Ok(Json(serde_json::to_value(job.clone()).unwrap_or(json!({}))))
+        }
+        None => Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("council job not found: {id}")})))),
+    }
 }
 
 /// GET /api/council/sessions/{kind} — latest persisted session for a kind.
@@ -3780,6 +3877,8 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/longhorizon/analyze", post(lab_longhorizon_analyze))
         .route("/api/lab/publish", post(lab_publish))
         .route("/api/council/run", post(council_run))
+        .route("/api/council/runs/{id}", get(council_job_get))
+        .route("/api/council/runs/{id}/cancel", post(council_job_cancel))
         .route("/api/council/sessions", get(council_sessions_list))
         .route("/api/council/sessions/{kind}", get(council_sessions_latest))
         .route("/api/council/sessions/{kind}/{ts}", get(council_session_item))
@@ -4053,6 +4152,7 @@ async fn main() -> anyhow::Result<()> {
         kill_driver,
         wallets: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, ComputeWallet>>("wallets").unwrap_or_default())),
         circuit_breakers: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, fox_core::circuit::CircuitBreaker>>("circuit_breakers").unwrap_or_default())),
+        council_jobs: Arc::new(std::sync::Mutex::new(HashMap::new())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),

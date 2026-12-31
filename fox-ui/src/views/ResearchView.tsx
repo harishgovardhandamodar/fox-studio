@@ -293,21 +293,27 @@ function CouncilDeliberation() {
 
   const runCouncil = async () => {
     abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
     setRunningCouncil(true); setRunErr(""); setCouncilProgress("");
     try {
-      const tok = localStorage.getItem("fox.token");
-      const resp = await fetch(`${API_BASE}/api/council/run`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
-        body: JSON.stringify({ session: sessionKey, topic: runTopic.trim() || undefined }),
-        signal: ac.signal,
-      });
-      if (!resp.ok) throw new Error(`${resp.status} council run failed`);
-      const r = (await resp.json()) as CouncilSessionData;
-      setLiveSessions((m) => ({ ...m, [sessionKey]: r }));
-      setSel("chair-brief");
+      // Async job: the server deliberates in the background (202 + job_id)
+      // while SSE streams seat progress; poll the job until it settles.
+      // Cancel (below) now asks the server to stop at the next seat.
+      const started = await api.councilRunAsync({ session: sessionKey, topic: runTopic.trim() || undefined });
+      const jobId = started.job_id;
+      abortRef.current = { abort: () => { void api.councilCancel(jobId).catch(() => {}); } } as unknown as AbortController;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const job = await api.councilJob(jobId);
+        if (job.status === "done") {
+          setLiveSessions((m) => ({ ...m, [sessionKey]: job.result as CouncilSessionData }));
+          setSel("chair-brief");
+          break;
+        }
+        if (job.status === "cancelled") {
+          const e = new Error("council run cancelled"); e.name = "AbortError"; throw e;
+        }
+        if (job.status === "error") throw new Error(job.error ?? "council run failed");
+      }
     } catch (e) {
       if ((e as Error).name !== "AbortError") setRunErr(`council run failed — ${String(e)}`);
       else setRunErr("council run cancelled");
