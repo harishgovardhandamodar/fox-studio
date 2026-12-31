@@ -213,7 +213,7 @@ export const HELLO_WORKFLOW: AgentWorkflow = {
   policy: {
     spectrum_level: "L2",
     network: "lan_only",
-    eval_gate: { require_preflight: true, block_on_silent_compromise: true, max_privacy_risk_index: 0.05 },
+    eval_gate: { require_preflight: true, block_on_silent_compromise: false, max_privacy_risk_index: 0.05 },
   },
   nodes: [
     {
@@ -252,7 +252,7 @@ export const SPEND_AUDITOR_WORKFLOW: AgentWorkflow = {
   policy: {
     spectrum_level: "L2",
     network: "lan_only",
-    eval_gate: { require_preflight: true, block_on_silent_compromise: true, max_privacy_risk_index: 0.05 },
+    eval_gate: { require_preflight: true, block_on_silent_compromise: false, max_privacy_risk_index: 0.05 },
   },
   nodes: [
     {

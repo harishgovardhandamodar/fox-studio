@@ -66,6 +66,7 @@ struct AppState {
     circuit_breakers: Arc<std::sync::Mutex<HashMap<String, fox_core::circuit::CircuitBreaker>>>,
     council_jobs: Arc<std::sync::Mutex<HashMap<String, CouncilJob>>>,
     preflight_cache: Arc<std::sync::Mutex<HashMap<String, (bool, i64, Value)>>>,
+    preflight_inflight: Arc<std::sync::Mutex<HashSet<String>>>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -856,12 +857,19 @@ fn preflight_gate(state: &AppState, wf: &AgentWorkflow) -> Result<(), Value> {
         Some((true, _)) => Ok(()),
         Some((false, verdict)) => Err(verdict),
         None => {
-            let st = state.clone();
-            let lvl = level.clone();
-            tokio::spawn(async move {
-                let v = run_preflight(lvl.clone(), Some(gate.clone())).await;
-                cache_preflight_verdict(&st, preflight_cache_key(&lvl, &Some(gate)), &v);
-            });
+            // Single-flight: only the first cache miss spawns the gold run.
+            let should_spawn = state.preflight_inflight
+                .lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone());
+            if should_spawn {
+                let st = state.clone();
+                let lvl = level.clone();
+                let spawn_key = key.clone();
+                tokio::spawn(async move {
+                    let v = run_preflight(lvl.clone(), Some(gate.clone())).await;
+                    cache_preflight_verdict(&st, spawn_key.clone(), &v);
+                    let _ = st.preflight_inflight.lock().unwrap_or_else(|e| e.into_inner()).remove(&spawn_key);
+                });
+            }
             Ok(())
         }
     }
@@ -4503,6 +4511,7 @@ async fn main() -> anyhow::Result<()> {
         circuit_breakers: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, fox_core::circuit::CircuitBreaker>>("circuit_breakers").unwrap_or_default())),
         council_jobs: Arc::new(std::sync::Mutex::new(load_council_jobs())),
         preflight_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        preflight_inflight: Arc::new(std::sync::Mutex::new(HashSet::new())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),
