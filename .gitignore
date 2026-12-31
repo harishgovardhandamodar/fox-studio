@@ -4,3 +4,6 @@ fox-ui/dist/
 fox-ui/src-tauri/target/
 *.log
 .DS_Store
+
+# GitBook/HonKit local builds
+docs/gitbook/_book/
