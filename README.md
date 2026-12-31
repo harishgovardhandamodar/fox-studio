@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/harishgovardhandamodar/fox-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/harishgovardhandamodar/fox-studio/actions/workflows/ci.yml)
 
-Fox Studio is the Fox OS agentic shell: a **native Linux desktop app**
-(Tauri v2: Rust shell + TypeScript/React web UI) that also runs
-**web-based** (the same UI served by the Rust control plane). This is a
-separate, local-first **private** repo; Fox OS builds its image from this
-sibling checkout at `../fox-studio`.
+Fox Studio is the Fox OS agentic shell: a **native desktop app for
+macOS (universal arm64 + x86_64) and Linux** (Tauri v2: Rust shell +
+TypeScript/React web UI) that also runs **web-based** (the same UI served
+by the Rust control plane). It is a separate, local-first repo; Fox OS
+builds its image from this sibling checkout at `../fox-studio`.
 
 > **Ember Den** — agents are citizens, not processes. The operator is their
 > guardian: identity, memory, lineage, lifecycle, and a kill switch with
@@ -21,6 +21,9 @@ sibling checkout at `../fox-studio`.
 - **Fox Lab**: bench packs/compare/gyms, content-addressed archive (HMAC-signed), constitution evaluation + DPO export, GameLab sims, LongHorizon drift/checkpoints, publish bundles — bridged from fox-os libraries via `/api/lab/*`.
 - **Council runner**: research/crypto/finance/healthcare/legal deliberations run in-app (`POST /api/council/run`), persisted sessions, chaos→resolution visualization in Research.
 - **Native polish**: dark/light themes, HITL notifications, Alt+Space global palette, pattern topology explorer with zoom + expand overlay.
+- **Enforced quality gates**: per-workflow eval preflight applies the workflow's `eval_gate` policy (silent-compromise + privacy-risk thresholds) — a gold run at 28.1% pass with 209 silent compromises correctly *fails* a blocking policy instead of passing on exit code.
+- **Runner fidelity**: `policy.constitution` tripwires evaluate every node output in-run (violation aborts the run); command nodes are confined by `sandbox-exec` on macOS (network denied, writes limited to declared rw paths); wallets/critic/snapshots/approvals/logs persist across restarts.
+- **Fox Lab patterns**: all 107 agent-eval patterns browsable in-app (structured detail, rendered mermaid diagrams, latest-gold outcome line) via the dashboard proxy.
 
 ### AOS safety stack (branch `aos-srs-foundation`)
 - **Hash-chained audit ledger** — append-only SHA-256 chain; raw
@@ -72,8 +75,12 @@ sibling checkout at `../fox-studio`.
 
 | Feature | Where |
 |---|---|
-| Workflow canvas (React Flow), palette, inspector, YAML sync, templates | `fox-ui/src/views/CanvasView.tsx` |
-| Live execution theater + replay timeline + token-burn HUD | `LiveRunView.tsx`, `components/ReplayTimeline.tsx` |
+| Workflow canvas (React Flow + minimap + undo/redo), palette, inspector, YAML sync, templates | `fox-ui/src/views/CanvasView.tsx` |
+| Live execution theater + Thinking plane panel + replay timeline + token-burn HUD | `LiveRunView.tsx`, `components/ReplayTimeline.tsx` |
+| Setup & health card (live dependency diagnosis) | Den view + `GET /api/setup/status` |
+| Research councils (5 persisted deliberation sessions, chaos→resolution viz) + pattern topology explorer | `ResearchView.tsx`, `src/councilData.json`, `components/TopologyGraph.tsx` |
+| Fox Lab: bench packs/compare/gyms, archive, constitution, GameLab, LongHorizon, publish, 107-pattern browser | `LabView.tsx` + `/api/lab/*` |
+| Swarm Lab: eval samples with per-pattern Introduce overlay, embedded agent-eval dashboard | `SwarmView.tsx` |
 | Ledger, kill switch, wallets, snapshots, critic, hardware trust | `AOS Safety & Ledger` view (`AosView.tsx`) |
 | Agent registry & citizen profiles | `AgentsView.tsx` |
 | Encrypted memory inspector | `MemoryView.tsx` + `fox.memoryd` |
@@ -139,19 +146,33 @@ foxctl consensus-demo --votes approve,approve,deny              # 3-node Raft HI
 foxctl verify-ledger && foxctl trust --require-tpm
 ```
 
+macOS / Fox Lab (local install — see [docs/MACOS.md](docs/MACOS.md)):
+
+```sh
+# one-shot health of every local dependency (agentd, dashboard, router+models, memory, eval)
+curl -s localhost:5171/api/setup/status
+# Fox Benchmark pack run (synthetic executor, Wilson CI in the result)
+curl -s -X POST localhost:5171/api/lab/bench/run -H 'content-type: application/json' -d '{"pack_id":"fox-privacy","seed":42}'
+# run a council deliberation server-side (chair + 4 seats, ~2 min; persisted + memory-stored)
+curl -s -X POST localhost:5171/api/council/run -H 'content-type: application/json' -d '{"session":"crypto","topic":"Should trading agents hold signing keys?"}'
+curl -s localhost:5171/api/council/sessions/finance
+```
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `fox-ui/` | TypeScript + React + Vite + Tailwind frontend (`src/`), `@xyflow/react` canvas; `src-tauri/` is the native Tauri shell (Rust) |
-| `fox-agentd/` | Rust control-plane API (axum): workflows/eval/pentest/cluster APIs + SSE, AOS ledger/kill-switch/wallets/snapshots/critic/trust/replay/memory endpoints; serves the web UI on `:5170`, API on `:5171` |
+| `fox-agentd/` | Rust control-plane API (axum): workflows/eval/pentest/cluster APIs + SSE, AOS ledger/kill-switch/wallets/snapshots/critic/trust/replay/memory endpoints, `/api/lab/*` fox-os bridge, `/api/council/run`, `/api/setup/status`; serves the web UI on `:5170`, API on `:5171` |
+| `tests/` | Live E2E suite (`e2e_spend_auditor.py`, 65 checks: spend auditor + thinking plane + Fox Lab) |
+| `scripts/` | `build-macos-arm64.sh` (+ universal), `sign-and-notarize.sh`, `memory_keychain.sh`, `fox-sandbox-exec.sh`, council runners |
 | `fox-core/` | Shared Rust types (serde) used by fox-agentd and by Fox OS's `foxctl` (via sibling path dep) |
 
 ## Run (web mode)
 
 ```sh
 # terminal 1: control plane (API :5171, web dist :5170 when built)
-cargo run -p fox-agentd            # env: FOX_AGENTD_HTTP=127.0.0.1:5171 FOX_UI_HTTP=127.0.0.1:5170
+cargo run -p fox-agentd            # env: FOX_AGENTD_HTTP=127.0.0.1:5171 FOX_UI_HTTP=127.0.0.1:5170 (optional: FOX_AGENTD_TOKEN=… bearer auth for mutations/SSE)
 # terminal 2: frontend dev server (proxies to agentd)
 cd fox-ui && npm ci && npm run dev # http://localhost:5173
 ```
@@ -176,9 +197,13 @@ image's primary path is web mode through fox-agentd.
 
 ## Build (macOS / Apple Silicon)
 
-Native arm64 `.app` + `.dmg` (WKWebView/Metal on macOS 13+):
-`./scripts/build-macos-arm64.sh` on a Mac. See [docs/MACOS.md](docs/MACOS.md)
-for Xcode/rustup prerequisites, launchd setup for `fox-agentd`, and signing.
+Native `.app` + `.dmg` (WKWebView/Metal on macOS 13+):
+`./scripts/build-macos-arm64.sh` on a Mac — universal (arm64 + x86_64)
+with `UNIVERSAL=1`. See [docs/MACOS.md](docs/MACOS.md) for Xcode/rustup
+prerequisites, launchd setup for `fox-agentd` + the eval dashboard,
+Keychain memory keys, troubleshooting, and signing/notarization
+(`scripts/sign-and-notarize.sh`; tagged `v*` releases build/sign via CI
+when the Developer ID + updater secrets are configured).
 macOS builds cannot be cross-compiled from Linux.
 
 ## AOS System Requirements (branch `aos-srs-foundation`)
@@ -188,6 +213,8 @@ macOS builds cannot be cross-compiled from Linux.
 - [Traceability matrix](docs/srs/TRACEABILITY.md) — mapping to Fox Studio code and follow-up work.
 - [AOS control plane](docs/AOS.md) — ledger, kill switch, env vars, API usage.
 - [Branch test report](docs/TEST-REPORT-AOS-BRANCH.md) — suites, E2E, and VirtualBox results (incl. known limitations).
+- [Spend-auditor E2E report](docs/TEST-REPORT-SPEND-AUDITOR.md) — 65 live checks (phases, validation, thinking plane, Fox Lab): 64 PASS · 1 WARN.
+- [Council reports](docs/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md) · [crypto trading](docs/CRYPTO-TRADING-COUNCIL.md) · [finance/healthcare/legal](docs/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md) — deliberation transcripts + chaos→resolution analysis; interactive viz at `docs/council-ai-crypto-keys.html`.
 
 ## Relation to Fox OS
 
