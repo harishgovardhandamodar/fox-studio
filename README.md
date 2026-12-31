@@ -90,19 +90,27 @@ builds its image from this sibling checkout at `../fox-studio`.
 
 ## Screenshots
 
-> Captures below are from the Fox OS desktop ISO (Linux); the macOS universal build renders the same UI (dark/light themes). Fresh macOS captures pending.
+> Captured from the macOS universal build's web UI (headless Chrome, 1440×900) against the local control plane — live data, not mocks.
 
-The Den — fleet overview on a quiet night (VM boot, desktop ISO):
+The Den — setup health (all green), experiment dashboard, fleet/trust/constellation:
 
 ![Ember Den](docs/screenshots/den.png)
 
-Workflow Canvas with the hello-fox starter workflow (VM boot):
+Workflow Canvas — the Corporate Spend Auditor starter workflow:
 
 ![Workflow Canvas](docs/screenshots/workflow-canvas.png)
 
-Spend Auditor quick-start + Workflow Catalog (10 enterprise playbooks, VM boot):
+Workflow Catalog — full Den page (Spend Auditor quick-start + playbooks):
 
 ![Workflow Catalog](docs/screenshots/workflow-catalog.png)
+
+Research Council — chair + seats deliberation flow with chaos→resolution cards:
+
+![Council Deliberation](docs/screenshots/council.png)
+
+Swarm Lab — agent-eval sample library (20 vendored patterns, Introduce overlays):
+
+![Swarm Lab](docs/screenshots/swarm.png)
 
 ## Samples
 
