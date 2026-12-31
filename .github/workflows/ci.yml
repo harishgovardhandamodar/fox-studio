@@ -5,7 +5,42 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Superseded runs on the same ref cancel immediately (macOS minutes are
+# the scarce resource; see the changes job below).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # Cheap Ubuntu gate: the macOS job (10x minute cost) only runs when
+  # native-shell-affecting paths changed (or always on tags/dispatch).
+  # Recent history: macos+release jobs were cancelled 1s after start on
+  # every push — consistent with macOS minutes quota exhaustion from
+  # unfiltered per-push macOS builds.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.filter.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$REF_TYPE" = "tag" ]; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          echo "changed files:"; echo "$files"
+          if echo "$files" | grep -Eq '^(fox-ui/src-tauri/|scripts/build-macos-arm64\.sh|scripts/sign-and-notarize\.sh|scripts/rustc-classic-wrapper\.sh|\.github/workflows/ci\.yml)'; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+
   linux:
     runs-on: ubuntu-latest
     steps:
@@ -32,6 +67,8 @@ jobs:
         run: cargo check --bins
 
   macos:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4

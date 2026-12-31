@@ -79,8 +79,8 @@ impl AppState {
         // Persist into the run record first (history/topology), then broadcast.
         if let Ok(mut runs) = self.runs.lock() {
             if let Some(rec) = runs.get_mut(&ev.run_id) {
-                if rec.events.len() > 600 {
-                    rec.events.drain(..100);
+                if rec.events.len() > 2000 {
+                    rec.events.drain(..500);
                 }
                 rec.events.push(ev.clone());
             }
@@ -3569,7 +3569,7 @@ async fn lab_pattern_detail(State(state): State<AppState>, AxumPath(id): AxumPat
 // renders (nodes/chaos/themes/openQuestions) plus full transcripts.
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct CouncilJob {
     id: String,
     kind: String,
@@ -3616,6 +3616,31 @@ fn council_job_cancelled(state: &AppState, job_id: &Option<String>) -> bool {
         .get(id).map(|j| j.cancel_requested).unwrap_or(false)
 }
 
+/// Load persisted council jobs at boot; jobs that were running when the
+/// process died settle as error/interrupted (their partial sessions were
+/// already persisted by the deliberation loop).
+fn load_council_jobs() -> HashMap<String, CouncilJob> {
+    let mut map: HashMap<String, CouncilJob> = load_json("council_jobs").unwrap_or_default();
+    let now = chrono::Utc::now().to_rfc3339();
+    for job in map.values_mut() {
+        if job.status == "running" {
+            job.status = "error".to_string();
+            job.error = Some("interrupted by agentd restart".to_string());
+            job.finished_at = Some(now.clone());
+        }
+    }
+    map
+}
+
+fn save_council_jobs(state: &AppState) {
+    let map = state.council_jobs.lock().unwrap_or_else(|e| e.into_inner());
+    persist_json("council_jobs", &*map);
+}
+
+/// Max concurrent async council deliberations (each holds the single
+/// local router for minutes; unbounded spawns would starve everything).
+const COUNCIL_MAX_CONCURRENT: usize = 3;
+
 async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunBody>) -> axum::response::Response {
     let kind = body.session.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "research".to_string());
     let default_topic = if kind == "crypto" {
@@ -3625,6 +3650,13 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
     };
     let topic = body.topic.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_topic.to_string());
     if body.async_mode.unwrap_or(false) {
+        {
+            let map = state.council_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            let running = map.values().filter(|j| j.status == "running").count();
+            if running >= COUNCIL_MAX_CONCURRENT {
+                return (StatusCode::TOO_MANY_REQUESTS, Json(json!({"error": format!("council busy: {running} deliberations already running (max {COUNCIL_MAX_CONCURRENT})")}))).into_response();
+            }
+        }
         let job_id = uuid::Uuid::new_v4().to_string();
         let job = CouncilJob {
             id: job_id.clone(), kind: kind.clone(), topic: topic.clone(),
@@ -3632,6 +3664,7 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
             finished_at: None, result: None, error: None, cancel_requested: false,
         };
         state.council_jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(job_id.clone(), job);
+        save_council_jobs(&state);
         let st = state.clone();
         let jid = job_id.clone();
         tokio::spawn(async move {
@@ -3648,6 +3681,8 @@ async fn council_run(State(state): State<AppState>, Json(body): Json<CouncilRunB
                     }
                 }
             }
+            drop(map);
+            save_council_jobs(&st);
         });
         return (StatusCode::ACCEPTED, Json(json!({"job_id": job_id, "status": "running"}))).into_response();
     }
@@ -3813,7 +3848,10 @@ async fn council_job_cancel(State(state): State<AppState>, AxumPath(id): AxumPat
     match map.get_mut(&id) {
         Some(job) => {
             job.cancel_requested = true;
-            Ok(Json(serde_json::to_value(job.clone()).unwrap_or(json!({}))))
+            let snapshot = serde_json::to_value(job.clone()).unwrap_or(json!({}));
+            drop(map);
+            save_council_jobs(&state);
+            return Ok(Json(snapshot));
         }
         None => Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("council job not found: {id}")})))),
     }
@@ -4463,7 +4501,7 @@ async fn main() -> anyhow::Result<()> {
         kill_driver,
         wallets: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, ComputeWallet>>("wallets").unwrap_or_default())),
         circuit_breakers: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, fox_core::circuit::CircuitBreaker>>("circuit_breakers").unwrap_or_default())),
-        council_jobs: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        council_jobs: Arc::new(std::sync::Mutex::new(load_council_jobs())),
         preflight_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),

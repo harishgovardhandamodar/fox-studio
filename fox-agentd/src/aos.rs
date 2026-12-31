@@ -415,14 +415,22 @@ pub async fn run_kill_switch(state: &AppState, req: KillSwitchRequest) -> Result
 }
 
 pub async fn ledger_list(State(state): State<AppState>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
-    ledger.verify().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+    let (path, tip, retained) = {
+        let ledger = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
+        (ledger.path().to_path_buf(), ledger.tip_hash().to_string(), ledger.entries().to_vec())
+    };
+    // Verify + count from disk (archives + active segment); the in-memory
+    // retention window may be shorter after rotation pruning.
+    let disk = fox_core::Ledger::open_with_max(&path, 0)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+    let total = disk.entries().len();
     Ok(Json(json!({
-        "path": ledger.path().to_string_lossy(),
+        "path": path.to_string_lossy(),
         "verified": true,
-        "count": ledger.entries().len(),
-        "tip_hash": ledger.tip_hash(),
-        "entries": ledger.entries(),
+        "count": total,
+        "tip_hash": tip,
+        "entries": retained,
+        "entries_truncated": retained.len() < total,
     })))
 }
 

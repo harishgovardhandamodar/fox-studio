@@ -16,6 +16,10 @@
 | `FOX_AGENTD_HTTP` | `127.0.0.1:5171` | API bind |
 | `FOX_UI_HTTP` | `127.0.0.1:5170` | Web UI bind |
 | `FOX_UI_DIST` | — | Built frontend dir to serve |
+| `FOX_LEDGER_MAX_ENTRIES` | `100000` | Ledger segment rotation cap (`0` = never rotate); archives are `<stem>-NNNNNN.jsonl` with hash-chain continuity, in-memory retention prunes to ~2 segments |
+| `FOX_GITBOOK_DIR` | `<repo>/docs/gitbook` | GitBook directory served by the Help tab (`/api/docs/*`) |
+| `FOX_ALLOW_WAN_INFERENCE` | unset | Set `1` to allow `wan_approved` inference routing in generated defaults (otherwise clamped to `lan_only`) |
+| `FOX_BREAKER_*` / council models | see Safety chapter | Breaker thresholds/cooldown and council chair/seat models |
 | `FOX_AGENTD_TOKEN` | *(unset = open loopback)* | Bearer token required for mutating + SSE endpoints |
 | `FOX_OS_LIB` | sibling `../fox-os/daemons` auto-detected | fox-os Python package root (memory, Lab bridge) |
 | `FOX_MEMORY_KEYCHAIN_SERVICE` | — | macOS Keychain service holding the memory master key |

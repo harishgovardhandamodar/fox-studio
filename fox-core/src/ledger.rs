@@ -241,6 +241,8 @@ pub struct Ledger {
     max_entries: usize,
     segment_seq: u64,
     segment_len: usize,
+    /// Monotonic sequence source (entries.len() breaks after pruning).
+    next_seq: u64,
 }
 
 impl Ledger {
@@ -297,7 +299,8 @@ impl Ledger {
             verify_chain(&entries)?;
         }
         let segment_seq = segments.last().map(|(s, _)| s + 1).unwrap_or(1);
-        Ok(Self { path, entries, max_entries, segment_seq, segment_len })
+        let next_seq = entries.len() as u64 + 1;
+        Ok(Self { path, entries, max_entries, segment_seq, segment_len, next_seq })
     }
 
     fn archive_path(&self, seq: u64) -> PathBuf {
@@ -328,7 +331,7 @@ impl Ledger {
         if self.max_entries > 0 && self.segment_len >= self.max_entries {
             self.rotate()?;
         }
-        let seq = self.entries.len() as u64 + 1;
+        let seq = self.next_seq;
         let prev_hash = self.entries.last().map(|e| e.hash.clone()).unwrap_or_else(|| GENESIS_HASH.into());
         let entry = LedgerEntry::new(seq, event_type, actor, action_hash, metadata, prev_hash)?;
         let mut opts = OpenOptions::new();
@@ -342,7 +345,14 @@ impl Ledger {
         writeln!(f, "{}", serde_json::to_string(&entry).map_err(|e| LedgerError::Io(e.to_string()))?)?;
         f.sync_all()?;
         self.segment_len += 1;
+        self.next_seq += 1;
         self.entries.push(entry);
+        // Bound in-memory retention to roughly the last two segments; the
+        // full chain (archives + active) remains verifiable from disk.
+        if self.max_entries > 0 && self.entries.len() > self.max_entries * 2 {
+            let excess = self.entries.len() - self.max_entries;
+            self.entries.drain(..excess);
+        }
         Ok(self.entries.last().expect("entry just pushed"))
     }
 
@@ -351,7 +361,11 @@ impl Ledger {
         Self::open(path)?.verify()
     }
 
-    pub fn verify(&self) -> Result<(), LedgerError> { verify_chain(&self.entries) }
+    pub fn verify(&self) -> Result<(), LedgerError> {
+        // Disk is authoritative (in-memory retention may be pruned);
+        // reopening verifies archives + active segment as one chain.
+        Self::open_with_max(&self.path, self.max_entries).map(|_| ())
+    }
 
     pub fn entries(&self) -> &[LedgerEntry] { &self.entries }
     pub fn tip_hash(&self) -> &str { self.entries.last().map(|e| e.hash.as_str()).unwrap_or(GENESIS_HASH) }
@@ -379,7 +393,7 @@ mod tests {
             for i in 0..7 {
                 l.append(LedgerEventType::RunStarted, "tester", h(&format!("act-{i}")), Default::default()).unwrap();
             }
-            assert_eq!(l.entries().len(), 7);
+            assert!(l.entries().len() <= 6, "retained {}", l.entries().len());
             assert!(dir.join("audit-000001.jsonl").exists());
             assert!(dir.join("audit-000002.jsonl").exists());
         }
@@ -394,6 +408,23 @@ mod tests {
         text = text.replacen("tester", "attacker", 1);
         std::fs::write(&arch, text).unwrap();
         assert!(Ledger::open_with_max(&path, 3).is_err());
+    }
+
+    #[test]
+    fn prune_keeps_disk_chain_verifiable() {
+        let dir = temp_dir("prune");
+        let path = dir.join("audit.jsonl");
+        {
+            let mut l = Ledger::open_with_max(&path, 3).unwrap();
+            for i in 0..10 {
+                l.append(LedgerEventType::RunStarted, "tester", h(&format!("act-{i}")), Default::default()).unwrap();
+            }
+            assert!(l.entries().len() <= 6, "retained {}", l.entries().len());
+            l.verify().unwrap();
+        }
+        let l = Ledger::open_with_max(&path, 3).unwrap();
+        assert_eq!(l.entries().len(), 10);
+        l.verify().unwrap();
     }
 
     #[test]
