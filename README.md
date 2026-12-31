@@ -19,6 +19,7 @@ builds its image from this sibling checkout at `../fox-studio`.
 - **Setup & health card** (Den) diagnosing the five local processes (agentd, dashboard :5176, model router + pinned models, fox.memoryd, agent-eval) with remediation hints; opt-in agentd bearer token; Keychain-backed memory master key.
 - **Condition-aware runner**: edge conditions evaluate against caller input and structured data extracted mid-run; real `file_read` + airlock sanitize phases; macOS `sandbox-exec` confinement for command nodes.
 - **Fox Lab**: bench packs/compare/gyms, content-addressed archive (HMAC-signed), constitution evaluation + DPO export, GameLab sims, LongHorizon drift/checkpoints, publish bundles — bridged from fox-os libraries via `/api/lab/*`.
+- **Circuit breakers (rogue-agent suppression)**: per-agent/per-workflow/global breakers fed by critic verdicts, constitution violations, wallet exhaustion, HITL denials, and loop detection \u2014 open breakers reject new runs (503) until a cooldown half-open trial succeeds or an operator resets them (`GET /api/aos/circuit-breakers`); visualized live in the Canvas \u26a1 Circuits signal-flow view and the AOS tab.
 - **Council runner**: research/crypto/finance/healthcare/legal deliberations run in-app (`POST /api/council/run`), persisted sessions, chaos→resolution visualization in Research.
 - **Native polish**: dark/light themes, HITL notifications, Alt+Space global palette, pattern topology explorer with zoom + expand overlay.
 - **Enforced quality gates**: per-workflow eval preflight applies the workflow's `eval_gate` policy (silent-compromise + privacy-risk thresholds) — a gold run at 28.1% pass with 209 silent compromises correctly *fails* a blocking policy instead of passing on exit code.
@@ -111,6 +112,14 @@ Research Council — chair + seats deliberation flow with chaos→resolution car
 Swarm Lab — agent-eval sample library (20 vendored patterns, Introduce overlays):
 
 ![Swarm Lab](docs/screenshots/swarm.png)
+
+Circuit view \u2014 Simulink-style signal flow with the workflow breaker OPEN after three constitution-violating runs (red dashed signal wires from critic/constitution/wallet/HITL/loop sources):
+
+![Circuit Breakers \u2014 Canvas Circuits View](docs/screenshots/circuits-canvas.png)
+
+AOS \u2192 Circuit Breakers tab \u2014 live breaker states with operator reset:
+
+![Circuit Breakers \u2014 AOS Tab](docs/screenshots/breakers-aos.png)
 
 ## Samples
 
