@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { OctagonX, ShieldCheck, ShieldAlert, RefreshCw, FileCheck2, History, Wallet, Camera, BrainCircuit, Fingerprint, Cpu } from "lucide-react";
+import { OctagonX, ShieldCheck, ShieldAlert, RefreshCw, FileCheck2, History, Wallet, Camera, BrainCircuit, Fingerprint, Cpu, Zap } from "lucide-react";
 import {
   api,
   type AosLedgerResponse,
@@ -7,6 +7,7 @@ import {
   type AosTrust,
   type ComputeWallet,
   type CriticAssessment,
+  type CircuitBreaker,
   type ModelEndpoint,
   type ModelHealth,
   type ModelsConfig,
@@ -15,7 +16,7 @@ import {
   type SnapshotRecord,
 } from "../api";
 
-type Tab = "safety" | "wallets" | "snapshots" | "critic" | "trust" | "models";
+type Tab = "safety" | "wallets" | "snapshots" | "critic" | "breakers" | "trust" | "models";
 type TargetKind = "run" | "uid" | "cgroup";
 type KillStep = "network_severance" | "resource_freeze" | "process_termination" | "capability_revocation";
 
@@ -31,6 +32,7 @@ const TABS: { id: Tab; label: string; icon: typeof ShieldCheck }[] = [
   { id: "wallets", label: "Compute Wallets", icon: Wallet },
   { id: "snapshots", label: "Snapshots & Rollback", icon: Camera },
   { id: "critic", label: "Semantic Critic", icon: BrainCircuit },
+  { id: "breakers", label: "Circuit Breakers", icon: Zap },
   { id: "trust", label: "Hardware Trust", icon: Fingerprint },
   { id: "models", label: "Models & Endpoints", icon: Cpu },
 ];
@@ -57,6 +59,7 @@ export default function AosView() {
   const [mWan, setMWan] = useState(false);
   const [mWanConfirm, setMWanConfirm] = useState(false);
   const [trust, setTrust] = useState<AosTrust | null>(null);
+  const [breakers, setBreakers] = useState<CircuitBreaker[]>([]);
   const [slaSession, setSlaSession] = useState("");
   const [slaPrivacy, setSlaPrivacy] = useState("0.0");
   const [slaResult, setSlaResult] = useState<"" | "loading" | string>("");
@@ -92,15 +95,17 @@ export default function AosView() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, l, r, w, snap, crit] = await Promise.all([
+      const [s, l, r, w, snap, crit, brk] = await Promise.all([
         api.aosStatus(), api.aosLedger(), api.killReports(),
         api.wallets(), api.snapshots(), api.criticAssessments(),
+        api.aosCircuitBreakers().catch(() => ({ breakers: [] })),
       ]);
       setStatus(s); setLedger(l); setReports(r.reports ?? []);
       setWallets(w.wallets ?? []);
       setSnapshots(snap.snapshots ?? []);
       setRollbacks(snap.rollbacks ?? []);
       setAssessments(crit.assessments ?? []);
+      setBreakers(brk.breakers ?? []);
       setTrust(await api.aosTrust().catch(() => null));
       try {
         const m = await api.aosModels();
@@ -766,6 +771,45 @@ export default function AosView() {
             </div>
           </div>
         </>
+      )}
+
+      {tab === "breakers" && (
+        <section className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-2">
+          <h3 className="font-semibold text-sm flex items-center gap-2"><Zap size={15} className="text-fox-amber" /> Circuit Breakers — rogue-agent suppression</h3>
+          <p className="text-xs text-fox-muted">
+            Per-agent, per-workflow, and global breakers fed by critic verdicts, constitution violations,
+            wallet exhaustion, HITL denials, and loop detection. Open breakers reject new runs (503);
+            after the cooldown a half-open trial run decides closure. Thresholds via
+            FOX_BREAKER_FAILURE_THRESHOLD / _COOLDOWN_SECS / _HALF_OPEN_SUCCESSES.
+          </p>
+          {breakers.length === 0 && <p className="text-sm text-fox-faint">No breakers yet — they appear on first signal (critic verdict, constitution check, wallet charge, gated run).</p>}
+          <div className="space-y-1.5">
+            {breakers.map((b) => (
+              <div key={b.id} className="flex items-center gap-2 text-xs border-t border-fox-border pt-1.5 flex-wrap">
+                <span className="font-mono font-semibold">{b.id}</span>
+                <span className="rounded-full px-2 py-0.5 font-bold border"
+                  style={{
+                    color: b.state === "open" ? "#ff5347" : b.state === "half_open" ? "#fbbf24" : "#4ade80",
+                    borderColor: b.state === "open" ? "#ff5347" : b.state === "half_open" ? "#fbbf24" : "#4ade80",
+                  }}>
+                  {b.state}
+                </span>
+                <span className="font-mono text-fox-muted">
+                  streak {b.consecutive_failures}/{b.failure_threshold} · total fail {b.total_failures} · ok {b.total_successes}
+                  {b.opened_at ? ` · opened ${b.opened_at.slice(11, 19)}` : ""} · cooldown {b.cooldown_secs}s
+                </span>
+                {b.last_reason && <span className="text-fox-faint font-mono">last: {b.last_reason}</span>}
+                <span className="flex-1" />
+                <button disabled={b.state === "closed"} onClick={async () => {
+                  try { await api.aosCircuitReset(b.id); await refresh(); }
+                  catch (e) { setError(`breaker reset failed — ${String(e)}`); }
+                }} className="text-[11px] bg-fox-alt border border-fox-border rounded px-2 py-1 hover:border-fox-accent font-semibold disabled:opacity-40">
+                  Reset
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {tab === "models" && (

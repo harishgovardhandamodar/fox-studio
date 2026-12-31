@@ -85,6 +85,7 @@ export default function DenView({
   const setupDismissed = useRef(false);
   const [enforceMode, setEnforceMode] = useState<string | null>(null);
   const [snapshotBackend, setSnapshotBackend] = useState<string | null>(null);
+  const [openBreakers, setOpenBreakers] = useState<number | null>(null);
 
   const loadSetup = useCallback(async () => {
     try {
@@ -101,15 +102,17 @@ export default function DenView({
 
   const refresh = useCallback(async () => {
     try {
-      const [w, r, ap, crit, tr, led, ev, st] = await Promise.all([
+      const [w, r, ap, crit, tr, led, ev, st, brk] = await Promise.all([
         api.wallets(), api.listRuns(), api.listApprovals(),
         api.criticAssessments(), api.aosTrust().catch(() => null), api.aosLedger().catch(() => null),
         api.evalRuns().catch(() => ({ runs: [] })), api.aosStatus().catch(() => null),
+        api.aosCircuitBreakers().catch(() => null),
       ]);
       setEvalRuns(ev.runs ?? []);
       setVersion(st?.version ?? "");
       setEnforceMode((st as unknown as { mode?: string } | null)?.mode ?? null);
       setSnapshotBackend((st as unknown as { snapshot_backend?: string } | null)?.snapshot_backend ?? null);
+      setOpenBreakers(brk ? (brk.breakers ?? []).filter((b) => b.state === "open").length : null);
       setWallets(w.wallets ?? []);
       setRuns(r.runs ?? []);
       setApprovals(ap.approvals ?? []);
@@ -372,6 +375,7 @@ export default function DenView({
                 <div>eBPF kills: {trust?.tetragon.kills ?? 0}{trust?.tetragon.available ? "" : " (no Tetragon log)"}</div>
                 <div>SPIRE socket: {trust?.spire_socket.available ? "✅ present" : "— absent"}</div>
                 <div>Enforcement: <span style={{ color: enforceMode === "live" ? "#4ade80" : "#fbbf24" }}>{enforceMode ?? "…"}</span> · snapshots {snapshotBackend ?? "…"}{enforceMode && enforceMode !== "live" ? " (simulated)" : ""}</div>
+                <div>Circuit breakers: {openBreakers === null ? "…" : openBreakers > 0 ? <span style={{ color: "#ff5347" }}>{openBreakers} OPEN</span> : <span style={{ color: "#4ade80" }}>none open</span>}</div>
               </div>
             </div>
             <div className="bg-fox-surface border border-fox-border rounded-xl p-4">

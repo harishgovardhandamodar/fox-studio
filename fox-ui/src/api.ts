@@ -103,6 +103,24 @@ export interface KillReport {
   rollback_error?: string | null;
 }
 
+export interface CircuitBreaker {
+  id: string;
+  scope: string;
+  state: "closed" | "open" | "half_open";
+  consecutive_failures: number;
+  consecutive_successes: number;
+  total_failures: number;
+  total_successes: number;
+  failure_threshold: number;
+  success_threshold: number;
+  cooldown_secs: number;
+  opened_at: string | null;
+  opened_at_unix: number | null;
+  last_reason: string | null;
+  trial_in_flight: boolean;
+}
+
+
 export interface AosStatus {
   version?: string;
   mode: "dry_run" | "live";
@@ -357,6 +375,8 @@ export const api = {
   },
   aosStatus: () => req<AosStatus>(`/api/aos/status`),
   aosTrust: () => req<AosTrust>(`/api/aos/trust`),
+  aosCircuitBreakers: () => req<{ breakers: CircuitBreaker[] }>(`/api/aos/circuit-breakers`),
+  aosCircuitReset: (id: string) => req<CircuitBreaker>(`/api/aos/circuit-breakers/${encodeURIComponent(id)}/reset`, { method: "POST" }),
   aosReplay: (sessionId: string) =>
     req<ReplaySession>(`/api/aos/replay/${encodeURIComponent(sessionId)}`),
   aosModels: () => req<{ path: string; config: ModelsConfig; health: ModelHealth[] }>(`/api/aos/models`),
