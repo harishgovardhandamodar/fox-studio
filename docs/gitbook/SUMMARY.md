@@ -1,0 +1,16 @@
+# Summary
+
+* [Welcome to Fox Studio](README.md)
+* [Getting Started](getting-started.md)
+* [Architecture](architecture.md)
+* [The Den & Agents](den-and-agents.md)
+* [Workflow Canvas](workflow-canvas.md)
+* [Theater, Thinking Plane & Forensics](theater-and-forensics.md)
+* [Safety Stack & Circuit Breakers](safety-and-breakers.md)
+* [Fox Lab](fox-lab.md)
+* [Eval, Patterns & Swarm Lab](eval-and-swarm.md)
+* [Research Councils](councils.md)
+* [Memory & Airlock](memory-and-airlock.md)
+* [Configuration](configuration.md)
+* [Troubleshooting](troubleshooting.md)
+* [Development & Releases](development.md)

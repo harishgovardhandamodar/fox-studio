@@ -225,6 +225,7 @@ macOS builds cannot be cross-compiled from Linux.
 
 ## AOS System Requirements (branch `aos-srs-foundation`)
 
+- [GitBook manual](docs/gitbook/README.md) — full documentation with screenshots (publishable via GitBook sync from `docs/gitbook/`).
 - [AOS SRS v1.0](docs/srs/AOS-SRS-v1.md) — full requirements specification.
 - [Machine-readable registry](docs/srs/requirements.yaml) — `REQ-*` IDs, priorities, status.
 - [Traceability matrix](docs/srs/TRACEABILITY.md) — mapping to Fox Studio code and follow-up work.
