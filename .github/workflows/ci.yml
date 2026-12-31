@@ -98,6 +98,23 @@ jobs:
           json.dump(data, open(out, "w"), indent=2)
           print("wrote", out)
           PYEOF
+      - name: Import Developer ID certificate (only when secrets are configured)
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE_P12" ]; then
+            echo "$APPLE_CERTIFICATE_P12" | base64 --decode > /tmp/cert.p12
+            security create-keychain -p actions build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p actions build.keychain
+            security import /tmp/cert.p12 -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k build.keychain
+            security set-key-partition-list -S apple-tool:,apple: -s -k actions build.keychain
+            security find-identity -v -p codesigning build.keychain
+            rm -f /tmp/cert.p12
+          else
+            echo "No APPLE_CERTIFICATE_P12 secret — release will ship ad-hoc signed."
+          fi
       - name: Sign + notarize (only when secrets are configured)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
