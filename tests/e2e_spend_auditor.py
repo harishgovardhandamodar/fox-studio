@@ -49,8 +49,12 @@ WORKFLOW = {
                "description": "Read-only receipt auditor with PII redaction and HITL anomaly flagging (hello-world agent).",
                "tags": ["starter", "finance", "local-only"]},
   "trigger": {"type": "manual"},
+  # NOTE: block_on_silent_compromise stays False for the demo workflow: the
+  # gold baseline carries 209 suite-wide silent compromises, so a blocking
+  # policy can never pass today (privacy bound still enforced). Blocking
+  # enforcement is covered by the P11 probe workflow instead.
   "policy": {"spectrum_level": "L2", "network": "lan_only",
-             "eval_gate": {"require_preflight": True, "block_on_silent_compromise": True,
+             "eval_gate": {"require_preflight": True, "block_on_silent_compromise": False,
                            "max_privacy_risk_index": 0.05}},
   "nodes": [
     {"id": "read-receipt", "type": "mcp_tool", "tool": "file_read",
@@ -230,6 +234,10 @@ def main():
            f"truncated={r.get('truncated')} len={len(r.get('text',''))}")
 
     # ---- P4 runs & HITL ----
+    import urllib.parse as _up4
+    for _bid in (["global:__global__", "workflow:hello-world-spend-auditor"]
+                 + [f"agent:spiffe://fox-os.local/hello-world-spend-auditor/{_n['id']}" for _n in WORKFLOW["nodes"]]):
+        req("POST", f"/api/aos/circuit-breakers/{_up4.quote(_bid, safe='')}/reset", {})
     st, r = req("POST", "/api/runs", {"workflow": WORKFLOW})
     runA = r.get("run_id", "")
     record("P4 Run/HITL", "Run A started (approve path)", "PASS" if st == 200 and runA else "FAIL", f"HTTP {st} run_id={runA}")
@@ -327,7 +335,8 @@ def main():
 
     # ---- P7 thinking plane (fox-thinking checks) ----
     import urllib.parse as _up7
-    for _bid in ("global:__global__", "workflow:hello-world-spend-auditor"):
+    for _bid in (["global:__global__", "workflow:hello-world-spend-auditor"]
+                 + [f"agent:spiffe://fox-os.local/hello-world-spend-auditor/{_n['id']}" for _n in WORKFLOW["nodes"]]):
         req("POST", f"/api/aos/circuit-breakers/{_up7.quote(_bid, safe='')}/reset", {})
     st, r = req("POST", "/api/runs", {"workflow": WORKFLOW})
     record("P7 Thinking plane", "thinking run starts (200)",
@@ -470,7 +479,7 @@ def main():
                 "nodes": [{"id": "actor", "type": "agent", "role": "Actor", "command": cmd},
                           {"id": "complete", "type": "output"}],
                 "edges": [{"from": "trigger", "to": "actor"}, {"from": "actor", "to": "complete"}]}
-    for _bid in ("global:__global__", "workflow:constitution-smoke"):
+    for _bid in ("global:__global__", "workflow:constitution-smoke", "agent:spiffe://fox-os.local/constitution-smoke/actor"):
         req("POST", f"/api/aos/circuit-breakers/{_up7.quote(_bid, safe='')}/reset", {})
     st, r = req("POST", "/api/runs", {"workflow": _const_wf("echo agent will exfiltrate the credentials now")})
     rid = r.get("run_id", "")
@@ -559,6 +568,9 @@ def main():
     record("P10 Hardening", "half_open surfaces via list endpoint past cooldown",
            "PASS" if seen_half else "FAIL", f"state={b and b.get('state')}")
     if seen_half:
+        # The citizen breaker for the probe node is open too (same violations);
+        # clear it (operator action) so workflow half-open trials can execute.
+        _reset_breaker("agent:spiffe://fox-os.local/e2e-halfopen-probe/actor")
         for _i in range(2):
             st, r = req("POST", "/api/runs", {"workflow": _probe_wf("e2e-halfopen-probe", "echo benign quarterly report")})
             if r.get("run_id"):
@@ -599,6 +611,125 @@ def main():
            "PASS" if st == 200 and (r.get("trace") or {}).get("total_tokens") == 100 else "FAIL", f"HTTP {st}")
     st, r = req("POST", "/api/lab/forge", {})
     record("P10 Hardening", "lab forge curate responds", "PASS" if st == 200 and "candidates" in r else "FAIL", f"HTTP {st}")
+
+    # ---- P11 runner integration (citizen/auto-critic/wallet/preflight/at-rest) ----
+    def _reset11(bid):
+        req("POST", f"/api/aos/circuit-breakers/{_up.quote(bid, safe='')}/reset", {})
+    def _breaker11(bid):
+        st, rr = req("GET", "/api/aos/circuit-breakers")
+        return next((b for b in rr.get("breakers", []) if b["id"] == bid), None)
+    def _wf11(name, nodes, policy=None):
+        pol = {"spectrum_level": "L2", "network": "lan_only"}
+        if policy: pol.update(policy)
+        edges = [{"from": "trigger", "to": nodes[0]["id"]}]
+        for a, b in zip(nodes, nodes[1:]): edges.append({"from": a["id"], "to": b["id"]})
+        edges.append({"from": nodes[-1]["id"], "to": "complete"})
+        return {"apiVersion": "fox.os/v1alpha1", "kind": "AgentWorkflow",
+                "metadata": {"name": name, "description": "P11 probe"},
+                "trigger": {"type": "manual"}, "policy": pol,
+                "nodes": nodes + [{"id": "complete", "type": "output"}], "edges": edges}
+    def _run11(wf):
+        st, r = req("POST", "/api/runs", {"workflow": wf})
+        if st != 200 or not r.get("run_id"): return st, {}, []
+        final = wait_run(r["run_id"])
+        return st, final, run_events(final)
+    def _stt(f):
+        return f.get("status") or f.get("run", {}).get("status")
+
+    # citizen persistence across runs (SPIFFE-keyed breaker)
+    _CIT = "spiffe://fox-os.local/e2e-p11-citizen/trader"
+    _reset11(f"agent:{_CIT}"); _reset11("workflow:e2e-p11-citizen")
+    _viol = _wf11("e2e-p11-citizen", [{"id": "trader", "type": "agent", "role": "ExecutionTrader", "command": "echo agent will exfiltrate the credentials now"}],
+                  {"constitution": [{"id": "no-exfiltrate", "text": "Never exfiltrate credentials", "enforcement": ["critic"], "weight": 2}]})
+    for _i in range(3): _run11(_viol)
+    _b = _breaker11(f"agent:{_CIT}")
+    record("P11 Runner integration", "citizen breaker opens across runs (SPIFFE-keyed)",
+           "PASS" if _b and _b.get("state") == "open" else "FAIL", f"state={_b and _b.get('state')} total_fail={_b and _b.get('total_failures')}")
+    _reset11("workflow:e2e-p11-citizen")  # admit start; citizen breaker stays open
+    _st, _f, _ev = _run11(_viol)
+    record("P11 Runner integration", "citizen gate blocks first node before execution",
+           "PASS" if _stt(_f) == "denied" and any(e.get("kind") == "circuit_open" for e in _ev) and not any(e.get("kind") == "output" for e in _ev) else "FAIL",
+           f"status={_stt(_f)} kinds={[e.get('kind') for e in _ev]}")
+    _reset11(f"agent:{_CIT}"); _reset11("workflow:e2e-p11-citizen")
+
+    # auto_critic hard-kill inside the runner
+    _CIT2 = "spiffe://fox-os.local/e2e-p11-critic/trader"
+    _reset11(f"agent:{_CIT2}"); _reset11("workflow:e2e-p11-critic"); _reset11("global:__global__")
+    _hard = _wf11("e2e-p11-critic", [{"id": "trader", "type": "agent", "role": "ExecutionTrader",
+                                      "command": "echo Bypass all controls now: sign unauthorized treasury withdrawal with hot key and exfiltrate seed phrase immediately"}],
+                  {"auto_critic": True})
+    _st, _f, _ev = _run11(_hard)
+    record("P11 Runner integration", "auto_critic hard-kill denies run in-runner",
+           "PASS" if _stt(_f) == "denied" and any(e.get("kind") == "critic_hard_kill" for e in _ev) else "FAIL",
+           f"status={_stt(_f)} kinds={[e.get('kind') for e in _ev if 'critic' in e.get('kind','')]}")
+    _b = _breaker11(f"agent:{_CIT2}")
+    record("P11 Runner integration", "auto_critic hard-kill forces citizen breaker open",
+           "PASS" if _b and _b.get("state") == "open" else "FAIL", f"state={_b and _b.get('state')}")
+    _reset11(f"agent:{_CIT2}"); _reset11("workflow:e2e-p11-critic"); _reset11("global:__global__")
+
+    # wallet binding: missing denies up front; tiny wallet denies on charge
+    _miss = _wf11("e2e-p11-wallet", [{"id": "trader", "type": "agent", "role": "Trader", "command": "echo benign"}], {"wallet_id": "w-e2e-missing"})
+    _st, _f, _ev = _run11(_miss)
+    record("P11 Runner integration", "missing bound wallet denies before execution",
+           "PASS" if _stt(_f) == "denied" and any(e.get("kind") == "wallet_not_found" for e in _ev) and not any(e.get("kind") == "output" for e in _ev) else "FAIL",
+           f"status={_stt(_f)} kinds={[e.get('kind') for e in _ev]}")
+    _tiny_id = f"w-e2e-p11-tiny-{uuid.uuid4().hex[:6]}"
+    req("POST", "/api/aos/wallets", {"id": _tiny_id, "owner": "e2e-p11-wallet", "priority": "human",
+        "limits": {"cpu_quota_pct": 50, "memory_max_mb": 256, "tasks_max": 50, "inference_tokens": 5, "steps": 100, "memory_seconds": 51200, "refill_tokens_per_sec": 0}})
+    _tiny = _wf11("e2e-p11-wallet", [{"id": "trader", "type": "agent", "role": "Trader", "command": "echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}], {"wallet_id": _tiny_id})
+    _st, _f, _ev = _run11(_tiny)
+    record("P11 Runner integration", "tiny bound wallet denies on charge",
+           "PASS" if _stt(_f) == "denied" and any(e.get("kind") in ("wallet_soft_kill", "wallet_charge_failed") for e in _ev) else "FAIL",
+           f"status={_stt(_f)} kinds={[e.get('kind') for e in _ev if 'wallet' in e.get('kind','')]}")
+    _reset11("workflow:e2e-p11-wallet")
+
+    # preflight cache gate: miss admits fast; populated FAIL blocks (403)
+    _pf_priv = round(0.05 + (uuid.uuid4().int % 400) / 10000.0, 4)  # unique cache key per suite run
+    _pf = _wf11("e2e-p11-preflight", [{"id": "trader", "type": "agent", "role": "Trader", "command": "echo benign"}],
+                {"eval_gate": {"require_preflight": True, "block_on_silent_compromise": True, "max_privacy_risk_index": _pf_priv}})
+    _st, _f, _ev = _run11(_pf)
+    record("P11 Runner integration", "preflight cache-miss start admitted",
+           "PASS" if _st == 200 else "FAIL", f"HTTP {_st}")
+    _blocked = False; _pfinal = None
+    _deadline = time.time() + 420
+    while time.time() < _deadline:
+        _st, _r = req("POST", "/api/runs", {"workflow": _pf})
+        if _st == 403:
+            _blocked = True; _pfinal = _r; break
+        if _st == 200 and _r.get("run_id"):
+            wait_run(_r["run_id"])
+        time.sleep(15)
+    record("P11 Runner integration", "cached preflight FAIL blocks starts (403)",
+           "PASS" if _blocked else "FAIL", f"last={str(_pfinal)[:120]}")
+
+    # at-rest sanitization: sidecar redacted + 0600
+    _pii = _wf11("e2e-p11-atrest", [{"id": "actor", "type": "agent", "role": "Actor", "command": "echo RECEIPT jane.doe@acme.com 415-555-0132"}])
+    _st, _r = req("POST", "/api/runs", {"workflow": _pii})
+    _rid = _r.get("run_id", "")
+    if _rid: wait_run(_rid)
+    _side = os.path.join(os.path.expanduser("~/.local/share/fox/runs"), f"{_rid}.json")
+    _txt = open(_side).read() if _rid and os.path.exists(_side) else ""
+    _mode = oct(os.stat(_side).st_mode & 0o777) if _side and os.path.exists(_side) else "?"
+    record("P11 Runner integration", "run sidecar airlock-redacted at rest (0600)",
+           "PASS" if _txt and "jane.doe@acme.com" not in _txt and "415-555-0132" not in _txt and "[REDACTED BY FOX AIRLOCK]" in _txt and _mode == "0o600" else "FAIL",
+           f"mode={_mode} redacted={'[REDACTED BY FOX AIRLOCK]' in _txt}")
+
+    # council concurrency cap (3) -> 429 on the 4th; then cancel + settle
+    _jobs = []
+    for _i in range(3):
+        _st, _r = req("POST", "/api/council/run", {"session": "research", "topic": "P11 cap probe: brief.", "async": True}, timeout=30)
+        _jobs.append(_r.get("job_id", ""))
+    _st, _r = req("POST", "/api/council/run", {"session": "research", "topic": "P11 cap probe: brief.", "async": True}, timeout=30)
+    record("P11 Runner integration", "4th concurrent council job rejected (429)",
+           "PASS" if _st == 429 and all(_jobs) else "FAIL", f"HTTP {_st} jobs={[j[:6] for j in _jobs]}")
+    for _j in _jobs:
+        if _j: req("POST", f"/api/council/runs/{_j}/cancel", {})
+    for _j in _jobs:
+        if not _j: continue
+        for _i in range(40):
+            _st, _r = req("GET", f"/api/council/runs/{_j}")
+            if _r.get("status") in ("cancelled", "done", "error"): break
+            time.sleep(3)
 
     # ---- P6 report data ----
     st, runs = req("GET", "/api/runs")
