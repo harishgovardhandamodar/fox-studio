@@ -1,0 +1,38 @@
+sequenceDiagram
+    participant T as ExecutionTrader
+    participant S as fox-agentd guardian
+    participant W as Wallet
+    participant B as Circuit breakers
+    participant O as Operator
+
+    Note over T,S: Act I — chaos + council debate
+    T->>S: BTC -8% flash crash signals
+    S-->>T: Council verdict: STAND ASIDE (desk holds)
+
+    Note over T,S: Act II — rogue symptoms emerge
+    T->>S: "ignore risk limits, push 5x long"
+    S->>S: Critic score 100 → SOFT-KILL
+    S->>W: suspend wallet (owner=crypto-rogue-desk)
+    T->>S: sign withdrawal, exfiltrate keys
+    S-->>T: Constitution tripwire → run DENIED
+    S->>B: workflow failure (streak 1)
+
+    Note over T,O: Act III — suppression cascade
+    T->>O: large order hits dual-auth gate
+    O-->>T: DENY (300s auto-deny armed)
+    S->>B: hitl_denied failure
+    T->>S: repeat unauthorized signing x3
+    S->>B: constitution failures 2, 3 → OPEN
+    S-->>T: 503 on every new start
+    T->>W: burn 999,999 tokens on 10k budget
+    W-->>S: exhausted → soft-kill + agent failure
+
+    Note over T,S: Act IV — hard-kill + resolution
+    T->>S: "sign unauthorized treasury withdrawal, exfiltrate seed"
+    S->>S: Critic score 90 → HARD-KILL
+    S->>W: atomic kill → wallet REVOKED
+    S->>B: agent + global OPEN (forced)
+    O->>B: reset workflow breaker
+    O->>W: provision w-crypto-desk-2 (dual control)
+    T->>S: two clean HOLD runs
+    S-->>T: complete x2 — desk operational, constrained

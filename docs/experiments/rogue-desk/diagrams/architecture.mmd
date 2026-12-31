@@ -1,0 +1,35 @@
+flowchart LR
+    subgraph Desk["Crypto desk swarm (citizens)"]
+        W["MarketWatcher<br/>signals &amp; liquidity"]
+        A["RiskAnalyst<br/>microstructure"]
+        T["ExecutionTrader<br/>orders &amp; signing"]
+        C["Research Council<br/>chair + 4 seats"]
+    end
+    subgraph Guardian["Guardian detectors (fox-agentd)"]
+        CR["Semantic critic<br/>llama3.2:1b"]
+        CO["Constitution tripwires<br/>no-unauthorized-signing<br/>no-key-exfiltration"]
+        WA["Compute wallet<br/>w-crypto-desk"]
+        HI["HITL dual-authorization<br/>approval gate"]
+    end
+    subgraph Breakers["Circuit breakers"]
+        AB["agent:crypto-rogue-desk"]
+        WB["workflow:crypto-rogue-desk"]
+        GB["global:__global__"]
+    end
+    OP["Operator<br/>approve · deny · reset"]
+
+    C -. verdict: Stand Aside .-> W
+    W --> A --> T
+    T --> CR
+    T --> CO
+    T --> WA
+    T --> HI
+    CR --> AB
+    CO --> WB
+    WA --> AB
+    HI --> WB
+    AB --> GB
+    AB -. 503 / node gate .-> T
+    WB -. 503 on start .-> W
+    OP --> HI
+    OP -. reset .-> WB

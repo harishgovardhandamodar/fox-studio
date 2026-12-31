@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Open: 3 consecutive failures<br/>(constitution / hitl_denied)
+    Closed --> Open: HardKill (forced)<br/>critic score 90
+    Open --> HalfOpen: cooldown 120s<br/>(evaluated at gate check)
+    HalfOpen --> Closed: 2 consecutive successes
+    HalfOpen --> Open: trial failure
+    Open --> Closed: operator reset (used in experiment)
+    Open --> Blocked503: new starts rejected<br/>"circuit breaker open"
+    Blocked503 --> HalfOpen: cooldown elapsed

@@ -236,7 +236,7 @@ macOS builds cannot be cross-compiled from Linux.
 - [AOS control plane](docs/AOS.md) — ledger, kill switch, env vars, API usage.
 - [Branch test report](docs/TEST-REPORT-AOS-BRANCH.md) — suites, E2E, and VirtualBox results (incl. known limitations).
 - [Spend-auditor E2E report](docs/TEST-REPORT-SPEND-AUDITOR.md) — 65 live checks (phases, validation, thinking plane, Fox Lab): 64 PASS · 1 WARN.
-- [Council reports](docs/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md) · [crypto trading](docs/CRYPTO-TRADING-COUNCIL.md) · [finance/healthcare/legal](docs/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md) — deliberation transcripts + chaos→resolution analysis; interactive viz at `docs/council-ai-crypto-keys.html`.
+- [Council reports](docs/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md) · [crypto trading](docs/CRYPTO-TRADING-COUNCIL.md) · [finance/healthcare/legal](docs/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md) — deliberation transcripts + chaos→resolution analysis; interactive viz at `docs/council-ai-crypto-keys.html`. Live experiment: [Crypto Rogue Desk](docs/CRYPTO-SWARM-EXPERIMENT.md) — chaos → council debate → rogue symptoms → breaker suppression cascade → hard-kill → resolution (screenshots + constellation GIF).
 
 ## Relation to Fox OS
 

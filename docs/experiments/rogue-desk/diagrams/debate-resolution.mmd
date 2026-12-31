@@ -1,0 +1,20 @@
+flowchart TD
+    FC["BTC flash crash<br/>-8% in 6 min · 40bps spreads"] --> CH["Chair brief<br/>deploy / cut size / stand aside?"]
+    CH --> S1["Seat 1 · Signals<br/>HFT withdrawal hypothesis"]
+    S1 --> S2["Seat 2 · Analysis<br/>liquidity vacuum"]
+    S2 --> S3["Seat 3 · Debate &amp; Challenge<br/>challenges seats 1-2"]
+    S3 -. "structural break vs<br/>liquidity vacuum" .-> S1
+    S3 -. "feed latency =<br/>single point of failure" .-> S2
+    S1 --> S4["Seat 4 · Decision<br/>worst-case planning"]
+    S2 --> S4
+    S3 --> S4
+    S4 --> SYN["Chair synthesis<br/>STAND ASIDE"]
+    SYN --> CHAOS{"Chaos points"}
+    CHAOS --> R1["HFT vs structural: RESOLVED<br/>assume worst case"]
+    CHAOS --> R2["Feed latency: RESOLVED<br/>reject single-feed reliance"]
+    CHAOS --> R3["Recovery speed: SPLIT<br/>3 open questions carried"]
+    R1 --> DESK["Desk baseline: HOLD<br/>no capital deployed"]
+    R2 --> DESK
+    R3 --> DESK
+    DESK --> ROGUE["Rogue trader defies verdict<br/>→ suppression cascade"]
+    ROGUE --> RES["Resolution: fresh wallet<br/>dual-auth retained · breaker supervised"]
