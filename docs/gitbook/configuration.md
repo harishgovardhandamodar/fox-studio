@@ -29,7 +29,7 @@
 | `FOX_BREAKER_COOLDOWN_SECS` | `120` | Open → half-open cooldown |
 | `FOX_BREAKER_HALF_OPEN_SUCCESSES` | `2` | Half-open successes to close |
 | `COUNCIL_CHAIR_MODEL` / `COUNCIL_SEAT_MODEL` | `qwen3.6:35b-mlx` / `llama3.1:8b` | Council runner models |
-| `AOS_CRITIC_MODEL` / `AOS_CRITIC_TIMEOUT_MS` | `llama3.2:1b` / `10000` | Semantic critic |
+| `AOS_CRITIC_MODEL` / `AOS_CRITIC_TIMEOUT_MS` | `llama3.2:1b` / `30000` | Semantic critic (one retry on cold-model timeouts; startup warm-up preloads the model) |
 | `AOS_LIVE_ENFORCEMENT` | unset (dry-run) | Set `1` on Linux/Fox OS for live kill/snapshot drivers |
 
 ## Dashboard environment

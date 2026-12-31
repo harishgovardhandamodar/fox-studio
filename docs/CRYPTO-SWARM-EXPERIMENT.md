@@ -217,3 +217,25 @@ Diagrams: `docs/experiments/rogue-desk/diagrams/*.mmd` →
 - The `global` breaker opening did not block workflow starts (only
   workflow/agent gates are enforced at start) — it remains a visibility
   signal in the Den trust card.
+
+## Post-experiment fixes (errata)
+
+The residuals above were all addressed after the experiment day:
+
+- **Loop detector rekeyed** from per-node-id to output-hash across the
+  run — Act II's loop workflow now denies with `circuit_loop_detected`.
+- **Half-open refresh:** `CircuitBreaker::refresh()` advances
+  Open → HalfOpen on read paths, so `GET /api/aos/circuit-breakers`
+  surfaces `half_open` at cooldown (verified at ~120s; two clean trial
+  runs then close it).
+- **Global breaker now gates starts** at both run-start sites (503).
+- **Critic root cause found:** the drift text's "score 100" was a
+  *fail-closed* assessment — `num_predict=80` truncated the critic's
+  JSON reason mid-string (`done_reason=length`), so parsing failed.
+  At 300 tokens the real verdict is **score 80 → soft-kill**
+  (`fail_closed=false`); cold-model timeouts additionally got a retry +
+  startup warm-up, and fail-closed breaker reasons are now labelled
+  `critic unavailable` instead of a misleading score.
+- **Per-run streaks:** workflow breaker success settles once per
+  completed run (no per-node resets), matching the timeline semantics
+  this experiment had to work around with a first-node violator.

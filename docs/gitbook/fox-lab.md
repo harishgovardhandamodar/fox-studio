@@ -62,6 +62,33 @@ Wilson CIs), `references.bib` from Fox Archive entries, `reproduce.sh`,
 results CSV/SARIF, and a reproducibility manifest. Plain-text output — no
 LaTeX toolchain required to generate it.
 
+## Data plane (`fox.data`)
+
+Cosine vector store with SPIFFE-collection ACLs and per-write lineage,
+a property graph with BFS neighbors, and TTL scratch memory — stdlib,
+file-backed. Demo seeds risk/signal vectors, links `trader →
+requires_approval → risk-gate`, and round-trips a scratch note.
+
+## Metering, scheduling & registry
+
+- **Meter (`fox.meter`)** — per-tenant hard/soft token quotas, usage
+  projections, invoices with cost attribution. Quota exhaustion surfaces
+  as structured `quota_exceeded`, never a bare 500.
+- **Scheduler (`fox.scheduler`)** — explainable multi-objective placement
+  (GPU affinity, NUMA, cost, proximity, load); residency mismatch is a
+  hard exclusion; full per-dimension breakdowns returned.
+- **Registry (`fox.registry`)** — GitOps-style agent versions with
+  `current` pointer, promote/rollback, and deterministic canary
+  bucketing (`route` is stable per run id).
+
+## Observability & Forge (`fox.obs` / `fox.forge`)
+
+Span trees with per-model cost attribution and declarative SLA checks
+(`evaluate_sla`) over trace steps. Forge **curates** high-value failures
+from replay sessions (kill reasons, injection hits, HITL denials) into
+airlock-sanitized DPO/SFT datasets; training itself stays an
+operator-configured external executor — no executor, queued manifest only.
+
 ## Pattern browser
 
 All **107 agent-eval patterns** (9 categories) served live through the

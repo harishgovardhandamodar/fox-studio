@@ -10,6 +10,7 @@
 * [Fox Lab](fox-lab.md)
 * [Eval, Patterns & Swarm Lab](eval-and-swarm.md)
 * [Research Councils](councils.md)
+* [Crypto Rogue Desk Experiment](crypto-rogue-desk.md)
 * [Memory & Airlock](memory-and-airlock.md)
 * [Configuration](configuration.md)
 * [Troubleshooting](troubleshooting.md)
