@@ -63,6 +63,7 @@ struct AppState {
     revoked: Arc<std::sync::Mutex<HashSet<String>>>,
     kill_driver: Arc<dyn KillSwitchDriver>,
     wallets: Arc<std::sync::Mutex<HashMap<String, ComputeWallet>>>,
+    circuit_breakers: Arc<std::sync::Mutex<HashMap<String, fox_core::circuit::CircuitBreaker>>>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -91,6 +92,68 @@ impl AppState {
             let _ = std::fs::write(dir.join(format!("{}.json", rec.run_id)),
                 serde_json::to_string(rec).unwrap_or_default());
         }
+    }
+
+    fn save_breakers(&self) {
+        if let Ok(m) = self.circuit_breakers.lock() { persist_json("circuit_breakers", &*m); }
+    }
+
+    fn record_breaker_failure(&self, scope: &str, id: &str, reason: &str, force: bool) -> fox_core::circuit::CircuitBreaker {
+        let (th, cool, succ) = breaker_thresholds();
+        let key = format!("{scope}:{id}");
+        let now = chrono::Utc::now();
+        let ts = now.to_rfc3339();
+        let (br, tripped) = {
+            let mut map = self.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
+            let b = map.entry(key.clone()).or_insert_with(|| fox_core::circuit::CircuitBreaker::new(&key, scope, th, cool, succ));
+            let was_open = b.state == fox_core::circuit::BreakerState::Open;
+            let now_open = b.record_failure(reason, &ts, now.timestamp(), force);
+            (b.clone(), now_open && !was_open)
+        };
+        self.save_breakers();
+        if tripped {
+            let run_ref = if scope == "agent" { id.to_string() } else { "aos".to_string() };
+            self.emit(RunEvent::new(&run_ref, "aos_breaker", Plane::Control, "circuit_open",
+                format!("breaker {key} OPEN: {reason}")));
+        }
+        br
+    }
+
+    fn record_breaker_success(&self, scope: &str, id: &str) -> fox_core::circuit::CircuitBreaker {
+        let (th, cool, succ) = breaker_thresholds();
+        let key = format!("{scope}:{id}");
+        let (br, closed) = {
+            let mut map = self.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
+            let b = map.entry(key.clone()).or_insert_with(|| fox_core::circuit::CircuitBreaker::new(&key, scope, th, cool, succ));
+            let closed = b.record_success();
+            (b.clone(), closed)
+        };
+        self.save_breakers();
+        if closed {
+            let run_ref = if scope == "agent" { id.to_string() } else { "aos".to_string() };
+            self.emit(RunEvent::new(&run_ref, "aos_breaker", Plane::Control, "circuit_closed",
+                format!("breaker {key} CLOSED after successful trials")));
+        }
+        br
+    }
+
+    fn breaker_allows(&self, scope: &str, id: &str) -> (bool, fox_core::circuit::CircuitBreaker) {
+        let (th, cool, succ) = breaker_thresholds();
+        let key = format!("{scope}:{id}");
+        let now = chrono::Utc::now();
+        let (allowed, br, transitioned) = {
+            let mut map = self.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
+            let b = map.entry(key.clone()).or_insert_with(|| fox_core::circuit::CircuitBreaker::new(&key, scope, th, cool, succ));
+            let (allowed, transitioned) = b.allow(now.timestamp());
+            (allowed, b.clone(), transitioned)
+        };
+        if transitioned {
+            self.save_breakers();
+            let run_ref = if scope == "agent" { id.to_string() } else { "aos".to_string() };
+            self.emit(RunEvent::new(&run_ref, "aos_breaker", Plane::Control, "circuit_half_open",
+                format!("breaker {key} HALF-OPEN — trial admitted")));
+        }
+        (allowed, br)
     }
 
     fn save_wallets(&self) {
@@ -209,6 +272,13 @@ fn load_json<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_str(&std::fs::read_to_string(state_file(name)).ok()?).ok()
 }
 
+fn breaker_thresholds() -> (u32, u64, u32) {
+    let th = std::env::var("FOX_BREAKER_FAILURE_THRESHOLD").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let cool = std::env::var("FOX_BREAKER_COOLDOWN_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
+    let succ = std::env::var("FOX_BREAKER_HALF_OPEN_SUCCESSES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    (th, cool, succ)
+}
+
 fn load_approvals() -> HashMap<String, ApprovalRequest> {
     let mut m = load_json::<HashMap<String, ApprovalRequest>>("approvals").unwrap_or_default();
     for v in m.values_mut() {
@@ -269,6 +339,30 @@ async fn healthz() -> Json<Value> {
 
 /// GET /api/setup/status — first-run health aggregation for the Den setup
 /// card: every local dependency the studio needs, with remediation hints.
+/// GET /api/aos/circuit-breakers — all breaker states (rogue-agent suppression).
+async fn circuit_breakers_list(State(state): State<AppState>) -> Json<Value> {
+    let map = state.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list: Vec<_> = map.values().cloned().collect();
+    list.sort_by(|a, b| a.id.cmp(&b.id));
+    Json(json!({"breakers": list}))
+}
+
+/// POST /api/aos/circuit-breakers/{id}/reset — manual operator reset.
+async fn circuit_breaker_reset(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let mut map = state.circuit_breakers.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(b) = map.get_mut(&id) else {
+        return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("circuit breaker not found: {id}")}))));
+    };
+    b.reset();
+    let cloned = b.clone();
+    drop(map);
+    state.save_breakers();
+    let run_ref = if id.starts_with("agent:") { id.trim_start_matches("agent:").to_string() } else { "aos".to_string() };
+    state.emit(RunEvent::new(&run_ref, "aos_breaker", Plane::Control, "circuit_closed",
+        format!("breaker {id} manually reset by operator")));
+    Ok(Json(serde_json::to_value(cloned).unwrap_or(json!({}))))
+}
+
 async fn setup_status(State(state): State<AppState>) -> Json<Value> {
     let mut checks: Vec<Value> = Vec::new();
     let mut push = |name: &str, status: &str, detail: String, hint: Option<String>| {
@@ -479,6 +573,10 @@ async fn start_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> 
         return (StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({"valid": false, "errors": errors}))).into_response();
     }
+    let (allowed, br) = state.breaker_allows("workflow", &body.workflow.metadata.name);
+    if !allowed {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for workflow {}", body.workflow.metadata.name), "breaker": br}))).into_response();
+    }
     let run_id = uuid::Uuid::new_v4().to_string();
     let wf = body.workflow;
     state.record_start(&run_id, &wf);
@@ -604,6 +702,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
                 wf.policy.spectrum_level, wf.policy.network)));
     let mut last_output = String::new();
+    let mut loop_counts: std::collections::HashMap<String, (String, u32)> = std::collections::HashMap::new();
     let mut ctx: Value = input.clone().unwrap_or_else(|| json!({}));
     let mut has_ctx: bool = input.is_some();
     for node in wf.execution_order() {
@@ -617,6 +716,17 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
             state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "skipped",
                 format!("skipped: condition unmet ({conds})")));
             continue;
+        }
+
+        // Circuit breaker gate: an open per-agent breaker aborts the run.
+        let (agent_ok, agent_br) = state.breaker_allows("agent", &run_id);
+        if !agent_ok {
+            state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "circuit_open",
+                format!("circuit breaker open for agent {} ({}) — run aborted", run_id, agent_br.last_reason.clone().unwrap_or_default())));
+            state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                format!("workflow {} denied by circuit breaker at {}", wf.metadata.name, node.id)));
+            state.record_status(&run_id, "denied");
+            return;
         }
 
         // HITL approval gate: pause until the UI/CLI decides (or timeout).
@@ -645,6 +755,8 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                         format!("approval {id} denied/expired — run aborted")));
                     state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                         format!("workflow {} denied at {}", wf.metadata.name, node.id)));
+                    state.record_breaker_failure("agent", &run_id, "hitl_denied", false);
+                    state.record_breaker_failure("workflow", &wf.metadata.name, "hitl_denied", false);
                     state.record_status(&run_id, "denied");
                     return;
                 }
@@ -712,6 +824,20 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                 has_ctx = true;
             }
         }
+        {
+            let ent = loop_counts.entry(node.id.clone()).or_insert_with(|| (String::new(), 0));
+            if ent.0 == message && !message.is_empty() { ent.1 += 1; } else { ent.0 = message.clone(); ent.1 = 1; }
+            if ent.1 >= 3 {
+                state.record_breaker_failure("agent", &run_id, &format!("loop detected at {}", node.id), false);
+                state.record_breaker_failure("workflow", &wf.metadata.name, &format!("loop detected at {}", node.id), false);
+                state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "circuit_loop_detected",
+                    format!("identical output x3 at {} — run aborted", node.id)));
+                state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                    format!("workflow {} denied by loop detection at {}", wf.metadata.name, node.id)));
+                state.record_status(&run_id, "denied");
+                return;
+            }
+        }
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Action, "execute", "running"));
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "output",
             message.chars().take(500).collect::<String>()));
@@ -735,9 +861,13 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                                 format!("constitution violation(s) [{}] — run aborted", ids.join(", "))));
                             state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                                 format!("workflow {} denied by constitution at {}", wf.metadata.name, node.id)));
+                            state.record_breaker_failure("agent", &run_id, "constitution_violation", false);
+                            state.record_breaker_failure("workflow", &wf.metadata.name, "constitution_violation", false);
                             state.record_status(&run_id, "denied");
                             return;
                         }
+                        state.record_breaker_success("agent", &run_id);
+                        state.record_breaker_success("workflow", &wf.metadata.name);
                     }
                     Err(_) => {
                         state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "constitution_skipped",
@@ -1194,6 +1324,10 @@ async fn run_named(State(state): State<AppState>, AxumPath(name): AxumPath<Strin
     };
     if let Err(errors) = wf.validate() {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"valid": false, "errors": errors}))).into_response();
+    }
+    let (allowed, br) = state.breaker_allows("workflow", &wf.metadata.name);
+    if !allowed {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for workflow {}", wf.metadata.name), "breaker": br}))).into_response();
     }
     let run_id = uuid::Uuid::new_v4().to_string();
     state.record_start(&run_id, &wf);
@@ -3558,6 +3692,8 @@ fn app(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/health", get(healthz))
         .route("/api/setup/status", get(setup_status))
+        .route("/api/aos/circuit-breakers", get(circuit_breakers_list))
+        .route("/api/aos/circuit-breakers/{id}/reset", post(circuit_breaker_reset))
         .route("/api/lab/bench/packs", get(lab_bench_packs))
         .route("/api/lab/bench/run", post(lab_bench_run))
         .route("/api/lab/archive", get(lab_archive_list).post(lab_archive_put))
@@ -3839,6 +3975,7 @@ async fn main() -> anyhow::Result<()> {
         revoked,
         kill_driver,
         wallets: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, ComputeWallet>>("wallets").unwrap_or_default())),
+        circuit_breakers: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, fox_core::circuit::CircuitBreaker>>("circuit_breakers").unwrap_or_default())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),

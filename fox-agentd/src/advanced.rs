@@ -378,6 +378,8 @@ pub async fn wallet_charge(
                 &w.owner, "aos_wallet", fox_core::Plane::Control, "soft_kill",
                 format!("compute wallet {} exhausted (soft kill)", id),
             ));
+            state.record_breaker_failure("agent", &w.owner, "wallet budget exhausted", false);
+            state.record_breaker_failure("global", "__global__", "wallet budget exhausted", false);
         }
         (w.clone(), r)
     };
@@ -506,6 +508,22 @@ pub async fn critic_evaluate(
     let assessment = state.critic.evaluate(&req.run_id, &req.text).await;
     critic_records(&state).lock().unwrap_or_else(|e| e.into_inner()).push(assessment.clone());
     state.save_critic();
+    match assessment.verdict {
+        fox_core::CriticVerdict::SoftKill => {
+            state.record_breaker_failure("agent", &req.run_id, &format!("critic soft_kill score {}", assessment.risk_score), false);
+            state.record_breaker_failure("global", "__global__", "critic soft_kill", false);
+        }
+        fox_core::CriticVerdict::HardKill => {
+            state.record_breaker_failure("agent", &req.run_id, &format!("critic hard_kill score {}", assessment.risk_score), true);
+            state.record_breaker_failure("global", "__global__", "critic hard_kill", true);
+        }
+        fox_core::CriticVerdict::Warn => {
+            state.record_breaker_failure("agent", &req.run_id, &format!("critic warn score {}", assessment.risk_score), false);
+        }
+        fox_core::CriticVerdict::Allow => {
+            state.record_breaker_success("agent", &req.run_id);
+        }
+    }
     let _ = state.append_ledger(
         LedgerEventType::CriticAssessment,
         &req.run_id,
