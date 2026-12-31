@@ -337,6 +337,51 @@ async fn healthz() -> Json<Value> {
 }
 
 
+/// GitBook dir: FOX_GITBOOK_DIR env, else <repo>/docs/gitbook relative to
+/// this crate's manifest dir (sibling-checkout layout).
+fn gitbook_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("FOX_GITBOOK_DIR") {
+        if !d.is_empty() { return PathBuf::from(d); }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/gitbook")
+}
+
+fn book_page_guard(name: &str) -> Option<String> {
+    let stem = name.strip_suffix(".md")?;
+    if stem.is_empty() || stem.len() > 64
+        || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+/// GET /api/docs/{page} — one GitBook markdown page (text/markdown).
+async fn docs_page(AxumPath(page): AxumPath<String>) -> Result<axum::response::Response, (StatusCode, Json<Value>)> {
+    let Some(page) = book_page_guard(&page) else {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "invalid page name"}))));
+    };
+    let path = gitbook_dir().join(&page);
+    let text = std::fs::read_to_string(&path).map_err(|_| (
+        StatusCode::NOT_FOUND, Json(json!({"error": format!("doc page not found: {page}")}))))?;
+    Ok(([(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")], text).into_response())
+}
+
+/// GET /api/docs/images/{name} — one GitBook illustration (png/svg).
+async fn docs_image(AxumPath(name): AxumPath<String>) -> Result<axum::response::Response, (StatusCode, Json<Value>)> {
+    if name.is_empty() || name.len() > 128 || name.contains('/') || name.contains("\\")
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "invalid image name"}))));
+    }
+    let path = gitbook_dir().join("images").join(&name);
+    let bytes = std::fs::read(&path).map_err(|_| (
+        StatusCode::NOT_FOUND, Json(json!({"error": format!("doc image not found: {name}")}))))?;
+    let ctype = if name.ends_with(".svg") { "image/svg+xml" }
+        else if name.ends_with(".png") { "image/png" }
+        else if name.ends_with(".jpg") || name.ends_with(".jpeg") { "image/jpeg" }
+        else { "application/octet-stream" };
+    Ok(([(axum::http::header::CONTENT_TYPE, ctype)], axum::body::Body::from(bytes)).into_response())
+}
+
 /// GET /api/setup/status — first-run health aggregation for the Den setup
 /// card: every local dependency the studio needs, with remediation hints.
 /// GET /api/aos/circuit-breakers — all breaker states (rogue-agent suppression).
@@ -3692,6 +3737,8 @@ fn app(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/health", get(healthz))
         .route("/api/setup/status", get(setup_status))
+        .route("/api/docs/{page}", get(docs_page))
+        .route("/api/docs/images/{name}", get(docs_image))
         .route("/api/aos/circuit-breakers", get(circuit_breakers_list))
         .route("/api/aos/circuit-breakers/{id}/reset", post(circuit_breaker_reset))
         .route("/api/lab/bench/packs", get(lab_bench_packs))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon, Beaker } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon, Beaker, BookOpen } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -20,10 +20,11 @@ import AgentsView from "./views/AgentsView";
 import MemoryView from "./views/MemoryView";
 import ResearchView from "./views/ResearchView";
 import LabView from "./views/LabView";
+import HelpView from "./views/HelpView";
 import CommandPalette from "./components/CommandPalette";
 import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
-type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs";
+type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs" | "help";
 
 const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; forensics?: boolean }[] = [
   { id: "den", label: "Den", icon: Home },
@@ -40,6 +41,7 @@ const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; f
   { id: "aos", label: "AOS Safety & Ledger", icon: OctagonX },
   { id: "cluster", label: "Cluster Map", icon: Server },
   { id: "logs", label: "Logs & Agents", icon: Terminal },
+  { id: "help", label: "Help", icon: BookOpen },
 ];
 
 export default function App() {
@@ -408,6 +410,7 @@ export default function App() {
         {view === "aos" && <AosView />}
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
         {view === "logs" && <LogsView />}
+        {view === "help" && <HelpView />}
           </>
         )}
       </main>
