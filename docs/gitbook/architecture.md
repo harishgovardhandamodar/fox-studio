@@ -1,30 +1,6 @@
 # Architecture
 
-```mermaid
-flowchart LR
-    subgraph UI["fox-ui (React + TS)"]
-        VIEWS["Den · Canvas · Theater · Swarm Lab<br/>Research · Fox Lab · AOS · Memory"]
-    end
-    subgraph SHELL["Tauri shell (Rust)"]
-        PLUG["notification · global-shortcut<br/>updater · process"]
-    end
-    subgraph CORE["fox-agentd (Rust, axum)"]
-        API["REST + SSE<br/>workflows · runs · AOS · lab · council"]
-        STATE[("state dir<br/>runs · wallets · ledger<br/>breakers · memory")]
-    end
-    PY["fox-os python libs<br/>memoryd · airlockd · bench<br/>archive · constitution · gamelab"]
-    EV["agent-eval CLI<br/>gold / run / swarm"]
-    DB["agent-eval-dashboard :5176"]
-    RT["model router :11434"]
-
-    VIEWS --> SHELL --> API
-    API --> STATE
-    API -->|"python3 bridge (JSON stdin/out)"| PY
-    API --> EV
-    API --> DB
-    API --> RT
-    DB --> RT
-```
+![Diagram](images/diagram-architecture-1.svg)
 
 ## Processes
 

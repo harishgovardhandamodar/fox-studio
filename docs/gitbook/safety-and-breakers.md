@@ -55,15 +55,7 @@ breakers, fed by five signals:
 | HITL denials | operator rejects an approval gate |
 | Loop detection | identical node output ×3 |
 
-```mermaid
-stateDiagram-v2
-    [*] --> Closed
-    Closed --> Open: failures ≥ threshold<br/>(or HardKill, forced)
-    Open --> HalfOpen: cooldown elapsed
-    HalfOpen --> Closed: N consecutive successes
-    HalfOpen --> Open: trial failure
-    Open --> Closed: operator reset
-```
+![Diagram](images/diagram-safety-and-breakers-1.svg)
 
 - **Open** breakers reject new run starts with `503` and abort a running
   agent at its next node — there is no “warn and continue” path.

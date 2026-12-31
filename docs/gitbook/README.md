@@ -4,23 +4,7 @@
 shell: a local-first control plane where autonomous agents get identity,
 memory, lineage, lifecycle — and a kill switch with gravity.
 
-```mermaid
-flowchart LR
-    subgraph Operator["Operator"]
-        UI["Fox Studio app<br/>(Tauri · WKWebView)"]
-    end
-    subgraph Local["This machine only · loopback"]
-        A["fox-agentd :5171<br/>control plane"]
-        D["agent-eval dashboard :5176"]
-        R["model router :11434<br/>(Ollama)"]
-        M["fox.memoryd<br/>(encrypted memory)"]
-    end
-    UI -->|REST + SSE| A
-    UI -.->|embedded toggle| D
-    A --> R
-    A --> M
-    A --> D
-```
+![Diagram](images/diagram-README-1.svg)
 
 ![The Den](images/den.png)
 

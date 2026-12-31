@@ -1,0 +1,7 @@
+flowchart TD
+    APP["fox-ui.app<br/>(Tauri shell)"] --> AD["fox-agentd :5171"]
+    APP -. toggle .-> DB["agent-eval-dashboard :5176"]
+    AD --> RT["model router :11434 (Ollama)"]
+    AD --> MEM["fox.memoryd (python, on demand)"]
+    AD --> EV["agent-eval CLI (gold runs)"]
+    DB --> RT

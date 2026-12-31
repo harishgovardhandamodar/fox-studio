@@ -3,15 +3,7 @@
 Fox Studio is a small constellation of **local, loopback-only** processes.
 The app window is only one of them — this page gets all five running.
 
-```mermaid
-flowchart TD
-    APP["fox-ui.app<br/>(Tauri shell)"] --> AD["fox-agentd :5171"]
-    APP -. toggle .-> DB["agent-eval-dashboard :5176"]
-    AD --> RT["model router :11434 (Ollama)"]
-    AD --> MEM["fox.memoryd (python, on demand)"]
-    AD --> EV["agent-eval CLI (gold runs)"]
-    DB --> RT
-```
+![Diagram](images/diagram-getting-started-1.svg)
 
 ## Prerequisites
 

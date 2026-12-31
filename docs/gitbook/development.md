@@ -61,6 +61,16 @@ Signing secrets (repo *Settings → Secrets and variables → Actions*):
 `APPLE_SIGNING_IDENTITY`, `NOTARY_KEYCHAIN_PROFILE`. Without them the
 release ships ad-hoc signed — functional, with Gatekeeper friction.
 
+## GitBook
+
+The manual in this folder is plain Markdown + `SUMMARY.md` (GitBook/HonKit
+format). Preview locally with `npx honkit serve docs/gitbook`
+(`http://localhost:4000`), or sync `docs/gitbook/` as the root of a
+GitBook.com space. Diagram sources live in `diagrams/*.mmd`; the pages
+embed pre-rendered SVGs (`images/diagram-*.svg`, produced with
+`npx @mermaid-js/mermaid-cli -i diagrams/<page>-1.mmd -o images/diagram-<page>-1.svg`)
+so they render identically everywhere — regenerate after editing a source.
+
 ## Conventions
 
 - **Fail closed everywhere:** ledger startup, critic, constitution,
