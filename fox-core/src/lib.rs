@@ -12,6 +12,7 @@
 pub const FOX_VERSION: &str = "beta_0.0.0.5";
 
 pub mod airlock;
+pub mod circuit;
 pub mod critic;
 pub mod kill_switch;
 pub mod ledger;
