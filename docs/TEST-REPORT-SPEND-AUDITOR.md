@@ -1,15 +1,15 @@
 # Test Report — Corporate Spend Auditor (`hello-world-spend-auditor`)
 
-- **Generated:** 2026-12-31T17:37:51Z (latest full run; earlier history: initial run, airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, P0–P2 hardening, then P10 hardening — suite re-run green, see Findings)
+- **Generated:** 2026-12-31T18:52:37Z (latest full run; earlier history: initial run, airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, P0–P2 hardening, P10 hardening, P11 runner integration — suite re-run green, see Findings)
 - **Target:** local `fox-agentd` at `http://127.0.0.1:5171` (launchd services `os.fox.agentd`/`os.fox.evaldash`, macOS arm64, universal app)
-- **Fox Studio version:** 0.1.0 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
-- **Method:** black-box HTTP test harness (82 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
+- **Fox Studio version:** 0.1.1 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
+- **Method:** black-box HTTP test harness (92 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
 
-## Summary: 81 PASS · 1 WARN · 0 FAIL (82 checks)
+## Summary: 91 PASS · 1 WARN · 0 FAIL (92 checks)
 
 Workflow phases exercised: `trigger → read-receipt → airlock-sanitize → llm-extract → policy-check → hitl-flag (> $500) / log-safe (≤ $500) → log-safe → complete`, plus thinking-plane checks (P7) and hardening checks (P10, below).
 
-Runs created (latest suite run): approve-path `e2b5ee00-081f-4719-aa20-54d0f614f177`, deny-path `03e36777-12ed-45ed-8bb4-6f57d4419607`, SSE-path `ac525fc7-ab1b-4ec6-abf0-51a2fb4c33b4`, thinking-path `de7bf00b-808a-4a04-ac1c-ef679a91f728`.
+Runs created (latest suite run): approve-path `ac513e6a-5e5b-4f7b-85d4-2fb9dce4bb8f`, deny-path `8a1d6963-3a2d-4a27-8168-551486ea6d60`, SSE-path `d56d46ca-edcd-45ff-855b-5076a2d74553`, thinking-path `92354ea3-2bea-4d5e-97ed-84bb7d0b8ac8`.
 
 ### P10 Hardening (added after the deep-analysis fixes)
 
