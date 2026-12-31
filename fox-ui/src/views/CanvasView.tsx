@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ReactFlow, Background, Controls, MiniMap, addEdge, Handle, Position,
+  ReactFlow, Background, Controls, MiniMap, Panel, addEdge, Handle, Position,
   type Node, type Edge, type Connection,
 } from "@xyflow/react";
 import { Bot, Wrench, ShieldCheck, Zap, FileOutput, Plus, Play, Save, FileCheck2, FlaskConical, Undo2, Redo2 } from "lucide-react";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { AgentWorkflow, NodeKind, RunEvent, SpectrumLevel, NetworkMode } from "../types";
-import { api } from "../api";
+import { api, type CircuitBreaker } from "../api";
 
 const KIND_META: Record<NodeKind, { label: string; icon: typeof Bot; color: string }> = {
   trigger: { label: "Trigger", icon: Zap, color: "#ffb43a" },
@@ -37,6 +37,36 @@ function FoxNodeLabel({ data }: { data: { label: string; kind: NodeKind; sub?: s
 
 const nodeTypes = { foxNode: FoxNodeLabel };
 
+function BreakerNodeLabel({ data }: { data: { label: string; state: string; streak: string; reason?: string } }) {
+  const color = data.state === "open" ? "#ff5347" : data.state === "half_open" ? "#fbbf24" : "#4ade80";
+  return (
+    <div className="px-3 py-2 w-48" title={data.reason ?? ""}>
+      <Handle type="target" position={Position.Left} isConnectable={false} id="in" />
+      <Handle type="target" position={Position.Top} isConnectable={false} id="sig" />
+      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <div className="flex items-center gap-1.5">
+        <Zap size={14} style={{ color }} />
+        <span className="font-semibold text-xs">{data.label}</span>
+        <span className="ml-auto text-[10px] font-bold rounded-full px-1.5 py-0.5 border" style={{ color, borderColor: color }}>{data.state}</span>
+      </div>
+      <div className="text-[10px] text-fox-muted font-mono mt-0.5">{data.streak}</div>
+      {data.reason && <div className="text-[10px] text-fox-faint truncate">{data.reason}</div>}
+    </div>
+  );
+}
+
+function SignalNodeLabel({ data }: { data: { label: string; sub?: string; color: string } }) {
+  return (
+    <div className="px-2 py-1.5 w-36 text-center">
+      <Handle type="source" position={Position.Bottom} isConnectable={false} />
+      <div className="font-semibold text-xs" style={{ color: data.color }}>{data.label}</div>
+      {data.sub && <div className="text-[10px] text-fox-faint">{data.sub}</div>}
+    </div>
+  );
+}
+
+const circuitNodeTypes = { foxNode: FoxNodeLabel, breakerBlock: BreakerNodeLabel, signalBlock: SignalNodeLabel };
+
 interface Props {
   workflow: AgentWorkflow;
   onChange: (wf: AgentWorkflow) => void;
@@ -54,6 +84,16 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
   const [yamlDirty, setYamlDirty] = useState(false);
   const [status, setStatus] = useState<string>("");
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [canvasMode, setCanvasMode] = useState<"workflow" | "circuits">("workflow");
+  const [breakers, setBreakers] = useState<CircuitBreaker[]>([]);
+  useEffect(() => {
+    if (canvasMode !== "circuits") return;
+    let alive = true;
+    const f = () => { api.aosCircuitBreakers().then((r) => { if (alive) setBreakers(r.breakers ?? []); }).catch(() => {}); };
+    f();
+    const t = setInterval(f, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, [canvasMode]);
   // Undo/redo history (debounced workflow snapshots).
   const pastRef = useRef<string[]>([]);
   const futureRef = useRef<string[]>([]);
@@ -208,6 +248,62 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
     });
   }, []);
 
+  // Simulink-style circuit view: trigger → workflow breaker → node chain,
+  // agent breaker + dashed signal wires (critic/constitution/wallet/HITL/loop).
+  const circuitGraph = useMemo(() => {
+    const step = 235, y = 230;
+    const wfBr = breakers.find((b) => b.id === `workflow:${workflow.metadata.name}`);
+    const agBr = [...breakers].filter((b) => b.id.startsWith("agent:")).sort((a, b) => b.total_failures - a.total_failures)[0];
+    const firstAgentIdx = Math.max(0, workflow.nodes.findIndex((n) => n.type === "agent"));
+    const nx = (i: number) => 20 + step * (i + 2);
+    const nodes: Node[] = [];
+    const edges: Edge[] = [];
+    const brkData = (b: CircuitBreaker | undefined, label: string) => ({
+      label,
+      state: b?.state ?? "closed",
+      streak: b ? `${b.consecutive_failures}/${b.failure_threshold} failures · ok ${b.total_successes}` : "no signals yet",
+      reason: b?.last_reason ?? undefined,
+    });
+    const brkStyle = (b: CircuitBreaker | undefined) => ({
+      border: `1.5px solid ${b?.state === "open" ? "#ff5347" : b?.state === "half_open" ? "#fbbf24" : "#4ade80"}`,
+      background: "rgb(var(--fox-alt))", borderRadius: 10,
+    });
+    nodes.push({ id: "trigger", type: "foxNode", position: { x: 20, y }, data: { label: workflow.trigger.type, kind: "trigger" as NodeKind, sub: "" } });
+    nodes.push({ id: "__wf_breaker", type: "breakerBlock", position: { x: 20 + step, y }, data: brkData(wfBr, "Workflow breaker"), style: brkStyle(wfBr) });
+    workflow.nodes.forEach((n, i) => {
+      nodes.push({ id: n.id, type: "foxNode", position: { x: nx(i), y }, data: { label: n.role ?? n.tool ?? n.id, kind: n.type, sub: n.model?.model_id ?? n.tool ?? "" } });
+    });
+    const agentX = nx(firstAgentIdx);
+    nodes.push({ id: "__agent_breaker", type: "breakerBlock", position: { x: agentX, y: 84 }, data: brkData(agBr, "Agent breaker"), style: brkStyle(agBr) });
+    const signals: [string, string, string, string][] = [
+      ["sig-critic", "Critic", "#a78bfa", "soft/hard kills"],
+      ["sig-constitution", "Constitution", "#ff5347", "tripwire violations"],
+      ["sig-wallet", "Wallet", "#f59e0b", "budget exhaustion"],
+      ["sig-hitl", "HITL", "#ff7a29", "approval denials"],
+      ["sig-loop", "Loop detector", "#fb923c", "identical output x3"],
+    ];
+    signals.forEach(([id, label, color, sub], i) => {
+      nodes.push({ id, type: "signalBlock", position: { x: agentX + i * 170, y: 8 }, data: { label, sub, color }, style: { border: `1px dashed ${color}`, background: "transparent", borderRadius: 8 } });
+    });
+    const sigTarget = (from: string, to: string, color: string, id: string) =>
+      edges.push({ id, source: from, target: to, targetHandle: "sig", animated: true, style: { stroke: color, strokeDasharray: "6 4" } });
+    edges.push({ id: "__e_trig_wf", source: "trigger", target: "__wf_breaker", targetHandle: "in" });
+    if (workflow.nodes[0]) {
+      edges.push({ id: "__e_wf_first", source: "__wf_breaker", target: workflow.nodes[0].id, targetHandle: "in" });
+    }
+    for (const e of workflow.edges) {
+      if (e.from === "trigger") continue;
+      edges.push({ id: `ce-${e.from}-${e.to}`, source: e.from, target: e.to, label: e.condition ?? undefined });
+    }
+    sigTarget("sig-critic", "__agent_breaker", "#a78bfa", "se-critic");
+    sigTarget("sig-constitution", "__agent_breaker", "#ff5347", "se-const-agent");
+    sigTarget("sig-constitution", "__wf_breaker", "#ff5347", "se-const-wf");
+    sigTarget("sig-wallet", "__agent_breaker", "#f59e0b", "se-wallet");
+    sigTarget("sig-hitl", "__wf_breaker", "#ff7a29", "se-hitl");
+    sigTarget("sig-loop", "__agent_breaker", "#fb923c", "se-loop");
+    return { nodes, edges };
+  }, [workflow, breakers]);
+
   const selectedNode = workflow.nodes.find((n) => n.id === selected) ?? null;
 
   const patchNode = (patch: Partial<typeof workflow.nodes[number]>) => {
@@ -342,6 +438,10 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
             );
           })}
         <span className="flex-1" />
+        <div className="flex rounded-lg border border-fox-border overflow-hidden text-xs font-semibold">
+          <button onClick={() => setCanvasMode("workflow")} className={`px-2 py-1 ${canvasMode === "workflow" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>Workflow</button>
+          <button onClick={() => setCanvasMode("circuits")} title="Signal-flow circuit view: breakers + signal wires (live states)" className={`px-2 py-1 ${canvasMode === "circuits" ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"}`}>⚡ Circuits</button>
+        </div>
         <button onClick={() => setLibraryOpen(!libraryOpen)}
           className={`text-xs border rounded px-2 py-1 ${libraryOpen ? "bg-fox-accent text-black font-semibold border-fox-accent" : "bg-fox-alt border-fox-border hover:bg-fox-high"}`}>
           Template Library
@@ -394,19 +494,33 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
       <div className="flex flex-1 min-h-0">
         <div className="flex-1 min-w-0">
           <ReactFlow
-            nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes}
-            onConnect={onConnect} onNodesChange={onNodesChange}
-            onNodeClick={(_, n) => setSelected(n.id)}
+            key={canvasMode}
+            nodes={canvasMode === "circuits" ? circuitGraph.nodes : flowNodes}
+            edges={canvasMode === "circuits" ? circuitGraph.edges : flowEdges}
+            nodeTypes={canvasMode === "circuits" ? circuitNodeTypes : nodeTypes}
+            onConnect={canvasMode === "circuits" ? undefined : onConnect}
+            onNodesChange={canvasMode === "circuits" ? undefined : onNodesChange}
+            onNodeClick={canvasMode === "circuits" ? undefined : (_, n) => setSelected(n.id)}
+            nodesDraggable={canvasMode !== "circuits"}
             fitView colorMode={theme}
           >
             <Background color="#8a7761" />
             <Controls />
             <MiniMap pannable zoomable style={{ background: "transparent" }}
               nodeColor={(n) => KIND_META[(((n.data ?? {}) as { kind?: NodeKind }).kind ?? "agent")].color} />
+            {canvasMode === "circuits" && (
+              <Panel position="top-left">
+                <div className="bg-fox-surface/90 border border-fox-border rounded-lg px-3 py-2 text-[11px] space-y-1">
+                  <div className="font-semibold text-xs">⚡ Agent circuits — signal flow</div>
+                  <div><span style={{ color: "#a78bfa" }}>- -</span> critic · <span style={{ color: "#ff5347" }}>- -</span> constitution · <span style={{ color: "#f59e0b" }}>- -</span> wallet · <span style={{ color: "#ff7a29" }}>- -</span> HITL · loop ×3</div>
+                  <div>breakers: <span style={{ color: "#4ade80" }}>closed</span> / <span style={{ color: "#fbbf24" }}>half-open</span> / <span style={{ color: "#ff5347" }}>open</span> · live from /api/aos/circuit-breakers</div>
+                </div>
+              </Panel>
+            )}
           </ReactFlow>
         </div>
 
-        {selectedNode && (
+        {canvasMode === "workflow" && selectedNode && (
           <aside className="w-64 border-l border-fox-border bg-fox-surface p-3 space-y-3 overflow-y-auto">
             <h3 className="font-semibold text-sm">Node: {selectedNode.id}</h3>
             <label className="block text-xs text-fox-muted">Role
