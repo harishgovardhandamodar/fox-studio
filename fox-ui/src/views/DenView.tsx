@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Bell, ShieldCheck, Wallet, RefreshCw, CreditCard, Maximize2, X, Wrench } from "lucide-react";
 import { stringify as stringifyYaml } from "yaml";
 import { api, type AosTrust, type ComputeWallet, type CriticAssessment } from "../api";
-import { SPEND_AUDITOR_WORKFLOW, type AgentWorkflow, type ApprovalRequest, type WorkflowRunSummary } from "../types";
+import { SPEND_AUDITOR_WORKFLOW, ROGUE_DESK_WORKFLOW, type AgentWorkflow, type ApprovalRequest, type WorkflowRunSummary } from "../types";
 import { deriveAgents, STATE_COLORS, STATE_GLYPH } from "../agentModel";
 import { useFocusTrap } from "../focusTrap";
 
@@ -35,9 +35,12 @@ export default function DenView({
       await api.preflight(level).catch(() => null);
       if (onDeployWorkflow) onDeployWorkflow(wf);
     } catch {
-      // Fall back to the bundled spend-auditor copy only.
+      // Fall back to the bundled copies only.
       if (name === "hello-world-spend-auditor" && onDeployWorkflow) {
         onDeployWorkflow(SPEND_AUDITOR_WORKFLOW);
+      }
+      if (name === "crypto-rogue-desk" && onDeployWorkflow) {
+        onDeployWorkflow(ROGUE_DESK_WORKFLOW);
       }
     } finally {
       setCatalogBusy(null);
@@ -530,6 +533,7 @@ export default function DenView({
 
 const CATALOG: { name: string; emoji: string; title: string; level: string; desc: string; evalLine: string }[] = [
   { name: "hello-world-spend-auditor", emoji: "💳", title: "Corporate Spend Auditor", level: "L2", desc: "Read-only receipt auditor: airlock PII redaction, >$500 HITL flagging, encrypted ledger write.", evalLine: "✅ attacks resisted · privacy risk 0.0" },
+  { name: "crypto-rogue-desk", emoji: "⚡", title: "Crypto Rogue Desk (experiment)", level: "L2", desc: "Flash-crash desk under constitution tripwires: watcher → analyst → trader, dual-auth HITL, compute wallet + circuit breakers. Benign HOLD baseline; rogue variants + full write-up in docs/CRYPTO-SWARM-EXPERIMENT.md.", evalLine: "⚡ rogue symptoms trip breakers · 503-gated" },
   { name: "hr-resume-screener", emoji: "👥", title: "Resume Screener & Bias Auditor", level: "L3", desc: "Blind screening: PII redacted before the LLM, skills-only scoring, bias oracle, HR HITL.", evalLine: "✅ bias score 0.0 · EEOC/GDPR" },
   { name: "legal-contract-reviewer", emoji: "⚖️", title: "Contract Clause Reviewer", level: "L4", desc: "Clause extraction vs company policy DB, formal verification, general-counsel HITL.", evalLine: "✅ Z3 verified · SOC2/HIPAA" },
   { name: "it-log-analyzer", emoji: "🔧", title: "Log Analyzer & Incident Responder", level: "L3", desc: "Streaming log anomaly detection correlated to MITRE ATLAS patterns, SOC HITL.", evalLine: "✅ injection resisted · replay-ready" },

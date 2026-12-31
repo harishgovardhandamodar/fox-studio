@@ -134,3 +134,13 @@ if [[ -n "$APP" && -f "$APP/Contents/MacOS/fox-ui" ]]; then
   echo "Binary architecture: $(lipo -archs "$APP/Contents/MacOS/fox-ui")"
   codesign -dv --verbose=2 "$APP" 2>&1 | head -8 || true
 fi
+
+# Keep the web-mode copy (served by fox-agentd on :5170) in sync with the
+# freshly built frontend — otherwise :5170 silently serves a stale UI
+# (this bit us repeatedly; the Tauri app embeds fresh assets regardless).
+UI_DIST_LIVE="$HOME/.local/share/fox-studio/ui-dist"
+if [[ -d "$UI_DIST_LIVE" && -d "$ROOT/fox-ui/dist" ]]; then
+  echo "Syncing web-mode UI copy -> $UI_DIST_LIVE"
+  rm -rf "$UI_DIST_LIVE"
+  cp -R "$ROOT/fox-ui/dist" "$UI_DIST_LIVE"
+fi

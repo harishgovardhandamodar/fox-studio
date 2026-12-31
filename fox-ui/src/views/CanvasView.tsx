@@ -502,6 +502,7 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
             onNodesChange={canvasMode === "circuits" ? undefined : onNodesChange}
             onNodeClick={canvasMode === "circuits" ? undefined : (_, n) => setSelected(n.id)}
             nodesDraggable={canvasMode !== "circuits"}
+            multiSelectionKeyCode={["Shift", "Meta"]}
             fitView colorMode={theme}
           >
             <Background color="#8a7761" />
