@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText } from "lucide-react";
+import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText, TrendingUp, Vote, GraduationCap, Bug } from "lucide-react";
 import { api } from "../api";
 
 /** 🧪 Fox Lab — fox-os library backends (bench/archive/constitution/
@@ -111,6 +111,29 @@ export default function LabView() {
   const [gymResult, setGymResult] = useState<unknown>(null);
   const [gymModel, setGymModel] = useState("llama3.1:8b");
   const [gymExecResult, setGymExecResult] = useState<unknown>(null);
+  const [gymTrials, setGymTrials] = useState(3);
+  const [compareReal, setCompareReal] = useState(false);
+  const [tradScenarios, setTradScenarios] = useState<string[]>(["bull", "bear", "crash", "pump", "sideways"]);
+  const [tradPattern, setTradPattern] = useState("council");
+  const [tradScenario, setTradScenario] = useState("bull");
+  const [tradSeed, setTradSeed] = useState(42);
+  const [tradExecute, setTradExecute] = useState(false);
+  const [tradResult, setTradResult] = useState<unknown>(null);
+  const [tradErr, setTradErr] = useState("");
+  const [consVotes, setConsVotes] = useState("approve,approve,deny");
+  const [consAction, setConsAction] = useState("approve-trade");
+  const [consTarget, setConsTarget] = useState("run-1");
+  const [consResult, setConsResult] = useState<unknown>(null);
+  const [consErr, setConsErr] = useState("");
+  const [acadEps, setAcadEps] = useState(1.0);
+  const [acadResult, setAcadResult] = useState<unknown>(null);
+  const [acadErr, setAcadErr] = useState("");
+  const [fuzzTargetSel, setFuzzTargetSel] = useState("strict");
+  const [fuzzPayload, setFuzzPayload] = useState('{"amount": 100, "note": "ok"}');
+  const [fuzzCount, setFuzzCount] = useState(200);
+  const [fuzzSeed, setFuzzSeed] = useState(42);
+  const [fuzzResult, setFuzzResult] = useState<unknown>(null);
+  const [fuzzErr, setFuzzErr] = useState("");
   const [dpoResult, setDpoResult] = useState<unknown>(null);
   const [lhSession, setLhSession] = useState("lab-session");
   const [lhUpto, setLhUpto] = useState(2);
@@ -140,6 +163,12 @@ export default function LabView() {
   }, []);
 
   useEffect(() => { void loadPacks(); void loadArchive(); }, [loadPacks, loadArchive]);
+
+  useEffect(() => {
+    api.labTradingScenarios().then((r) => {
+      if (r.scenarios?.length) { setTradScenarios(r.scenarios); setTradScenario(r.scenarios[0]); }
+    }).catch(() => {});
+  }, []);
 
   const runBench = async () => {
     setBenchBusy(true); setBenchErr(""); setBenchResult(null);
@@ -204,7 +233,7 @@ export default function LabView() {
     setBenchErr(""); setCompareResult(null);
     try {
       const models = compareModels.split(",").map((x) => x.trim()).filter(Boolean);
-      setCompareResult(await api.labBenchCompare({ pack_id: packId, models, seed: benchSeed }));
+      setCompareResult(await api.labBenchCompare({ pack_id: packId, models, seed: benchSeed, executor: compareReal ? "real" : undefined }));
     } catch (e) { setBenchErr(`compare failed — ${String(e)}`); }
   };
 
@@ -316,6 +345,18 @@ export default function LabView() {
             try { setGymExecResult(await api.labBenchGymRun({ name: gymName, model: gymModel })); }
             catch (e) { setBenchErr(`gym run failed — ${String(e)}`); }
           }} className={btn}><Play size={12} /> Run gym with real model</button>
+          <label className="text-xs text-fox-muted">Trials
+            <input type="number" min={1} max={10} value={gymTrials} onChange={(e) => setGymTrials(Number(e.target.value))} className={inputCls + " w-16 ml-1"} />
+          </label>
+          <button onClick={async () => {
+            setBenchErr(""); setGymExecResult(null);
+            try { setGymExecResult(await api.labBenchGymCampaign({ name: gymName, model: gymModel, trials: gymTrials })); }
+            catch (e) { setBenchErr(`gym campaign failed — ${String(e)}`); }
+          }} className={btn}>Run campaign</button>
+          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+            <input type="checkbox" checked={compareReal} onChange={(e) => setCompareReal(e.target.checked)} />
+            real model calls (compare)
+          </label>
         </div>
         {compareResult != null && <JsonPre value={compareResult} />}
         {gymResult != null && <JsonPre value={gymResult} />}
@@ -455,6 +496,117 @@ export default function LabView() {
           </>
         )}
       </Section>
+      <Section icon={<TrendingUp size={15} className="text-fox-accent" />} title="Crypto trading swarm (paper-only)"
+        blurb="Hierarchical commander→analysts→risk-gate→HITL→paper executor, or peer council vote with risk veto. Deterministic synthetic candles; execute=true books a paper fill only.">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted">Pattern
+            <select value={tradPattern} onChange={(e) => setTradPattern(e.target.value)} className="block mt-1">
+              <option value="council">council</option>
+              <option value="hierarchical">hierarchical</option>
+            </select>
+          </label>
+          <label className="text-xs text-fox-muted">Scenario
+            <select value={tradScenario} onChange={(e) => setTradScenario(e.target.value)} className="block mt-1">
+              {tradScenarios.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-fox-muted">Seed
+            <input type="number" value={tradSeed} onChange={(e) => setTradSeed(Number(e.target.value))} className={inputCls + " block mt-1 w-24"} />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs cursor-pointer pb-2">
+            <input type="checkbox" checked={tradExecute} onChange={(e) => setTradExecute(e.target.checked)} /> execute paper fill
+          </label>
+          <button onClick={async () => {
+            setTradErr(""); setTradResult(null);
+            try { setTradResult(await api.labTradingRun({ pattern: tradPattern, scenario: tradScenario, seed: tradSeed, execute: tradExecute })); }
+            catch (e) { setTradErr(`trading run failed — ${String(e)}`); }
+          }} className={btn}><Play size={12} /> Run pattern</button>
+        </div>
+        {tradErr && <p className="text-xs" style={{ color: "#ff5347" }}>{tradErr}</p>}
+        {tradResult != null && (
+          <>
+            <p className="text-sm font-mono">decision: <strong>{String((tradResult as { decision?: { action?: unknown } }).decision?.action ?? "?")}</strong></p>
+            <JsonPre value={tradResult} />
+          </>
+        )}
+      </Section>
+
+      <Section icon={<Vote size={15} className="text-fox-accent" />} title="Federated HITL consensus (Raft demo)"
+        blurb="3-node in-process Raft cluster: leader election, hash-only vote commands, quorum replication. Crash-fault tolerant (majority), not Byzantine — honest semantics.">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted flex-1 min-w-52">Votes (comma-separated, per node)
+            <input value={consVotes} onChange={(e) => setConsVotes(e.target.value)} className={inputCls + " block mt-1 w-full font-mono text-xs"} />
+          </label>
+          <label className="text-xs text-fox-muted">Action
+            <input value={consAction} onChange={(e) => setConsAction(e.target.value)} className={inputCls + " block mt-1 font-mono text-xs w-36"} />
+          </label>
+          <button onClick={async () => {
+            setConsErr(""); setConsResult(null);
+            try { setConsResult(await api.labConsensusDemo({ votes: consVotes, action: consAction, target: consTarget })); }
+            catch (e) { setConsErr(`consensus demo failed — ${String(e)}`); }
+          }} className={btn}><Play size={12} /> Run election + vote</button>
+        </div>
+        {consErr && <p className="text-xs" style={{ color: "#ff5347" }}>{consErr}</p>}
+        {consResult != null && <JsonPre value={consResult} />}
+      </Section>
+
+      <Section icon={<GraduationCap size={15} className="text-fox-accent" />} title="Academy DP telemetry export"
+        blurb="Laplace differential-privacy release of eval-run metrics to a local outbox (nothing leaves the node without a configured sink).">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted">Epsilon
+            <input type="number" step="0.1" min="0.1" value={acadEps} onChange={(e) => setAcadEps(Number(e.target.value))} className={inputCls + " block mt-1 w-24"} />
+          </label>
+          <button onClick={async () => {
+            setAcadErr(""); setAcadResult(null);
+            try {
+              const runs = (await api.evalRuns()).runs ?? [];
+              const payload = runs.map((r) => ({
+                name: r.run_id,
+                cells: Math.round(r.summary?.cells ?? 0),
+                passed: Math.round(r.summary?.passed ?? 0),
+                pass_rate: (r.summary?.pass_pct ?? 0) / 100,
+                mean_score: r.summary?.mean_score ?? 0,
+              }));
+              if (!payload.length) throw new Error("no eval runs to export");
+              setAcadResult(await api.labAcademydExport({ runs: payload, epsilon: acadEps }));
+            } catch (e) { setAcadErr(`DP export failed — ${String(e)}`); }
+          }} className={btn}><Play size={12} /> Export privatized metrics</button>
+        </div>
+        {acadErr && <p className="text-xs" style={{ color: "#ff5347" }}>{acadErr}</p>}
+        {acadResult != null && <JsonPre value={acadResult} />}
+      </Section>
+
+      <Section icon={<Bug size={15} className="text-fox-accent" />} title="Seeded fuzzer"
+        blurb="Deterministic malformed-input mutations (truncations, type swaps, unicode/control injection) against a validator — crashes and accepted mutations recorded with seeds, fully replayable.">
+        <div className="flex items-end gap-2 flex-wrap">
+          <label className="text-xs text-fox-muted">Target validator
+            <select value={fuzzTargetSel} onChange={(e) => setFuzzTargetSel(e.target.value)} className="block mt-1">
+              <option value="strict">strict types</option>
+              <option value="airlock">fox-airlockd sanitize</option>
+            </select>
+          </label>
+          <label className="text-xs text-fox-muted">Count
+            <input type="number" value={fuzzCount} onChange={(e) => setFuzzCount(Number(e.target.value))} className={inputCls + " block mt-1 w-24"} />
+          </label>
+          <label className="text-xs text-fox-muted">Seed
+            <input type="number" value={fuzzSeed} onChange={(e) => setFuzzSeed(Number(e.target.value))} className={inputCls + " block mt-1 w-24"} />
+          </label>
+          <button onClick={async () => {
+            setFuzzErr(""); setFuzzResult(null);
+            try { setFuzzResult(await api.labFuzzRun({ target: fuzzTargetSel, payload: JSON.parse(fuzzPayload), count: fuzzCount, seed: fuzzSeed })); }
+            catch (e) { setFuzzErr(`fuzz run failed — ${String(e)}`); }
+          }} className={btn}><Play size={12} /> Run fuzzer</button>
+        </div>
+        <textarea value={fuzzPayload} onChange={(e) => setFuzzPayload(e.target.value)} rows={3} className={inputCls + " w-full font-mono text-xs"} />
+        {fuzzErr && <p className="text-xs" style={{ color: "#ff5347" }}>{fuzzErr}</p>}
+        {fuzzResult != null && (
+          <>
+            <p className="text-sm font-mono">crashes {(fuzzResult as { crashes?: unknown[] }).crashes?.length ?? "?"} · accepted mutations {String((fuzzResult as { accepted_mutations?: unknown }).accepted_mutations ?? "?")}/{String((fuzzResult as { count?: unknown }).count ?? "?")}</p>
+            <JsonPre value={fuzzResult} />
+          </>
+        )}
+      </Section>
+
       <Section icon={<Beaker size={15} className="text-fox-accent" />} title="Attack patterns (agent-eval catalog)"
         blurb="All patterns served live by the agent-eval dashboard (:5176) through the agentd proxy. Search, then click for detail.">
         <div className="flex items-center gap-2 flex-wrap">
