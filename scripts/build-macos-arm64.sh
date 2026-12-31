@@ -126,7 +126,7 @@ fi
 
 # bundle.active, targets, icon, and minimumSystemVersion come from
 # tauri.macos.conf.json (merged automatically on macOS).
-npx tauri build "${TAURI_TARGET_ARGS[@]}" "${TAURI_CONFIG_ARGS[@]}"
+npx tauri build "${TAURI_TARGET_ARGS[@]}" ${TAURI_CONFIG_ARGS[@]+"${TAURI_CONFIG_ARGS[@]}"}
 
 # Workspace builds land in $ROOT/target (fox-ui/src-tauri is a member of
 # the root workspace); look there and in the per-package dir just in case.
