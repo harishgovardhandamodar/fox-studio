@@ -21,6 +21,7 @@ export interface WorkflowNode {
   approval_gate?: { enabled: boolean; on_actions?: string[] };
   tool?: string;
   command?: string;
+  agent_id?: string;
 }
 
 export interface AgentWorkflow {
@@ -33,6 +34,8 @@ export interface AgentWorkflow {
     network: NetworkMode;
     eval_gate?: { require_preflight: boolean; block_on_silent_compromise?: boolean; max_privacy_risk_index?: number };
     constitution?: { id: string; text: string; enforcement?: string[]; weight?: number }[];
+    auto_critic?: boolean;
+    wallet_id?: string;
   };
   nodes: WorkflowNode[];
   edges: { from: string; to: string; condition?: string }[];

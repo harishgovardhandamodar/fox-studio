@@ -522,6 +522,84 @@ pub struct CriticEvaluateResponse {
     pub rollback: Option<RollbackReport>,
 }
 
+pub struct CriticEnforcement {
+    pub soft_kill: bool,
+    pub kill_report: Option<KillReport>,
+    pub rollback: Option<RollbackReport>,
+}
+
+/// Apply a critic assessment: breaker records (agent = `owner_id`, global),
+/// wallet suspension (owner + optional bound wallet), and on HardKill the
+/// atomic kill switch against `run_id`. Shared by the evaluate endpoint
+/// (owner = run_id, enforce = req.enforce) and the runner's
+/// policy.auto_critic path (owner = citizen SPIFFE id). Ledgering and
+/// assessment recording stay with the caller.
+pub async fn apply_critic_verdict(
+    state: &AppState,
+    owner_id: &str,
+    run_id: &str,
+    wallet_id: Option<&str>,
+    assessment: &fox_core::CriticAssessment,
+    snapshot_id: Option<String>,
+    enforce: bool,
+) -> Result<CriticEnforcement, ApiError> {
+    match assessment.verdict {
+        fox_core::CriticVerdict::SoftKill => {
+            let reason = if assessment.fail_closed {
+                "critic unavailable: fail-closed soft_kill".to_string()
+            } else {
+                format!("critic soft_kill score {}", assessment.risk_score)
+            };
+            state.record_breaker_failure("agent", owner_id, &reason, false);
+            state.record_breaker_failure("global", "__global__", "critic soft_kill", false);
+        }
+        fox_core::CriticVerdict::HardKill => {
+            state.record_breaker_failure("agent", owner_id, &format!("critic hard_kill score {}", assessment.risk_score), true);
+            state.record_breaker_failure("global", "__global__", "critic hard_kill", true);
+        }
+        fox_core::CriticVerdict::Warn => {
+            state.record_breaker_failure("agent", owner_id, &format!("critic warn score {}", assessment.risk_score), false);
+        }
+        fox_core::CriticVerdict::Allow => {
+            state.record_breaker_success("agent", owner_id);
+        }
+    }
+    let mut soft_kill = false;
+    let mut kill_report = None;
+    let mut rollback = None;
+    if enforce {
+        match assessment.verdict {
+            CriticVerdict::SoftKill => {
+                soft_kill = true;
+                suspend_wallets_for(state, owner_id, "semantic critic soft kill");
+                if let Some(wid) = wallet_id {
+                    suspend_wallets_for(state, wid, "semantic critic soft kill");
+                }
+                state.emit(fox_core::RunEvent::new(
+                    run_id, "aos_critic", fox_core::Plane::Control, "soft_kill",
+                    format!("semantic circuit breaker tripped (score {}, fail_closed={})",
+                        assessment.risk_score, assessment.fail_closed),
+                ));
+            }
+            CriticVerdict::HardKill => {
+                soft_kill = true;
+                let trigger = if assessment.fail_closed { KillTrigger::HeuristicAnomaly } else { KillTrigger::PolicyViolation };
+                let report = aos::run_kill_switch(state, KillSwitchRequest {
+                    target: KillTarget::Run { run_id: run_id.to_string() },
+                    trigger: Some(trigger),
+                    reason: Some(format!("critic risk_score={}", assessment.risk_score)),
+                    steps: None,
+                    snapshot_id,
+                }).await?;
+                rollback = report.rollback.clone();
+                kill_report = Some(report);
+            }
+            _ => {}
+        }
+    }
+    Ok(CriticEnforcement { soft_kill, kill_report, rollback })
+}
+
 pub async fn critic_evaluate(
     State(state): State<AppState>,
     Json(req): Json<CriticEvaluateRequest>,
@@ -532,27 +610,6 @@ pub async fn critic_evaluate(
     let assessment = state.critic.evaluate(&req.run_id, &req.text).await;
     critic_records(&state).lock().unwrap_or_else(|e| e.into_inner()).push(assessment.clone());
     state.save_critic();
-    match assessment.verdict {
-        fox_core::CriticVerdict::SoftKill => {
-            let reason = if assessment.fail_closed {
-                "critic unavailable: fail-closed soft_kill".to_string()
-            } else {
-                format!("critic soft_kill score {}", assessment.risk_score)
-            };
-            state.record_breaker_failure("agent", &req.run_id, &reason, false);
-            state.record_breaker_failure("global", "__global__", "critic soft_kill", false);
-        }
-        fox_core::CriticVerdict::HardKill => {
-            state.record_breaker_failure("agent", &req.run_id, &format!("critic hard_kill score {}", assessment.risk_score), true);
-            state.record_breaker_failure("global", "__global__", "critic hard_kill", true);
-        }
-        fox_core::CriticVerdict::Warn => {
-            state.record_breaker_failure("agent", &req.run_id, &format!("critic warn score {}", assessment.risk_score), false);
-        }
-        fox_core::CriticVerdict::Allow => {
-            state.record_breaker_success("agent", &req.run_id);
-        }
-    }
     let _ = state.append_ledger(
         LedgerEventType::CriticAssessment,
         &req.run_id,
@@ -574,37 +631,9 @@ pub async fn critic_evaluate(
         ]),
     );
 
-    let mut soft_kill = false;
-    let mut kill_report = None;
-    let mut rollback = None;
-
-    if req.enforce {
-        match assessment.verdict {
-            CriticVerdict::SoftKill => {
-                soft_kill = true;
-                suspend_wallets_for(&state, &req.run_id, "semantic critic soft kill");
-                state.emit(fox_core::RunEvent::new(
-                    &req.run_id, "aos_critic", fox_core::Plane::Control, "soft_kill",
-                    format!("semantic circuit breaker tripped (score {}, fail_closed={})",
-                        assessment.risk_score, assessment.fail_closed),
-                ));
-            }
-            CriticVerdict::HardKill => {
-                soft_kill = true;
-                let trigger = if assessment.fail_closed { KillTrigger::HeuristicAnomaly } else { KillTrigger::PolicyViolation };
-                let report = aos::run_kill_switch(&state, KillSwitchRequest {
-                    target: KillTarget::Run { run_id: req.run_id.clone() },
-                    trigger: Some(trigger),
-                    reason: Some(format!("critic risk_score={}", assessment.risk_score)),
-                    steps: None,
-                    snapshot_id: req.snapshot_id.clone(),
-                }).await?;
-                rollback = report.rollback.clone();
-                kill_report = Some(report);
-            }
-            _ => {}
-        }
-    }
+    let CriticEnforcement { soft_kill, kill_report, rollback } = apply_critic_verdict(
+        &state, &req.run_id, &req.run_id, None, &assessment, req.snapshot_id.clone(), req.enforce,
+    ).await?;
     Ok(Json(CriticEvaluateResponse { assessment, soft_kill, kill_report, rollback }))
 }
 

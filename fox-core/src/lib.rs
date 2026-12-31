@@ -158,7 +158,17 @@ pub struct Policy {
     /// every node (fox.constitution tripwires; violation aborts the run).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constitution: Option<Vec<ConstitutionPrinciple>>,
+    /// Score every agent node's output with the semantic critic and enforce
+    /// soft/hard kills inside the runner (default off: one model call per node).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_critic: bool,
+    /// Bind runs to a compute wallet (by wallet id): charged per node;
+    /// a suspended/exhausted/missing wallet denies the run (fail-closed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet_id: Option<String>,
 }
+
+fn is_false(v: &bool) -> bool { !*v }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConstitutionPrinciple {
@@ -232,6 +242,10 @@ pub struct WorkflowNode {
     /// Optional shell command for `agent`/`mcp_tool` nodes (mock/bwrap runner).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub command: Option<String>,
+    /// Stable citizen identity (SPIFFE id) for breaker/wallet/memory keying
+    /// across runs. Defaults to `spiffe://fox-os.local/<workflow>/<node>`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub agent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -580,6 +594,7 @@ pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
         approval_gate: None,
         tool: None,
         command: None,
+        agent_id: None,
     });
     edges.push(Edge { from: "trigger".into(), to: "agent".into(), condition: None });
 
@@ -598,6 +613,7 @@ pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
             approval_gate: Some(ApprovalGate { enabled: true, on_actions: vec!["csv_append".into()] }),
             tool: None,
             command: None,
+            agent_id: None,
         });
         edges.push(Edge { from: "agent".into(), to: "writer".into(), condition: None });
     }
@@ -611,7 +627,7 @@ pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
             tags: vec!["generated".into(), "palette".into()],
         },
         trigger,
-        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None },
+        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None, auto_critic: false, wallet_id: None },
         nodes,
         edges,
     }

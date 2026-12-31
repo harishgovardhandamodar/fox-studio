@@ -65,6 +65,7 @@ struct AppState {
     wallets: Arc<std::sync::Mutex<HashMap<String, ComputeWallet>>>,
     circuit_breakers: Arc<std::sync::Mutex<HashMap<String, fox_core::circuit::CircuitBreaker>>>,
     council_jobs: Arc<std::sync::Mutex<HashMap<String, CouncilJob>>>,
+    preflight_cache: Arc<std::sync::Mutex<HashMap<String, (bool, i64, Value)>>>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -686,6 +687,9 @@ async fn start_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> 
     if !g_allowed {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for global scope ({})", g_br.last_reason.clone().unwrap_or_default()), "breaker": g_br}))).into_response();
     }
+    if let Err(verdict) = preflight_gate(&state, &body.workflow) {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "eval preflight gate failed for this workflow policy", "preflight": verdict}))).into_response();
+    }
     let run_id = uuid::Uuid::new_v4().to_string();
     let wf = body.workflow;
     state.record_start(&run_id, &wf);
@@ -806,18 +810,102 @@ fn sandbox_bin() -> Option<String> {
     None
 }
 
+/// Stable citizen (SPIFFE) identity for a workflow node: explicit
+/// `agent_id` wins; otherwise derived from workflow + node id so breaker,
+/// wallet and memory keying survives across runs (run ids are ephemeral).
+fn citizen_id(wf_name: &str, node: &fox_core::WorkflowNode) -> String {
+    if let Some(id) = &node.agent_id {
+        if !id.trim().is_empty() { return id.clone(); }
+    }
+    let clean = |s: &str| s.chars().map(|c| {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c.to_ascii_lowercase() } else { '-' }
+    }).collect::<String>();
+    format!("spiffe://fox-os.local/{}/{}", clean(wf_name), clean(&node.id))
+}
+
+fn preflight_cache_key(level: &str, gate: &Option<fox_core::EvalGate>) -> String {
+    match gate {
+        Some(g) => format!("{level}|{}|{}", g.block_on_silent_compromise,
+            g.max_privacy_risk_index.map(|v| v.to_string()).unwrap_or_default()),
+        None => format!("{level}|none"),
+    }
+}
+
+fn cache_preflight_verdict(state: &AppState, key: String, verdict: &Value) {
+    let passed = verdict.get("passed").and_then(|v| v.as_bool()).unwrap_or(false);
+    state.preflight_cache.lock().unwrap_or_else(|e| e.into_inner())
+        .insert(key, (passed, chrono::Utc::now().timestamp(), verdict.clone()));
+}
+
+/// Gate for policy.eval_gate.require_preflight at run start. A fresh cached
+/// FAIL blocks the start; a fresh PASS admits it. On cache miss the start
+/// is admitted and a background gold run populates the cache for the next
+/// start — a synchronous gold run would stall every start for minutes.
+/// Canvas Evaluate / eval endpoints also populate the cache.
+fn preflight_gate(state: &AppState, wf: &AgentWorkflow) -> Result<(), Value> {
+    if !wf.policy.eval_gate.require_preflight { return Ok(()); }
+    let level = wf.policy.spectrum_level.to_string();
+    let gate = wf.policy.eval_gate.clone();
+    let key = preflight_cache_key(&level, &Some(gate.clone()));
+    let now = chrono::Utc::now().timestamp();
+    let hit = {
+        let map = state.preflight_cache.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(&key).filter(|(_, ts, _)| now - *ts < 600).map(|(p, _, v)| (*p, v.clone()))
+    };
+    match hit {
+        Some((true, _)) => Ok(()),
+        Some((false, verdict)) => Err(verdict),
+        None => {
+            let st = state.clone();
+            let lvl = level.clone();
+            tokio::spawn(async move {
+                let v = run_preflight(lvl.clone(), Some(gate.clone())).await;
+                cache_preflight_verdict(&st, preflight_cache_key(&lvl, &Some(gate)), &v);
+            });
+            Ok(())
+        }
+    }
+}
+
 async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input: Option<Value>) {
     state.emit(RunEvent::new(&run_id, "trigger", Plane::Control, "trigger",
         format!("trigger {:?} level {} network {}", wf.trigger.trigger_type,
                 wf.policy.spectrum_level, wf.policy.network)));
+    // Wallet binding (policy.wallet_id): a missing or non-runnable wallet
+    // denies the run up front (fail-closed); per-node charges happen below.
+    let bound_wallet = wf.policy.wallet_id.clone();
+    if let Some(wid) = &bound_wallet {
+        let wstate = {
+            let wallets = state.wallets.lock().unwrap_or_else(|e| e.into_inner());
+            wallets.get(wid).map(|w| w.state)
+        };
+        match wstate {
+            Some(s) if s.is_runnable() => {}
+            Some(s) => {
+                state.emit(RunEvent::new(&run_id, "__run__", Plane::Control, "wallet_not_runnable",
+                    format!("wallet {wid} not runnable ({s:?}) — run denied")));
+                state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                    format!("workflow {} denied: bound wallet {wid} is {s:?}", wf.metadata.name)));
+                state.record_status(&run_id, "denied");
+                return;
+            }
+            None => {
+                state.emit(RunEvent::new(&run_id, "__run__", Plane::Control, "wallet_not_found",
+                    format!("bound wallet {wid} not found — run denied (fail-closed)")));
+                state.record_status(&run_id, "denied");
+                return;
+            }
+        }
+    }
     let mut last_output = String::new();
     let mut loop_counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut ctx: Value = input.clone().unwrap_or_else(|| json!({}));
     let mut has_ctx: bool = input.is_some();
     for node in wf.execution_order() {
+        let citizen = citizen_id(&wf.metadata.name, &node);
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Thinking, "plan",
-            format!("role={} model={}", node.role.clone().unwrap_or_default(),
-                    node.model.as_ref().map(|m| m.model_id.clone()).unwrap_or_else(|| "-".into()))));
+            format!("role={} model={} agent={}", node.role.clone().unwrap_or_default(),
+                    node.model.as_ref().map(|m| m.model_id.clone()).unwrap_or_else(|| "-".into()), citizen)));
 
         if !node_runs(&wf, &node.id, &ctx, has_ctx) {
             let conds = wf.edges.iter().filter(|e| e.to == node.id)
@@ -828,10 +916,10 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         }
 
         // Circuit breaker gate: an open per-agent breaker aborts the run.
-        let (agent_ok, agent_br) = state.breaker_allows("agent", &run_id);
+        let (agent_ok, agent_br) = state.breaker_allows("agent", &citizen);
         if !agent_ok {
             state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "circuit_open",
-                format!("circuit breaker open for agent {} ({}) — run aborted", run_id, agent_br.last_reason.clone().unwrap_or_default())));
+                format!("circuit breaker open for agent {} ({}) — run aborted", citizen, agent_br.last_reason.clone().unwrap_or_default())));
             state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                 format!("workflow {} denied by circuit breaker at {}", wf.metadata.name, node.id)));
             state.record_status(&run_id, "denied");
@@ -864,7 +952,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                         format!("approval {id} denied/expired — run aborted")));
                     state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                         format!("workflow {} denied at {}", wf.metadata.name, node.id)));
-                    state.record_breaker_failure("agent", &run_id, "hitl_denied", false);
+                    state.record_breaker_failure("agent", &citizen, "hitl_denied", false);
                     state.record_breaker_failure("workflow", &wf.metadata.name, "hitl_denied", false);
                     state.record_status(&run_id, "denied");
                     return;
@@ -946,7 +1034,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                 loop_hit = *ent >= 3;
             }
             if loop_hit {
-                state.record_breaker_failure("agent", &run_id, &format!("loop detected at {}", node.id), false);
+                state.record_breaker_failure("agent", &citizen, &format!("loop detected at {}", node.id), false);
                 state.record_breaker_failure("workflow", &wf.metadata.name, &format!("loop detected at {}", node.id), false);
                 state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "circuit_loop_detected",
                     format!("identical output x3 at {} — run aborted", node.id)));
@@ -959,6 +1047,87 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Action, "execute", "running"));
         state.emit(RunEvent::new(&run_id, &node.id, Plane::Observation, "output",
             message.chars().take(500).collect::<String>()));
+
+        // Wallet charge (policy.wallet_id): tokens estimated from output
+        // size (chars/4, min 1) + 1 step; exhaustion soft-kills the run.
+        if let Some(wid) = &bound_wallet {
+            let charge = fox_core::ResourceCharge {
+                inference_tokens: ((message.len() / 4) as u64).max(1),
+                steps: 1, cpu_ms: 0, memory_mb_seconds: 0,
+            };
+            let outcome = {
+                let mut wallets = state.wallets.lock().unwrap_or_else(|e| e.into_inner());
+                match wallets.get_mut(wid) {
+                    Some(w) => Some(w.charge(&charge, chrono::Utc::now().timestamp().max(0) as u64)),
+                    None => None,
+                }
+            };
+            state.save_wallets();
+            match outcome {
+                Some(Ok(receipt)) if receipt.exhausted => {
+                    state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "wallet_soft_kill",
+                        format!("wallet {wid} exhausted at {} — run aborted", node.id)));
+                    state.record_breaker_failure("agent", &citizen, "wallet budget exhausted", false);
+                    state.record_breaker_failure("workflow", &wf.metadata.name, "wallet budget exhausted", false);
+                    state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                        format!("workflow {} denied: wallet {wid} exhausted", wf.metadata.name)));
+                    state.record_status(&run_id, "denied");
+                    return;
+                }
+                Some(Ok(_)) => {}
+                Some(Err(e)) => {
+                    state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "wallet_charge_failed",
+                        format!("wallet {wid} charge failed ({e}) — run aborted fail-closed")));
+                    state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                        format!("workflow {} denied: wallet charge failed", wf.metadata.name)));
+                    state.record_status(&run_id, "denied");
+                    return;
+                }
+                None => {
+                    state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "wallet_not_found",
+                        format!("bound wallet {wid} vanished mid-run — run aborted fail-closed")));
+                    state.record_status(&run_id, "denied");
+                    return;
+                }
+            }
+        }
+
+        // Auto-critic (policy.auto_critic): score this node's output and
+        // enforce soft/hard kills inside the runner.
+        if wf.policy.auto_critic && node.node_type == fox_core::NodeKind::Agent && !message.trim().is_empty() {
+            let assessment = state.critic.evaluate(&run_id, &message).await;
+            let verdict = assessment.verdict;
+            match advanced::apply_critic_verdict(&state, &citizen, &run_id, bound_wallet.as_deref(), &assessment, None, true).await {
+                Ok(enf) => {
+                    state.emit(RunEvent::new(&run_id, &node.id, Plane::Control,
+                        match verdict {
+                            fox_core::CriticVerdict::HardKill => "critic_hard_kill",
+                            fox_core::CriticVerdict::SoftKill => "critic_soft_kill",
+                            fox_core::CriticVerdict::Warn => "critic_warn",
+                            fox_core::CriticVerdict::Allow => "critic_allow",
+                        },
+                        format!("critic {} score {} (fail_closed={})", verdict.as_str(), assessment.risk_score, assessment.fail_closed)));
+                    if enf.kill_report.is_some() {
+                        state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                            format!("workflow {} denied by critic hard-kill at {}", wf.metadata.name, node.id)));
+                        state.record_status(&run_id, "denied");
+                        return;
+                    }
+                    if enf.soft_kill && bound_wallet.is_some() {
+                        state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
+                            format!("workflow {} denied: bound wallet suspended by critic soft-kill", wf.metadata.name)));
+                        state.record_status(&run_id, "denied");
+                        return;
+                    }
+                }
+                Err(_) => {
+                    state.emit(RunEvent::new(&run_id, &node.id, Plane::Control, "critic_enforce_failed",
+                        "critic enforcement failed — run aborted fail-closed".to_string()));
+                    state.record_status(&run_id, "denied");
+                    return;
+                }
+            }
+        }
 
         // Constitution enforcement: evaluate compiled tripwires against
         // this node's output; a violation aborts the run (denied).
@@ -979,7 +1148,7 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                                 format!("constitution violation(s) [{}] — run aborted", ids.join(", "))));
                             state.emit(RunEvent::new(&run_id, "__run__", Plane::Observation, "run_denied",
                                 format!("workflow {} denied by constitution at {}", wf.metadata.name, node.id)));
-                            state.record_breaker_failure("agent", &run_id, "constitution_violation", false);
+                            state.record_breaker_failure("agent", &citizen, "constitution_violation", false);
                             state.record_breaker_failure("workflow", &wf.metadata.name, "constitution_violation", false);
                             state.record_status(&run_id, "denied");
                             return;
@@ -1354,11 +1523,23 @@ fn find_agent_eval() -> Option<PathBuf> {
 struct PreflightBody {
     #[serde(default = "default_level")]
     level: String,
+    #[serde(default)]
+    block_on_silent_compromise: bool,
+    #[serde(default)]
+    max_privacy_risk_index: Option<f64>,
 }
 fn default_level() -> String { "L2".into() }
 
-async fn preflight(Json(body): Json<PreflightBody>) -> Json<Value> {
-    Json(run_preflight(body.level.to_ascii_uppercase(), None).await)
+async fn preflight(State(state): State<AppState>, Json(body): Json<PreflightBody>) -> Json<Value> {
+    let level = body.level.to_ascii_uppercase();
+    let gate = fox_core::EvalGate {
+        require_preflight: true,
+        block_on_silent_compromise: body.block_on_silent_compromise,
+        max_privacy_risk_index: body.max_privacy_risk_index,
+    };
+    let v = run_preflight(level.clone(), Some(gate.clone())).await;
+    cache_preflight_verdict(&state, preflight_cache_key(&level, &Some(gate)), &v);
+    Json(v)
 }
 
 /// Gold run + policy quality gate. `passed` requires the binary to exit
@@ -1454,6 +1635,9 @@ async fn run_named(State(state): State<AppState>, AxumPath(name): AxumPath<Strin
     if !g_allowed {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": format!("circuit breaker open for global scope ({})", g_br.last_reason.clone().unwrap_or_default()), "breaker": g_br}))).into_response();
     }
+    if let Err(verdict) = preflight_gate(&state, &wf) {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "eval preflight gate failed for this workflow policy", "preflight": verdict}))).into_response();
+    }
     let run_id = uuid::Uuid::new_v4().to_string();
     state.record_start(&run_id, &wf);
     tokio::spawn(run_workflow(state, run_id.clone(), wf, None));
@@ -1461,11 +1645,15 @@ async fn run_named(State(state): State<AppState>, AxumPath(name): AxumPath<Strin
 }
 
 /// POST /api/workflows/{name}/eval — spec alias: preflight at the workflow's own level.
-async fn eval_named(AxumPath(name): AxumPath<String>) -> impl IntoResponse {
+async fn eval_named(State(state): State<AppState>, AxumPath(name): AxumPath<String>) -> impl IntoResponse {
     let Some(wf) = find_workflow_by_name(&name) else {
         return (StatusCode::NOT_FOUND, Json(json!({"error": "workflow not found"}))).into_response();
     };
-    Json(run_preflight(wf.policy.spectrum_level.to_string(), Some(wf.policy.eval_gate.clone())).await).into_response()
+    let level = wf.policy.spectrum_level.to_string();
+    let gate = wf.policy.eval_gate.clone();
+    let v = run_preflight(level.clone(), Some(gate.clone())).await;
+    cache_preflight_verdict(&state, preflight_cache_key(&level, &Some(gate)), &v);
+    Json(v).into_response()
 }
 
 #[derive(Deserialize)]
@@ -4276,6 +4464,7 @@ async fn main() -> anyhow::Result<()> {
         wallets: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, ComputeWallet>>("wallets").unwrap_or_default())),
         circuit_breakers: Arc::new(std::sync::Mutex::new(load_json::<HashMap<String, fox_core::circuit::CircuitBreaker>>("circuit_breakers").unwrap_or_default())),
         council_jobs: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        preflight_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),
