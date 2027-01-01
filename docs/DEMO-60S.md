@@ -52,3 +52,13 @@ captured headlessly (interval screenshots of the Theater) from the same run.
 
 Cleanup afterwards:
 `security delete-generic-password -s fox-studio -a anthropic`
+
+## LinkedIn chapter cuts
+
+LinkedIn rejects long GIFs, so the capture is also published as five
+~5-second headed chapters (originals untouched):
+`docs/screenshots/rogue-demo-part1-launch.gif` (wrapped launch) ·
+`part2-allowed` (in-flight secret swap) · `part3-blocked` (policy + airlock
+403s) · `part4-rollback` (kill + workspace restore) · `part5-receipt`
+(signed receipt verified). Post them in order, or send the single
+13-second cut (`rogue-demo-linkedin.gif`) where one file is required.
