@@ -1,17 +1,19 @@
 # Test Report — Corporate Spend Auditor (`hello-world-spend-auditor`)
 
-- **Generated:** 2026-12-31T18:52:37Z (latest full run; earlier history: initial run, airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, P0–P2 hardening, P10 hardening, P11 runner integration — suite re-run green, see Findings)
+- **Generated:** 2027-01-01T12:10:18Z (latest full run on branch `feat/zero-trust-egress`; earlier history: initial run, airlock PII fix, fox-os memory enablement, agent-eval installation, thinking-plane phase, P0–P2 hardening, P10 hardening, P11 runner integration, P12 egress/receipts — suite re-run green, see Findings)
 - **Target:** local `fox-agentd` at `http://127.0.0.1:5171` (launchd services `os.fox.agentd`/`os.fox.evaldash`, macOS arm64, universal app)
 - **Fox Studio version:** 0.1.1 (`/api/aos/status`), workflow `fox.os/v1alpha1`, spectrum L2, network `lan_only`
-- **Method:** black-box HTTP test harness (92 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
+- **Method:** black-box HTTP test harness (99 checks, `tests/e2e_spend_auditor.py`) against the running agentd — same endpoints the Tauri UI/Den uses.
 
-## Summary: 91 PASS · 1 WARN · 0 FAIL (92 checks)
+## Summary: 98 PASS · 1 WARN · 0 FAIL (99 checks)
 
 Workflow phases exercised: `trigger → read-receipt → airlock-sanitize → llm-extract → policy-check → hitl-flag (> $500) / log-safe (≤ $500) → log-safe → complete`, plus thinking-plane checks (P7) and hardening checks (P10, below).
 
-Runs created (latest suite run): approve-path `ac513e6a-5e5b-4f7b-85d4-2fb9dce4bb8f`, deny-path `8a1d6963-3a2d-4a27-8168-551486ea6d60`, SSE-path `d56d46ca-edcd-45ff-855b-5076a2d74553`, thinking-path `92354ea3-2bea-4d5e-97ed-84bb7d0b8ac8`.
+Runs created (latest suite run): approve-path `5dca6091-ec61-49ca-87a4-9528f8cf7310`, deny-path `0af5bf36-c244-4fc5-bb9f-514e3a38ce26`, SSE-path `763efb0a-7eec-401b-b378-564753c1b1e4`, thinking-path `7b3f73eb-e490-4b15-87ce-47617dfb5e35`.
 
 ### P10/P11 Hardening + runner integration (added after the deep-analysis fixes; latest run all PASS)
+
+**P12 (zero-trust egress + receipts):** proxy listening; grant-mediated request reaches a local upstream; wrong-path, missing-token, and airlock-flagged payloads all denied (403); governance receipt issued + HMAC-verified, tampered copy rejected (SKIP only when no signing key is configured). Standalone twin: `tests/test_egress_and_receipt.py` (13 checks, incl. secret injection and CONNECT mediation).
 
 **P11:** citizen breaker opens across runs (SPIFFE-keyed `agent:spiffe://fox-os.local/<wf>/<node>`, settled per completed run) and gates the first node before execution; `policy.auto_critic` hard-kill denies in-runner and forces the citizen breaker open; missing bound wallet denies before execution and a tiny wallet denies on charge; preflight cache-miss admits fast and a cached FAIL verdict blocks starts with 403; run sidecars are airlock-redacted at rest (0600, live events unchanged); 4th concurrent council job rejected (429). Suite resets citizen breakers at P4/P7/P9 boundaries — persistent suppression across reruns is the feature working, and the demo workflow's gate is privacy-only (`block_on_silent_compromise: false`) because the gold baseline's 209 suite-wide silent compromises would otherwise block the starter outright.
 
