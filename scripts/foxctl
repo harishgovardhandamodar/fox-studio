@@ -179,6 +179,65 @@ def cmd_wrap(args):
     return rc
 
 
+def cmd_enroll_operator(args):
+    """Generate (or reuse) an Ed25519 operator key and enroll with fox-agentd."""
+    import base64, hashlib, subprocess, time
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    home = os.path.expanduser("~")
+    keydir = os.path.join(home, ".fox", "keys")
+    os.makedirs(keydir, mode=0o700, exist_ok=True)
+    priv_path = os.path.join(keydir, "operator.ed25519.pem")
+    assurance = "software_ed25519"
+    hardware = False
+
+    if args.force or not os.path.exists(priv_path):
+        priv = Ed25519PrivateKey.generate()
+        pem = priv.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ).decode()
+        with open(priv_path, "w") as f:
+            f.write(pem)
+        os.chmod(priv_path, 0o600)
+    else:
+        priv = serialization.load_pem_private_key(open(priv_path, "rb").read(), password=None)
+
+    raw_pub = priv.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    fp = hashlib.sha256(raw_pub).hexdigest()
+    pub_b64 = base64.b64encode(raw_pub).decode()
+
+    if args.hardware_backed and sys.platform == "darwin":
+        # Seal the PKCS8 PEM into macOS Keychain and remove plaintext key.
+        res = subprocess.run([
+            "security", "add-generic-password", "-s", "os.fox.hic.operator",
+            "-a", args.operator_id, "-w", open(priv_path).read(), "-U", "-T", "",
+        ], capture_output=True, text=True)
+        if res.returncode == 0:
+            os.remove(priv_path)
+            assurance = "touch_id"
+            hardware = True
+        else:
+            print(f"foxctl: Keychain seal failed ({res.stderr.strip()[:120]}); keeping 0600 key", file=sys.stderr)
+
+    body = {
+        "operator_id": args.operator_id,
+        "key_fingerprint": fp,
+        "public_key_b64": pub_b64,
+        "auth_assurance": assurance,
+        "hardware_backed": hardware,
+    }
+    st, r = req("POST", "/api/hic/operators/enroll", body, timeout=30)
+    if st != 200:
+        print(f"foxctl: enroll failed HTTP {st}: {r}", file=sys.stderr)
+        return 1
+    print(f"foxctl: enrolled {args.operator_id} ({assurance}) fingerprint={fp[:16]}…")
+    return 0
+
+
 def main():
     # Pre-split on "--": argparse REMAINDER would swallow wrap options
     # (--workspace/--policy) into the command tail.
@@ -223,6 +282,11 @@ def main():
     ex = pe_sub.add_parser("export")
     ex.add_argument("--profile", required=True)
     sub.add_parser("status")
+    eo = sub.add_parser("enroll-operator")
+    eo.add_argument("--operator-id", required=True)
+    eo.add_argument("--name", default="")
+    eo.add_argument("--hardware-backed", action="store_true")
+    eo.add_argument("--force", action="store_true")
     args = ap.parse_args(argv)
     if wrap_opts:
         if "--workspace" in wrap_opts:
@@ -245,6 +309,8 @@ def main():
             return 2
         sys.stdout.write(p.read_text())
         return 0
+    if args.command == "enroll-operator":
+        return cmd_enroll_operator(args)
     if args.command == "status":
         st, r = req("GET", "/api/aos/egress/status")
         print(json.dumps(r, indent=2)[:1600])
