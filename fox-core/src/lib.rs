@@ -16,6 +16,7 @@ pub mod attestation;
 pub mod circuit;
 pub mod critic;
 pub mod egress;
+pub mod human_control;
 pub mod receipt;
 pub mod kill_switch;
 pub mod ledger;
@@ -47,6 +48,9 @@ pub use snapshot::{
 pub use wallet::{
     ChargeReceipt, ComputeWallet, ResourceCharge, ResourceLimits, ResourceUsage, TaskPriority,
     WalletError, WalletState,
+};
+pub use human_control::{
+    AuthAssurance, AutonomyTier, HumanAttestation, HumanDecision, HumanGatePolicy,
 };
 pub use egress::{
     AgentWrapPolicy, EgressPolicy, EgressRule, EphemeralGrant, WrapCritic, WrapFilesystem,
@@ -188,6 +192,9 @@ pub struct Policy {
     /// traffic is policed/injected by the fox-agentd egress proxy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress: Option<crate::egress::EgressPolicy>,
+    /// Verifiable Human-in-Control oversight policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub human_control: Option<crate::human_control::HumanGatePolicy>,
 }
 
 fn is_false(v: &bool) -> bool { !*v }
@@ -370,6 +377,32 @@ impl AgentWorkflow {
         if let Some(egress) = &self.policy.egress {
             if let Err(e) = egress.validate() {
                 errors.push(format!("policy.egress: {e}"));
+            }
+        }
+        if let Some(hic) = &self.policy.human_control {
+            if let Err(errs) = hic.validate() {
+                errors.extend(errs.into_iter().map(|e| format!("policy.human_control: {e}")));
+            }
+            // If not Guardrailed, nodes declaring a gated capability must
+            // have either an upstream HumanGate node or runtime airlock/
+            // interceptor enforcement (approval_gate / egress proxy / airlock).
+            if hic.tier != crate::human_control::AutonomyTier::Guardrailed
+                && !hic.gated_capabilities.is_empty()
+            {
+                let has_human_gate = self.nodes.iter().any(|n| n.node_type == NodeKind::ApprovalGate);
+                let has_interceptor = self.policy.egress.is_some()
+                    || self.nodes.iter().any(|n| n.tool.as_deref() == Some("fox-airlockd"));
+                for n in &self.nodes {
+                    let declared: Vec<String> = n.isolation.as_ref()
+                        .map(|i| i.allow_tools.clone()).unwrap_or_default();
+                    let gated = declared.iter().any(|c| hic.gated_capabilities.contains(c));
+                    if gated && !has_human_gate && !has_interceptor {
+                        errors.push(format!(
+                            "node {:?} declares gated capability but has no upstream HumanGate or runtime interceptor",
+                            n.id
+                        ));
+                    }
+                }
             }
         }
         if self.policy.network == NetworkMode::WanApproved && !self.policy.eval_gate.require_preflight {
@@ -654,7 +687,7 @@ pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
             tags: vec!["generated".into(), "palette".into()],
         },
         trigger,
-        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None, auto_critic: false, wallet_id: None, egress: None },
+        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None, auto_critic: false, wallet_id: None, egress: None, human_control: None },
         nodes,
         edges,
     }
