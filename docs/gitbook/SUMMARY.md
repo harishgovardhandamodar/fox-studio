@@ -11,6 +11,7 @@
 * [Eval, Patterns & Swarm Lab](eval-and-swarm.md)
 * [Research Councils](councils.md)
 * [Crypto Rogue Desk Experiment](crypto-rogue-desk.md)
+* [Zero-Trust Egress, Wrap & Receipts](zero-trust-egress.md)
 * [Memory & Airlock](memory-and-airlock.md)
 * [Configuration](configuration.md)
 * [Troubleshooting](troubleshooting.md)
