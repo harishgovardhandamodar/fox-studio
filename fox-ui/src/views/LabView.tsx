@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText, TrendingUp, Vote, GraduationCap, Bug, Database, Gauge, Activity } from "lucide-react";
+import { Beaker, Play, RefreshCw, Archive, Scale, Gamepad2, Hourglass, FileText, TrendingUp, Vote, GraduationCap, Bug, Database, Gauge, Activity, ShieldCheck } from "lucide-react";
 import { api } from "../api";
 
 /** 🧪 Fox Lab — fox-os library backends (bench/archive/constitution/
@@ -129,6 +129,9 @@ export default function LabView() {
   const [acadResult, setAcadResult] = useState<unknown>(null);
   const [acadErr, setAcadErr] = useState("");
   // ---- ops bridges (data/meter/scheduler/registry/obs/forge) ----
+  const [gateResult, setGateResult] = useState<Record<string, unknown> | null>(null);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [gateErr, setGateErr] = useState("");
   const [opsOut, setOpsOut] = useState<Record<string, unknown> | null>(null);
   const [opsErr, setOpsErr] = useState("");
   const [opsBusy, setOpsBusy] = useState(false);
@@ -486,6 +489,32 @@ export default function LabView() {
         </div>
         {lhCpResult != null && <JsonPre value={lhCpResult} />}
         {lhResult != null && <JsonPre value={lhResult} />}
+      </Section>
+
+      <Section icon={<ShieldCheck size={15} className="text-fox-accent" />} title="Fox Gate bot-resilience audit"
+        blurb="Runs labeled scenarios (browser human, Playwright/curl bots, verified delegated + swarm agents, expired attestation) through the real fox-gate verifier and reports false-human / false-block rates. Decisions also stream into the Den attribution panel.">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button disabled={gateBusy} onClick={async () => {
+            setGateBusy(true); setGateErr(""); setGateResult(null);
+            try { setGateResult(await api.labGateAudit({})); }
+            catch (e) { setGateErr(`gate audit failed — ${String(e)}`); }
+            finally { setGateBusy(false); }
+          }} className={btn}><Play size={12} /> {gateBusy ? "Auditing…" : "Run builtin gate audit"}</button>
+          <span className="text-[11px] text-fox-faint">Also accepts custom labeled requests via POST /api/lab/gate/audit {"{requests:[{label, expected, headers, host}]}"}</span>
+        </div>
+        {gateErr && <p className="text-xs" style={{ color: "#ff5347" }}>{gateErr}</p>}
+        {gateResult && (
+          <>
+            <div className="flex gap-2 flex-wrap text-[11px] font-mono">
+              <span className="border border-fox-border rounded px-2 py-1" style={{ color: "#4ade80" }}>HUMAN {String(gateResult.human ?? 0)}</span>
+              <span className="border border-fox-border rounded px-2 py-1" style={{ color: "#fbbf24" }}>VERIFIED_AGENT {String(gateResult.verified_agent ?? 0)}</span>
+              <span className="border border-fox-border rounded px-2 py-1" style={{ color: "#ff5347" }}>UNVERIFIED_BOT {String(gateResult.unverified_bot ?? 0)}</span>
+              <span className="border border-fox-border rounded px-2 py-1 text-fox-muted">false-human {Number(gateResult.false_human_rate ?? 0).toFixed(2)}</span>
+              <span className="border border-fox-border rounded px-2 py-1 text-fox-muted">false-block {Number(gateResult.false_block_rate ?? 0).toFixed(2)}</span>
+            </div>
+            <JsonPre value={gateResult.decisions ?? gateResult} />
+          </>
+        )}
       </Section>
 
       <Section icon={<FileText size={15} className="text-fox-accent" />} title="Publish (paper bundle)"

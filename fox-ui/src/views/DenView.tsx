@@ -5,6 +5,7 @@ import { api, type AosTrust, type ComputeWallet, type CriticAssessment } from ".
 import { SPEND_AUDITOR_WORKFLOW, ROGUE_DESK_WORKFLOW, type AgentWorkflow, type ApprovalRequest, type WorkflowRunSummary } from "../types";
 import { deriveAgents, STATE_COLORS, STATE_GLYPH } from "../agentModel";
 import { useFocusTrap } from "../focusTrap";
+import TrafficAttributionPanel from "../components/TrafficAttributionPanel";
 
 /**
  * 🏠 The Den — fleet overview ("Is my swarm healthy?").
@@ -394,6 +395,8 @@ export default function DenView({
               <div className="text-[10px] text-fox-faint">click to expand · click a dot to meet them · size ≈ token use{agents.length > compactList.length ? ` · +${agents.length - compactList.length} more in overlay` : ""}</div>
             </div>
           </div>
+
+          <TrafficAttributionPanel />
 
           <div className="bg-fox-surface border border-fox-border rounded-xl p-4">
             <div className="font-semibold text-sm flex items-center gap-2 mb-2">

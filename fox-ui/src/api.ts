@@ -477,7 +477,13 @@ export const api = {
   },
   runReceipt: (id: string) => req<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/receipt`),
   verifyReceipt: (receipt: unknown) => req<{ valid: boolean; payload_digest_ok?: boolean; key_id?: string }>(`/api/aos/receipts/verify`, { method: "POST", body: JSON.stringify(receipt) }),
-  egressStatus: () => req<{ listening: boolean; addr: string | null; allowed: number; denied: number; grants_active: number; recent: Record<string, unknown>[] }>(`/api/aos/egress/status`),
+  egressStatus: () => req<{ listening: boolean; addr: string | null; allowed: number; denied: number; grants_active: number; recent: Record<string, unknown>[]; attestation_pubkey_b64?: string; attestation_key_id?: string }>(`/api/aos/egress/status`),
+  gateRecent: () => req<{ events: Record<string, unknown>[] }>(`/api/gate/recent`),
+  gateEventsSource: () => {
+    const t = localStorage.getItem("fox.token");
+    return new EventSource(`${API_BASE}/sse/gate${t ? `?token=${encodeURIComponent(t)}` : ""}`);
+  },
+  labGateAudit: (body: Record<string, unknown> = {}) => req<Record<string, unknown>>(`/api/lab/gate/audit`, { method: "POST", body: JSON.stringify(body) }),
 };
 
 export function parseEvents(e: MessageEvent): RunEvent | null {

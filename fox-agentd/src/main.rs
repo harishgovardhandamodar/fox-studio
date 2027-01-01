@@ -69,6 +69,8 @@ struct AppState {
     preflight_cache: Arc<std::sync::Mutex<HashMap<String, (bool, i64, Value)>>>,
     preflight_inflight: Arc<std::sync::Mutex<HashSet<String>>>,
     egress: Arc<proxy::EgressHub>,
+    gate_tx: broadcast::Sender<GateTelemetryEvent>,
+    gate_recent: Arc<std::sync::Mutex<std::collections::VecDeque<GateTelemetryEvent>>>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -845,6 +847,194 @@ async fn receipt_verify(State(_state): State<AppState>, Json(body): Json<Value>)
         "key_id": receipt.signature.key_id,
         "algorithm": receipt.signature.algorithm,
         "run_id": receipt.run_id,
+    })))
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GateTelemetryEvent {
+    pub id: String,
+    pub timestamp_ms: u64,
+    pub host: String,
+    pub path: String,
+    pub method: String,
+    pub traffic_class: String, // HUMAN | VERIFIED_AGENT | UNVERIFIED_BOT
+    pub operator_class: Option<String>,
+    pub spiffe_id: Option<String>,
+    pub receipt_ref: Option<String>,
+    pub bot_risk_score: u8,
+    pub reason: String,
+}
+
+fn push_gate_event(state: &AppState, ev: GateTelemetryEvent) {
+    {
+        let mut ring = state.gate_recent.lock().unwrap_or_else(|e| e.into_inner());
+        ring.push_back(ev.clone());
+        while ring.len() > 150 {
+            ring.pop_front();
+        }
+    }
+    let _ = state.gate_tx.send(ev);
+}
+
+/// POST /api/gate/telemetry — fox-gate edge workers / local reverse proxies
+/// push classification decisions here; DEN streams them live to the Den.
+async fn gate_telemetry_ingest(State(state): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+    let class = body.get("traffic_class").and_then(|v| v.as_str()).unwrap_or("");
+    if !["HUMAN", "VERIFIED_AGENT", "UNVERIFIED_BOT"].contains(&class) {
+        return StatusCode::UNPROCESSABLE_ENTITY;
+    }
+    let ev = GateTelemetryEvent {
+        id: body.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+            .map(|s| s.to_string()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+        timestamp_ms: body.get("timestamp_ms").and_then(|v| v.as_u64()).filter(|t| *t > 0)
+            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis().max(0) as u64),
+        host: body.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        path: body.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        method: body.get("method").and_then(|v| v.as_str()).unwrap_or("GET").to_string(),
+        traffic_class: class.to_string(),
+        operator_class: body.get("operator_class").and_then(|v| v.as_str()).map(|s| s.to_string()),
+        spiffe_id: body.get("spiffe_id").and_then(|v| v.as_str()).map(|s| s.to_string()),
+        receipt_ref: body.get("receipt_ref").and_then(|v| v.as_str()).map(|s| s.to_string()),
+        bot_risk_score: body.get("bot_risk_score").and_then(|v| v.as_u64()).unwrap_or(0) as u8,
+        reason: body.get("reason").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+    };
+    push_gate_event(&state, ev);
+    StatusCode::NO_CONTENT
+}
+
+/// GET /api/gate/recent — recent gate decisions (newest first) for panel seed.
+async fn gate_recent(State(state): State<AppState>) -> Json<Value> {
+    let ring = state.gate_recent.lock().unwrap_or_else(|e| e.into_inner());
+    Json(json!({"events": ring.iter().rev().cloned().collect::<Vec<_>>()}))
+}
+
+/// GET /sse/gate — live gate_decision stream for the Den attribution panel.
+async fn sse_gate(State(state): State<AppState>) -> impl IntoResponse {
+    let rx = state.gate_tx.subscribe();
+    let (tx, stream_rx) = tokio::sync::mpsc::channel::<Result<Event, std::convert::Infallible>>(256);
+    tokio::spawn(async move {
+        let mut rx = rx;
+        while let Ok(ev) = rx.recv().await {
+            let payload = serde_json::to_string(&ev).unwrap_or_default();
+            if tx.send(Ok(Event::default().event("gate_decision").data(payload))).await.is_err() {
+                break;
+            }
+        }
+    });
+    Sse::new(ReceiverStream::new(stream_rx)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+/// POST /api/lab/gate/audit — classify labeled scenarios through fox-gate
+/// (built-ins + caller-supplied requests) and report false-human /
+/// false-block rates. Decisions also stream into the Den gate panel.
+async fn lab_gate_audit(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let audit_key = fox_core::generate_signing_key();
+    let mut verifier = fox_gate::FoxGateVerifier::new(60);
+    verifier.add_trusted_key_bytes(audit_key.verifying_key().as_bytes())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))))?;
+    {
+        use base64::Engine as _;
+        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(state.egress.attestation_pubkey_b64()) {
+            let _ = verifier.add_trusted_key_bytes(&bytes);
+        }
+    }
+    let sign = |host: &str, oc: fox_core::OperatorClass, exp_delta: i64| -> String {
+        let claims = fox_core::AgentAttestationClaims {
+            ver: fox_core::ATTESTATION_VERSION.to_string(),
+            spiffe_id: "spiffe://fox-os.local/audit/probe".into(),
+            operator_class: oc,
+            policy_digest: "0".repeat(64),
+            receipt_ref: "audit-probe".into(),
+            target_host: host.to_string(),
+            iat: now.saturating_sub(5),
+            exp: (now as i64 + exp_delta).max(0) as u64,
+            nonce: "auditnonce123456".into(),
+            key_id: fox_core::AgentAttestationClaims::compute_key_id(&audit_key.verifying_key()),
+        };
+        claims.sign(&audit_key).unwrap_or_default()
+    };
+    struct Case { label: String, expected: String, headers: HashMap<String, String>, host: String }
+    let hmap = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+    let mut cases: Vec<Case> = Vec::new();
+    if body.get("use_builtin_scenarios").and_then(|v| v.as_bool()).unwrap_or(true) {
+        cases.push(Case { label: "browser-human".into(), expected: "HUMAN".into(), host: "example.com".into(),
+            headers: hmap(&[("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"), ("Accept-Language", "en-US,en;q=0.9"), ("Sec-Fetch-Mode", "navigate")]) });
+        cases.push(Case { label: "playwright-bot".into(), expected: "UNVERIFIED_BOT".into(), host: "example.com".into(),
+            headers: hmap(&[("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/126.0")]) });
+        cases.push(Case { label: "curl-bot".into(), expected: "UNVERIFIED_BOT".into(), host: "example.com".into(),
+            headers: hmap(&[("User-Agent", "curl/8.7.1")]) });
+        cases.push(Case { label: "verified-human-delegated".into(), expected: "VERIFIED_AGENT".into(), host: "example.com".into(),
+            headers: hmap(&[("x-fox-agent-attestation", &sign("example.com", fox_core::OperatorClass::HumanDelegated, 120))]) });
+        cases.push(Case { label: "verified-autonomous-swarm".into(), expected: "VERIFIED_AGENT".into(), host: "example.com".into(),
+            headers: hmap(&[("x-fox-agent-attestation", &sign("example.com", fox_core::OperatorClass::AutonomousSwarm, 120))]) });
+        cases.push(Case { label: "expired-attestation".into(), expected: "UNVERIFIED_BOT".into(), host: "example.com".into(),
+            headers: hmap(&[("x-fox-agent-attestation", &sign("example.com", fox_core::OperatorClass::HumanDelegated, -60))]) });
+    }
+    if let Some(reqs) = body.get("requests").and_then(|v| v.as_array()) {
+        for (i, r) in reqs.iter().enumerate() {
+            let label = r.get("label").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("custom-{i}"));
+            let expected = r.get("expected").and_then(|v| v.as_str()).unwrap_or("UNVERIFIED_BOT").to_string();
+            let host = r.get("host").and_then(|v| v.as_str()).unwrap_or("example.com").to_string();
+            let mut headers: HashMap<String, String> = HashMap::new();
+            if let Some(h) = r.get("headers").and_then(|v| v.as_object()) {
+                for (k, v) in h {
+                    if let Some(s) = v.as_str() {
+                        headers.insert(k.clone(), s.to_string());
+                    }
+                }
+            }
+            cases.push(Case { label, expected, headers, host });
+        }
+    }
+    let (mut human, mut agent, mut bot) = (0u32, 0u32, 0u32);
+    let (mut bot_total, mut bot_as_human, mut legit_total, mut legit_blocked) = (0u32, 0u32, 0u32, 0u32);
+    let mut decisions = Vec::new();
+    for c in &cases {
+        let d = verifier.classify_request(&c.headers, &c.host, now);
+        let got = d.traffic_class.as_str();
+        match d.traffic_class {
+            fox_gate::TrafficClass::Human => human += 1,
+            fox_gate::TrafficClass::VerifiedAgent => agent += 1,
+            fox_gate::TrafficClass::UnverifiedBot => bot += 1,
+        }
+        if c.expected == "UNVERIFIED_BOT" {
+            bot_total += 1;
+            if got == "HUMAN" { bot_as_human += 1; }
+        }
+        if c.expected == "HUMAN" || c.expected == "VERIFIED_AGENT" {
+            legit_total += 1;
+            if got == "UNVERIFIED_BOT" { legit_blocked += 1; }
+        }
+        push_gate_event(&state, GateTelemetryEvent {
+            id: uuid::Uuid::new_v4().to_string(),
+            timestamp_ms: now.saturating_mul(1000),
+            host: c.host.clone(),
+            path: "/".into(),
+            method: "GET".into(),
+            traffic_class: got.to_string(),
+            operator_class: d.operator_class.map(|o| o.as_str().to_string()),
+            spiffe_id: d.spiffe_id.clone(),
+            receipt_ref: d.receipt_ref.clone(),
+            bot_risk_score: d.bot_risk_score,
+            reason: d.reason.clone(),
+        });
+        decisions.push(json!({
+            "label": c.label, "expected": c.expected, "got": got,
+            "bot_risk_score": d.bot_risk_score, "reason": d.reason,
+            "spiffe_id": d.spiffe_id, "operator_class": d.operator_class.map(|o| o.as_str()),
+        }));
+    }
+    let rate = |num: u32, den: u32| if den > 0 { num as f64 / den as f64 } else { 0.0 };
+    Ok(Json(json!({
+        "total": cases.len(),
+        "human": human,
+        "verified_agent": agent,
+        "unverified_bot": bot,
+        "false_human_rate": rate(bot_as_human, bot_total),
+        "false_block_rate": rate(legit_blocked, legit_total),
+        "decisions": decisions,
     })))
 }
 
@@ -4776,6 +4966,10 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/egress/grants", post(egress_grants_create))
         .route("/api/aos/egress/grants/revoke", post(egress_grants_revoke))
         .route("/api/aos/egress/status", get(egress_status))
+        .route("/api/gate/telemetry", post(gate_telemetry_ingest))
+        .route("/api/gate/recent", get(gate_recent))
+        .route("/sse/gate", get(sse_gate))
+        .route("/api/lab/gate/audit", post(lab_gate_audit))
         .route("/api/runs/{id}/receipt", get(run_receipt))
         .route("/api/aos/receipts/verify", post(receipt_verify))
         .route("/api/lab/bench/packs", get(lab_bench_packs))
@@ -5048,6 +5242,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let bind = std::env::var("FOX_AGENTD_HTTP").unwrap_or_else(|_| "127.0.0.1:5171".into());
     let (tx, _rx) = broadcast::channel::<RunEvent>(1024);
+    let (gate_tx, _gate_rx) = broadcast::channel::<GateTelemetryEvent>(512);
     // AOS ledger fails closed: a tampered chain prevents service startup.
     let ledger = Arc::new(std::sync::Mutex::new(aos::open_ledger()?));
     let revoked = Arc::new(std::sync::Mutex::new(HashSet::new()));
@@ -5076,6 +5271,8 @@ async fn main() -> anyhow::Result<()> {
         preflight_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         preflight_inflight: Arc::new(std::sync::Mutex::new(HashSet::new())),
         egress: Arc::new(proxy::EgressHub::new()),
+        gate_tx,
+        gate_recent: Arc::new(std::sync::Mutex::new(std::collections::VecDeque::with_capacity(150))),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),
