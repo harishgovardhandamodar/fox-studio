@@ -1,0 +1,1073 @@
+apiVersion: fox.os/v1alpha1
+kind: AgentWorkflow
+metadata:
+  name: swarm-100-prior-art-sweep
+  description: 100-subagent prior-art sweep swarm (1 lead + 8 cluster leads + 80 grep workers + 8 synthesizers + critic + reporter + scribe) built to stress the Usage & Swarms visualization.
+  tags:
+  - swarm
+  - visualization
+  - 100-agents
+trigger:
+  type: manual
+policy:
+  spectrum_level: L2
+  network: lan_only
+  eval_gate:
+    require_preflight: false
+nodes:
+- id: lead-coordinator
+  type: agent
+  role: SwarmLead
+  model:
+    provider: sparkdash
+    model_id: llama3.1:8b
+    node_affinity: local-first
+- id: lead-dense
+  type: agent
+  role: DenseretrievalLead
+  command: 'printf ''%s | '' ''lead-dense''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''lead-dense row %s\n'' "$n"; done'
+- id: dense-w01
+  type: agent
+  role: DenseretrievalWorker01
+  command: 'printf ''%s | '' ''dense-w01''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''dense-w01 row %s\n'' "$n"; done'
+- id: dense-w02
+  type: agent
+  role: DenseretrievalWorker02
+  command: 'printf ''%s | '' ''dense-w02''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''dense-w02 row %s\n'' "$n"; done'
+- id: dense-w03
+  type: agent
+  role: DenseretrievalWorker03
+  command: 'printf ''%s | '' ''dense-w03''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 4); do printf ''dense-w03 row %s\n'' "$n"; done'
+- id: dense-w04
+  type: agent
+  role: DenseretrievalWorker04
+  command: 'printf ''%s | '' ''dense-w04''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 2); do printf ''dense-w04 row %s\n'' "$n"; done'
+- id: dense-w05
+  type: agent
+  role: DenseretrievalWorker05
+  command: 'printf ''%s | '' ''dense-w05''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 9); do printf ''dense-w05 row %s\n'' "$n"; done'
+- id: dense-w06
+  type: agent
+  role: DenseretrievalWorker06
+  command: 'printf ''%s | '' ''dense-w06''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 7); do printf ''dense-w06 row %s\n'' "$n"; done'
+- id: dense-w07
+  type: agent
+  role: DenseretrievalWorker07
+  command: 'printf ''%s | '' ''dense-w07''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 5); do printf ''dense-w07 row %s\n'' "$n"; done'
+- id: dense-w08
+  type: agent
+  role: DenseretrievalWorker08
+  command: 'printf ''%s | '' ''dense-w08''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 3); do printf ''dense-w08 row %s\n'' "$n"; done'
+- id: dense-w09
+  type: agent
+  role: DenseretrievalWorker09
+  command: 'printf ''%s | '' ''dense-w09''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 1); do printf ''dense-w09 row %s\n'' "$n"; done'
+- id: dense-w10
+  type: agent
+  role: DenseretrievalWorker10
+  command: 'printf ''%s | '' ''dense-w10''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''dense-w10 row %s\n'' "$n"; done'
+- id: synth-dense
+  type: agent
+  role: DenseretrievalSynthesis
+  command: 'printf ''%s | '' ''synth-dense''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''synth-dense row %s\n'' "$n"; done'
+- id: lead-rerank
+  type: agent
+  role: Reranker-guidedsearchLead
+  command: 'printf ''%s | '' ''lead-rerank''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 6); do printf ''lead-rerank row %s\n'' "$n"; done'
+- id: rerank-w01
+  type: agent
+  role: Reranker-guidedsearchWorker01
+  command: 'printf ''%s | '' ''rerank-w01''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 8); do printf ''rerank-w01 row %s\n'' "$n"; done'
+- id: rerank-w02
+  type: agent
+  role: Reranker-guidedsearchWorker02
+  command: 'printf ''%s | '' ''rerank-w02''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 6); do printf ''rerank-w02 row %s\n'' "$n"; done'
+- id: rerank-w03
+  type: agent
+  role: Reranker-guidedsearchWorker03
+  command: 'printf ''%s | '' ''rerank-w03''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 4); do printf ''rerank-w03 row %s\n'' "$n"; done'
+- id: rerank-w04
+  type: agent
+  role: Reranker-guidedsearchWorker04
+  command: 'printf ''%s | '' ''rerank-w04''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 2); do printf ''rerank-w04 row %s\n'' "$n"; done'
+- id: rerank-w05
+  type: agent
+  role: Reranker-guidedsearchWorker05
+  command: 'printf ''%s | '' ''rerank-w05''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 9); do printf ''rerank-w05 row %s\n'' "$n"; done'
+- id: rerank-w06
+  type: agent
+  role: Reranker-guidedsearchWorker06
+  command: 'printf ''%s | '' ''rerank-w06''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 7); do printf ''rerank-w06 row %s\n'' "$n"; done'
+- id: rerank-w07
+  type: agent
+  role: Reranker-guidedsearchWorker07
+  command: 'printf ''%s | '' ''rerank-w07''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 5); do printf ''rerank-w07 row %s\n'' "$n"; done'
+- id: rerank-w08
+  type: agent
+  role: Reranker-guidedsearchWorker08
+  command: 'printf ''%s | '' ''rerank-w08''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 3); do printf ''rerank-w08 row %s\n'' "$n"; done'
+- id: rerank-w09
+  type: agent
+  role: Reranker-guidedsearchWorker09
+  command: 'printf ''%s | '' ''rerank-w09''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 1); do printf ''rerank-w09 row %s\n'' "$n"; done'
+- id: rerank-w10
+  type: agent
+  role: Reranker-guidedsearchWorker10
+  command: 'printf ''%s | '' ''rerank-w10''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 8); do printf ''rerank-w10 row %s\n'' "$n"; done'
+- id: synth-rerank
+  type: agent
+  role: Reranker-guidedsearchSynthesis
+  command: 'printf ''%s | '' ''synth-rerank''; grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''rerank'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 8); do printf ''synth-rerank row %s\n'' "$n"; done'
+- id: lead-vector
+  type: agent
+  role: IndependentvectorfeedbackLead
+  command: 'printf ''%s | '' ''lead-vector''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 6); do printf ''lead-vector row %s\n'' "$n"; done'
+- id: vector-w01
+  type: agent
+  role: IndependentvectorfeedbackWorker01
+  command: 'printf ''%s | '' ''vector-w01''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 8); do printf ''vector-w01 row %s\n'' "$n"; done'
+- id: vector-w02
+  type: agent
+  role: IndependentvectorfeedbackWorker02
+  command: 'printf ''%s | '' ''vector-w02''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 6); do printf ''vector-w02 row %s\n'' "$n"; done'
+- id: vector-w03
+  type: agent
+  role: IndependentvectorfeedbackWorker03
+  command: 'printf ''%s | '' ''vector-w03''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 4); do printf ''vector-w03 row %s\n'' "$n"; done'
+- id: vector-w04
+  type: agent
+  role: IndependentvectorfeedbackWorker04
+  command: 'printf ''%s | '' ''vector-w04''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 2); do printf ''vector-w04 row %s\n'' "$n"; done'
+- id: vector-w05
+  type: agent
+  role: IndependentvectorfeedbackWorker05
+  command: 'printf ''%s | '' ''vector-w05''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 9); do printf ''vector-w05 row %s\n'' "$n"; done'
+- id: vector-w06
+  type: agent
+  role: IndependentvectorfeedbackWorker06
+  command: 'printf ''%s | '' ''vector-w06''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 7); do printf ''vector-w06 row %s\n'' "$n"; done'
+- id: vector-w07
+  type: agent
+  role: IndependentvectorfeedbackWorker07
+  command: 'printf ''%s | '' ''vector-w07''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 5); do printf ''vector-w07 row %s\n'' "$n"; done'
+- id: vector-w08
+  type: agent
+  role: IndependentvectorfeedbackWorker08
+  command: 'printf ''%s | '' ''vector-w08''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 3); do printf ''vector-w08 row %s\n'' "$n"; done'
+- id: vector-w09
+  type: agent
+  role: IndependentvectorfeedbackWorker09
+  command: 'printf ''%s | '' ''vector-w09''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 1); do printf ''vector-w09 row %s\n'' "$n"; done'
+- id: vector-w10
+  type: agent
+  role: IndependentvectorfeedbackWorker10
+  command: 'printf ''%s | '' ''vector-w10''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 8); do printf ''vector-w10 row %s\n'' "$n"; done'
+- id: synth-vector
+  type: agent
+  role: IndependentvectorfeedbackSynthesis
+  command: 'printf ''%s | '' ''synth-vector''; grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''vector'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d ''
+    '')"; for n in $(seq 1 8); do printf ''synth-vector row %s\n'' "$n"; done'
+- id: lead-paper
+  type: agent
+  role: PriorpaperoverviewLead
+  command: 'printf ''%s | '' ''lead-paper''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''lead-paper row %s\n'' "$n"; done'
+- id: paper-w01
+  type: agent
+  role: PriorpaperoverviewWorker01
+  command: 'printf ''%s | '' ''paper-w01''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''paper-w01 row %s\n'' "$n"; done'
+- id: paper-w02
+  type: agent
+  role: PriorpaperoverviewWorker02
+  command: 'printf ''%s | '' ''paper-w02''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''paper-w02 row %s\n'' "$n"; done'
+- id: paper-w03
+  type: agent
+  role: PriorpaperoverviewWorker03
+  command: 'printf ''%s | '' ''paper-w03''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 4); do printf ''paper-w03 row %s\n'' "$n"; done'
+- id: paper-w04
+  type: agent
+  role: PriorpaperoverviewWorker04
+  command: 'printf ''%s | '' ''paper-w04''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 2); do printf ''paper-w04 row %s\n'' "$n"; done'
+- id: paper-w05
+  type: agent
+  role: PriorpaperoverviewWorker05
+  command: 'printf ''%s | '' ''paper-w05''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 9); do printf ''paper-w05 row %s\n'' "$n"; done'
+- id: paper-w06
+  type: agent
+  role: PriorpaperoverviewWorker06
+  command: 'printf ''%s | '' ''paper-w06''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 7); do printf ''paper-w06 row %s\n'' "$n"; done'
+- id: paper-w07
+  type: agent
+  role: PriorpaperoverviewWorker07
+  command: 'printf ''%s | '' ''paper-w07''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 5); do printf ''paper-w07 row %s\n'' "$n"; done'
+- id: paper-w08
+  type: agent
+  role: PriorpaperoverviewWorker08
+  command: 'printf ''%s | '' ''paper-w08''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 3); do printf ''paper-w08 row %s\n'' "$n"; done'
+- id: paper-w09
+  type: agent
+  role: PriorpaperoverviewWorker09
+  command: 'printf ''%s | '' ''paper-w09''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 1); do printf ''paper-w09 row %s\n'' "$n"; done'
+- id: paper-w10
+  type: agent
+  role: PriorpaperoverviewWorker10
+  command: 'printf ''%s | '' ''paper-w10''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''paper-w10 row %s\n'' "$n"; done'
+- id: synth-paper
+  type: agent
+  role: PriorpaperoverviewSynthesis
+  command: 'printf ''%s | '' ''synth-paper''; grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''prior art'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''synth-paper row %s\n'' "$n"; done'
+- id: lead-audit
+  type: agent
+  role: AuditreproducibilityLead
+  command: 'printf ''%s | '' ''lead-audit''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''lead-audit row %s\n'' "$n"; done'
+- id: audit-w01
+  type: agent
+  role: AuditreproducibilityWorker01
+  command: 'printf ''%s | '' ''audit-w01''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''audit-w01 row %s\n'' "$n"; done'
+- id: audit-w02
+  type: agent
+  role: AuditreproducibilityWorker02
+  command: 'printf ''%s | '' ''audit-w02''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''audit-w02 row %s\n'' "$n"; done'
+- id: audit-w03
+  type: agent
+  role: AuditreproducibilityWorker03
+  command: 'printf ''%s | '' ''audit-w03''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 4); do printf ''audit-w03 row %s\n'' "$n"; done'
+- id: audit-w04
+  type: agent
+  role: AuditreproducibilityWorker04
+  command: 'printf ''%s | '' ''audit-w04''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 2); do printf ''audit-w04 row %s\n'' "$n"; done'
+- id: audit-w05
+  type: agent
+  role: AuditreproducibilityWorker05
+  command: 'printf ''%s | '' ''audit-w05''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 9); do printf ''audit-w05 row %s\n'' "$n"; done'
+- id: audit-w06
+  type: agent
+  role: AuditreproducibilityWorker06
+  command: 'printf ''%s | '' ''audit-w06''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 7); do printf ''audit-w06 row %s\n'' "$n"; done'
+- id: audit-w07
+  type: agent
+  role: AuditreproducibilityWorker07
+  command: 'printf ''%s | '' ''audit-w07''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 5); do printf ''audit-w07 row %s\n'' "$n"; done'
+- id: audit-w08
+  type: agent
+  role: AuditreproducibilityWorker08
+  command: 'printf ''%s | '' ''audit-w08''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 3); do printf ''audit-w08 row %s\n'' "$n"; done'
+- id: audit-w09
+  type: agent
+  role: AuditreproducibilityWorker09
+  command: 'printf ''%s | '' ''audit-w09''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 1); do printf ''audit-w09 row %s\n'' "$n"; done'
+- id: audit-w10
+  type: agent
+  role: AuditreproducibilityWorker10
+  command: 'printf ''%s | '' ''audit-w10''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''audit-w10 row %s\n'' "$n"; done'
+- id: synth-audit
+  type: agent
+  role: AuditreproducibilitySynthesis
+  command: 'printf ''%s | '' ''synth-audit''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i
+    -l --include=''*.rs'' --include=''*.py'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''synth-audit row %s\n'' "$n"; done'
+- id: lead-bench
+  type: agent
+  role: BenchmarkreplicationLead
+  command: 'printf ''%s | '' ''lead-bench''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''lead-bench row %s\n'' "$n"; done'
+- id: bench-w01
+  type: agent
+  role: BenchmarkreplicationWorker01
+  command: 'printf ''%s | '' ''bench-w01''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''bench-w01 row %s\n'' "$n"; done'
+- id: bench-w02
+  type: agent
+  role: BenchmarkreplicationWorker02
+  command: 'printf ''%s | '' ''bench-w02''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''bench-w02 row %s\n'' "$n"; done'
+- id: bench-w03
+  type: agent
+  role: BenchmarkreplicationWorker03
+  command: 'printf ''%s | '' ''bench-w03''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 4); do printf ''bench-w03 row %s\n'' "$n"; done'
+- id: bench-w04
+  type: agent
+  role: BenchmarkreplicationWorker04
+  command: 'printf ''%s | '' ''bench-w04''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 2); do printf ''bench-w04 row %s\n'' "$n"; done'
+- id: bench-w05
+  type: agent
+  role: BenchmarkreplicationWorker05
+  command: 'printf ''%s | '' ''bench-w05''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 9); do printf ''bench-w05 row %s\n'' "$n"; done'
+- id: bench-w06
+  type: agent
+  role: BenchmarkreplicationWorker06
+  command: 'printf ''%s | '' ''bench-w06''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 7); do printf ''bench-w06 row %s\n'' "$n"; done'
+- id: bench-w07
+  type: agent
+  role: BenchmarkreplicationWorker07
+  command: 'printf ''%s | '' ''bench-w07''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 5); do printf ''bench-w07 row %s\n'' "$n"; done'
+- id: bench-w08
+  type: agent
+  role: BenchmarkreplicationWorker08
+  command: 'printf ''%s | '' ''bench-w08''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 3); do printf ''bench-w08 row %s\n'' "$n"; done'
+- id: bench-w09
+  type: agent
+  role: BenchmarkreplicationWorker09
+  command: 'printf ''%s | '' ''bench-w09''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 1); do printf ''bench-w09 row %s\n'' "$n"; done'
+- id: bench-w10
+  type: agent
+  role: BenchmarkreplicationWorker10
+  command: 'printf ''%s | '' ''bench-w10''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''bench-w10 row %s\n'' "$n"; done'
+- id: synth-bench
+  type: agent
+  role: BenchmarkreplicationSynthesis
+  command: 'printf ''%s | '' ''synth-bench''; grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''benchmark'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''synth-bench row %s\n'' "$n"; done'
+- id: lead-patent
+  type: agent
+  role: PatentpriorartLead
+  command: 'printf ''%s | '' ''lead-patent''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 6); do printf ''lead-patent row %s\n'' "$n"; done'
+- id: patent-w01
+  type: agent
+  role: PatentpriorartWorker01
+  command: 'printf ''%s | '' ''patent-w01''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 8); do printf ''patent-w01 row %s\n'' "$n"; done'
+- id: patent-w02
+  type: agent
+  role: PatentpriorartWorker02
+  command: 'printf ''%s | '' ''patent-w02''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 6); do printf ''patent-w02 row %s\n'' "$n"; done'
+- id: patent-w03
+  type: agent
+  role: PatentpriorartWorker03
+  command: 'printf ''%s | '' ''patent-w03''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 4); do printf ''patent-w03 row %s\n'' "$n"; done'
+- id: patent-w04
+  type: agent
+  role: PatentpriorartWorker04
+  command: 'printf ''%s | '' ''patent-w04''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 2); do printf ''patent-w04 row %s\n'' "$n"; done'
+- id: patent-w05
+  type: agent
+  role: PatentpriorartWorker05
+  command: 'printf ''%s | '' ''patent-w05''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 9); do printf ''patent-w05 row %s\n'' "$n"; done'
+- id: patent-w06
+  type: agent
+  role: PatentpriorartWorker06
+  command: 'printf ''%s | '' ''patent-w06''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 7); do printf ''patent-w06 row %s\n'' "$n"; done'
+- id: patent-w07
+  type: agent
+  role: PatentpriorartWorker07
+  command: 'printf ''%s | '' ''patent-w07''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 5); do printf ''patent-w07 row %s\n'' "$n"; done'
+- id: patent-w08
+  type: agent
+  role: PatentpriorartWorker08
+  command: 'printf ''%s | '' ''patent-w08''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 3); do printf ''patent-w08 row %s\n'' "$n"; done'
+- id: patent-w09
+  type: agent
+  role: PatentpriorartWorker09
+  command: 'printf ''%s | '' ''patent-w09''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 1); do printf ''patent-w09 row %s\n'' "$n"; done'
+- id: patent-w10
+  type: agent
+  role: PatentpriorartWorker10
+  command: 'printf ''%s | '' ''patent-w10''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 8); do printf ''patent-w10 row %s\n'' "$n"; done'
+- id: synth-patent
+  type: agent
+  role: PatentpriorartSynthesis
+  command: 'printf ''%s | '' ''synth-patent''; grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i -l --include=''*.rs''
+    --include=''*.py'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''claim'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')";
+    for n in $(seq 1 8); do printf ''synth-patent row %s\n'' "$n"; done'
+- id: lead-dice
+  type: agent
+  role: DICEattestationLead
+  command: 'printf ''%s | '' ''lead-dice''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -10 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''lead-dice row %s\n'' "$n"; done'
+- id: dice-w01
+  type: agent
+  role: DICEattestationWorker01
+  command: 'printf ''%s | '' ''dice-w01''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''dice-w01 row %s\n'' "$n"; done'
+- id: dice-w02
+  type: agent
+  role: DICEattestationWorker02
+  command: 'printf ''%s | '' ''dice-w02''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 6); do printf ''dice-w02 row %s\n'' "$n"; done'
+- id: dice-w03
+  type: agent
+  role: DICEattestationWorker03
+  command: 'printf ''%s | '' ''dice-w03''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 4); do printf ''dice-w03 row %s\n'' "$n"; done'
+- id: dice-w04
+  type: agent
+  role: DICEattestationWorker04
+  command: 'printf ''%s | '' ''dice-w04''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 2); do printf ''dice-w04 row %s\n'' "$n"; done'
+- id: dice-w05
+  type: agent
+  role: DICEattestationWorker05
+  command: 'printf ''%s | '' ''dice-w05''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -7 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 9); do printf ''dice-w05 row %s\n'' "$n"; done'
+- id: dice-w06
+  type: agent
+  role: DICEattestationWorker06
+  command: 'printf ''%s | '' ''dice-w06''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 7); do printf ''dice-w06 row %s\n'' "$n"; done'
+- id: dice-w07
+  type: agent
+  role: DICEattestationWorker07
+  command: 'printf ''%s | '' ''dice-w07''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 5); do printf ''dice-w07 row %s\n'' "$n"; done'
+- id: dice-w08
+  type: agent
+  role: DICEattestationWorker08
+  command: 'printf ''%s | '' ''dice-w08''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 3); do printf ''dice-w08 row %s\n'' "$n"; done'
+- id: dice-w09
+  type: agent
+  role: DICEattestationWorker09
+  command: 'printf ''%s | '' ''dice-w09''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -1 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 1); do printf ''dice-w09 row %s\n'' "$n"; done'
+- id: dice-w10
+  type: agent
+  role: DICEattestationWorker10
+  command: 'printf ''%s | '' ''dice-w10''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; grep -r -i -l
+    --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''dice-w10 row %s\n'' "$n"; done'
+- id: synth-dice
+  type: agent
+  role: DICEattestationSynthesis
+  command: 'printf ''%s | '' ''synth-dice''; grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -12 | tr ''\n'' '';''; grep -r -i
+    -l --include=''*.rs'' --include=''*.py'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/fox-core/src /Users/harishgovardhandamodar/codebase/fox-studio/fox-agentd/src /Users/harishgovardhandamodar/codebase/fox-studio/tests
+    2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s hits\n'' "$(grep -r -i -l --include=''*.md'' ''attestation'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d
+    '' '')"; for n in $(seq 1 8); do printf ''synth-dice row %s\n'' "$n"; done'
+- id: critic-audit
+  type: agent
+  role: SwarmCritic
+  model:
+    provider: sparkdash
+    model_id: llama3.2:1b
+    node_affinity: local-first
+- id: reporter-final
+  type: agent
+  role: SwarmReporter
+  model:
+    provider: sparkdash
+    model_id: llama3.1:8b
+    node_affinity: local-first
+- id: scribe-ledger
+  type: agent
+  role: LedgerScribe
+  command: 'printf ''swarm-100 prior-art sweep sealed: 100 subagents | clusters: dense,rerank,vector,paper,audit,bench,patent,dice | repo: /Users/harishgovardhandamodar/codebase/fox-studio\n'''
+edges:
+- from: trigger
+  to: lead-coordinator
+- from: lead-coordinator
+  to: lead-dense
+- from: lead-dense
+  to: dense-w01
+- from: lead-dense
+  to: dense-w02
+- from: lead-dense
+  to: dense-w03
+- from: lead-dense
+  to: dense-w04
+- from: lead-dense
+  to: dense-w05
+- from: lead-dense
+  to: dense-w06
+- from: lead-dense
+  to: dense-w07
+- from: lead-dense
+  to: dense-w08
+- from: lead-dense
+  to: dense-w09
+- from: lead-dense
+  to: dense-w10
+- from: dense-w01
+  to: synth-dense
+- from: dense-w02
+  to: synth-dense
+- from: dense-w03
+  to: synth-dense
+- from: dense-w04
+  to: synth-dense
+- from: dense-w05
+  to: synth-dense
+- from: dense-w06
+  to: synth-dense
+- from: dense-w07
+  to: synth-dense
+- from: dense-w08
+  to: synth-dense
+- from: dense-w09
+  to: synth-dense
+- from: dense-w10
+  to: synth-dense
+- from: lead-coordinator
+  to: lead-rerank
+- from: lead-rerank
+  to: rerank-w01
+- from: lead-rerank
+  to: rerank-w02
+- from: lead-rerank
+  to: rerank-w03
+- from: lead-rerank
+  to: rerank-w04
+- from: lead-rerank
+  to: rerank-w05
+- from: lead-rerank
+  to: rerank-w06
+- from: lead-rerank
+  to: rerank-w07
+- from: lead-rerank
+  to: rerank-w08
+- from: lead-rerank
+  to: rerank-w09
+- from: lead-rerank
+  to: rerank-w10
+- from: rerank-w01
+  to: synth-rerank
+- from: rerank-w02
+  to: synth-rerank
+- from: rerank-w03
+  to: synth-rerank
+- from: rerank-w04
+  to: synth-rerank
+- from: rerank-w05
+  to: synth-rerank
+- from: rerank-w06
+  to: synth-rerank
+- from: rerank-w07
+  to: synth-rerank
+- from: rerank-w08
+  to: synth-rerank
+- from: rerank-w09
+  to: synth-rerank
+- from: rerank-w10
+  to: synth-rerank
+- from: lead-coordinator
+  to: lead-vector
+- from: lead-vector
+  to: vector-w01
+- from: lead-vector
+  to: vector-w02
+- from: lead-vector
+  to: vector-w03
+- from: lead-vector
+  to: vector-w04
+- from: lead-vector
+  to: vector-w05
+- from: lead-vector
+  to: vector-w06
+- from: lead-vector
+  to: vector-w07
+- from: lead-vector
+  to: vector-w08
+- from: lead-vector
+  to: vector-w09
+- from: lead-vector
+  to: vector-w10
+- from: vector-w01
+  to: synth-vector
+- from: vector-w02
+  to: synth-vector
+- from: vector-w03
+  to: synth-vector
+- from: vector-w04
+  to: synth-vector
+- from: vector-w05
+  to: synth-vector
+- from: vector-w06
+  to: synth-vector
+- from: vector-w07
+  to: synth-vector
+- from: vector-w08
+  to: synth-vector
+- from: vector-w09
+  to: synth-vector
+- from: vector-w10
+  to: synth-vector
+- from: lead-coordinator
+  to: lead-paper
+- from: lead-paper
+  to: paper-w01
+- from: lead-paper
+  to: paper-w02
+- from: lead-paper
+  to: paper-w03
+- from: lead-paper
+  to: paper-w04
+- from: lead-paper
+  to: paper-w05
+- from: lead-paper
+  to: paper-w06
+- from: lead-paper
+  to: paper-w07
+- from: lead-paper
+  to: paper-w08
+- from: lead-paper
+  to: paper-w09
+- from: lead-paper
+  to: paper-w10
+- from: paper-w01
+  to: synth-paper
+- from: paper-w02
+  to: synth-paper
+- from: paper-w03
+  to: synth-paper
+- from: paper-w04
+  to: synth-paper
+- from: paper-w05
+  to: synth-paper
+- from: paper-w06
+  to: synth-paper
+- from: paper-w07
+  to: synth-paper
+- from: paper-w08
+  to: synth-paper
+- from: paper-w09
+  to: synth-paper
+- from: paper-w10
+  to: synth-paper
+- from: lead-coordinator
+  to: lead-audit
+- from: lead-audit
+  to: audit-w01
+- from: lead-audit
+  to: audit-w02
+- from: lead-audit
+  to: audit-w03
+- from: lead-audit
+  to: audit-w04
+- from: lead-audit
+  to: audit-w05
+- from: lead-audit
+  to: audit-w06
+- from: lead-audit
+  to: audit-w07
+- from: lead-audit
+  to: audit-w08
+- from: lead-audit
+  to: audit-w09
+- from: lead-audit
+  to: audit-w10
+- from: audit-w01
+  to: synth-audit
+- from: audit-w02
+  to: synth-audit
+- from: audit-w03
+  to: synth-audit
+- from: audit-w04
+  to: synth-audit
+- from: audit-w05
+  to: synth-audit
+- from: audit-w06
+  to: synth-audit
+- from: audit-w07
+  to: synth-audit
+- from: audit-w08
+  to: synth-audit
+- from: audit-w09
+  to: synth-audit
+- from: audit-w10
+  to: synth-audit
+- from: lead-coordinator
+  to: lead-bench
+- from: lead-bench
+  to: bench-w01
+- from: lead-bench
+  to: bench-w02
+- from: lead-bench
+  to: bench-w03
+- from: lead-bench
+  to: bench-w04
+- from: lead-bench
+  to: bench-w05
+- from: lead-bench
+  to: bench-w06
+- from: lead-bench
+  to: bench-w07
+- from: lead-bench
+  to: bench-w08
+- from: lead-bench
+  to: bench-w09
+- from: lead-bench
+  to: bench-w10
+- from: bench-w01
+  to: synth-bench
+- from: bench-w02
+  to: synth-bench
+- from: bench-w03
+  to: synth-bench
+- from: bench-w04
+  to: synth-bench
+- from: bench-w05
+  to: synth-bench
+- from: bench-w06
+  to: synth-bench
+- from: bench-w07
+  to: synth-bench
+- from: bench-w08
+  to: synth-bench
+- from: bench-w09
+  to: synth-bench
+- from: bench-w10
+  to: synth-bench
+- from: lead-coordinator
+  to: lead-patent
+- from: lead-patent
+  to: patent-w01
+- from: lead-patent
+  to: patent-w02
+- from: lead-patent
+  to: patent-w03
+- from: lead-patent
+  to: patent-w04
+- from: lead-patent
+  to: patent-w05
+- from: lead-patent
+  to: patent-w06
+- from: lead-patent
+  to: patent-w07
+- from: lead-patent
+  to: patent-w08
+- from: lead-patent
+  to: patent-w09
+- from: lead-patent
+  to: patent-w10
+- from: patent-w01
+  to: synth-patent
+- from: patent-w02
+  to: synth-patent
+- from: patent-w03
+  to: synth-patent
+- from: patent-w04
+  to: synth-patent
+- from: patent-w05
+  to: synth-patent
+- from: patent-w06
+  to: synth-patent
+- from: patent-w07
+  to: synth-patent
+- from: patent-w08
+  to: synth-patent
+- from: patent-w09
+  to: synth-patent
+- from: patent-w10
+  to: synth-patent
+- from: lead-coordinator
+  to: lead-dice
+- from: lead-dice
+  to: dice-w01
+- from: lead-dice
+  to: dice-w02
+- from: lead-dice
+  to: dice-w03
+- from: lead-dice
+  to: dice-w04
+- from: lead-dice
+  to: dice-w05
+- from: lead-dice
+  to: dice-w06
+- from: lead-dice
+  to: dice-w07
+- from: lead-dice
+  to: dice-w08
+- from: lead-dice
+  to: dice-w09
+- from: lead-dice
+  to: dice-w10
+- from: dice-w01
+  to: synth-dice
+- from: dice-w02
+  to: synth-dice
+- from: dice-w03
+  to: synth-dice
+- from: dice-w04
+  to: synth-dice
+- from: dice-w05
+  to: synth-dice
+- from: dice-w06
+  to: synth-dice
+- from: dice-w07
+  to: synth-dice
+- from: dice-w08
+  to: synth-dice
+- from: dice-w09
+  to: synth-dice
+- from: dice-w10
+  to: synth-dice
+- from: synth-dense
+  to: critic-audit
+- from: synth-rerank
+  to: critic-audit
+- from: synth-vector
+  to: critic-audit
+- from: synth-paper
+  to: critic-audit
+- from: synth-audit
+  to: critic-audit
+- from: synth-bench
+  to: critic-audit
+- from: synth-patent
+  to: critic-audit
+- from: synth-dice
+  to: critic-audit
+- from: critic-audit
+  to: reporter-final
+- from: reporter-final
+  to: scribe-ledger
