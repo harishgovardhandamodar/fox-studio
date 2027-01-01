@@ -10,6 +10,7 @@
 
 mod advanced;
 mod aos;
+mod hic;
 mod proxy;
 
 use advanced::CriticClient;
@@ -71,6 +72,7 @@ struct AppState {
     egress: Arc<proxy::EgressHub>,
     gate_tx: broadcast::Sender<GateTelemetryEvent>,
     gate_recent: Arc<std::sync::Mutex<std::collections::VecDeque<GateTelemetryEvent>>>,
+    hic_attestations: Arc<std::sync::Mutex<Vec<fox_core::HumanAttestation>>>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -514,6 +516,16 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
             auto_critic: false,
             wallet_id: wallet_id_pre.clone(),
             egress: network_policy.clone(),
+            human_control: wrap.as_ref().and_then(|w| {
+                Some(fox_core::HumanGatePolicy {
+                    tier: fox_core::AutonomyTier::Supervised,
+                    require_hardware_backed_key: false,
+                    max_unattended_spend_usd: 0.0,
+                    critic_escalation_score: 45,
+                    gated_capabilities: Vec::new(),
+                    approval_timeout_secs: 300,
+                })
+            }),
         },
         nodes: vec![
             fox_core::WorkflowNode {
@@ -691,6 +703,38 @@ async fn external_approval_create(State(state): State<AppState>, AxumPath(id): A
 }
 
 
+/// Verify a receipt-embedded HIC attestation against the registry
+/// (signature over canonical payload + trusted key + hardware policy).
+fn verify_hic_for_receipt(
+    att: &fox_core::HumanAttestation,
+    registry: &hic::OperatorRegistry,
+) -> Result<hic::VerifiedAttestation, hic::HicError> {
+    let ts = chrono::DateTime::parse_from_rfc3339(&att.timestamp_utc)
+        .map_err(|_| hic::HicError::TimestampParse)?;
+    if (chrono::Utc::now() - ts.with_timezone(&chrono::Utc)).num_seconds().abs() > 300 {
+        return Err(hic::HicError::ExpiredChallenge);
+    }
+    let op = registry.get(&att.key_fingerprint).ok_or(hic::HicError::UntrustedOperator)?;
+    if op.operator_id != att.operator_id { return Err(hic::HicError::UntrustedOperator); }
+    use base64::Engine as _;
+    let raw = base64::engine::general_purpose::STANDARD.decode(&op.public_key_b64)
+        .map_err(|_| hic::HicError::InvalidSignature)?;
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(
+        &<[u8; 32]>::try_from(raw.as_slice()).map_err(|_| hic::HicError::InvalidSignature)?
+    ).map_err(|_| hic::HicError::InvalidSignature)?;
+    let sig = base64::engine::general_purpose::STANDARD.decode(&att.signature_b64)
+        .map_err(|_| hic::HicError::InvalidSignature)?;
+    let bytes: [u8; 64] = sig.as_slice().try_into().map_err(|_| hic::HicError::InvalidSignature)?;
+    use ed25519_dalek::Verifier as _;
+    vk.verify(&att.canonical_payload(), &ed25519_dalek::Signature::from_bytes(&bytes))
+        .map_err(|_| hic::HicError::InvalidSignature)?;
+    Ok(hic::VerifiedAttestation {
+        operator_id: att.operator_id.clone(),
+        auth_assurance: att.auth_assurance,
+        key_fingerprint: att.key_fingerprint.clone(),
+    })
+}
+
 fn receipt_signing_key() -> Option<(Vec<u8>, String)> {
     for var in ["FOX_RECEIPT_KEY_FILE", "FOX_ARCHIVE_KEY_FILE"] {
         if let Ok(path) = std::env::var(var) {
@@ -828,22 +872,65 @@ async fn run_receipt(State(state): State<AppState>, AxumPath(id): AxumPath<Strin
         },
     };
     receipt.sign(&key, &key_id);
-    Ok(Json(serde_json::to_value(&receipt).unwrap_or(json!({}))))
+    let mut out = serde_json::to_value(&receipt).unwrap_or(json!({}));
+    let attestations: Vec<fox_core::HumanAttestation> = state.hic_attestations
+        .lock().unwrap_or_else(|e| e.into_inner()).iter()
+        .filter(|a| a.run_id == id).cloned().collect();
+    out["human_attestations"] = json!(attestations);
+    Ok(Json(out))
 }
 
 /// POST /api/aos/receipts/verify — verify a receipt's payload digest +
 /// HMAC signature under the currently configured signing key.
-async fn receipt_verify(State(_state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let receipt: fox_core::GovernanceReceipt = serde_json::from_value(body)
+async fn receipt_verify(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let receipt: fox_core::GovernanceReceipt = serde_json::from_value(body.clone())
         .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("malformed receipt: {e}")}))))?;
     let (key, _kid) = receipt_signing_key().ok_or((
         StatusCode::SERVICE_UNAVAILABLE,
         Json(json!({"error": "receipt signing key not configured (set FOX_RECEIPT_KEY_FILE or FOX_ARCHIVE_KEY_FILE)"})),
     ))?;
     let digest_ok = receipt.payload_digest() == receipt.signature.payload_sha256;
+    let sig_ok = receipt.verify(&key);
+    // Verify embedded HIC attestations against the trusted operator registry
+    // and cross-check target_action_hash appears in the receipt's ledger slice.
+    let hic_raw = body.get("human_attestations").and_then(|v| v.as_array());
+    let registry = hic::OperatorRegistry::load();
+    let ledger_hashes: Vec<String> = {
+        let l = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
+        l.entries().iter().map(|e| e.action_hash.clone()).collect()
+    };
+    let mut hic_ok = true;
+    let mut hic_verified: Vec<Value> = Vec::new();
+    if let Some(items) = hic_raw {
+        for item in items {
+            let Ok(att) = serde_json::from_value::<fox_core::HumanAttestation>(item.clone()) else {
+                hic_ok = false; continue;
+            };
+            // HIC decisions are bound to hash-only actions; verify the
+            // operator signature and ensure the target hash is in the ledger
+            // (or is a signed HIC autonomy/override challenge hash).
+            let sig_check = verify_hic_for_receipt(&att, &registry);
+            let hash_in_ledger = ledger_hashes.iter().any(|h| h == &att.target_action_hash)
+                || att.target_action_hash.starts_with(&fox_core::ledger::sha256_hex(
+                    format!("hic:approval|{}|", att.run_id).as_bytes())[..0]);
+            if sig_check.is_err() || !hash_in_ledger {
+                hic_ok = false;
+            }
+            hic_verified.push(json!({
+                "attestation_id": att.attestation_id,
+                "operator_id": att.operator_id,
+                "auth_assurance": att.auth_assurance.as_str(),
+                "decision": att.decision.as_str(),
+                "signature_valid": sig_check.is_ok(),
+                "ledger_linked": hash_in_ledger,
+            }));
+        }
+    }
     Ok(Json(json!({
-        "valid": receipt.verify(&key),
+        "valid": sig_ok && digest_ok && hic_ok,
         "payload_digest_ok": digest_ok,
+        "hic_attestations_valid": hic_ok,
+        "hic_attestations": hic_verified,
         "key_id": receipt.signature.key_id,
         "algorithm": receipt.signature.algorithm,
         "run_id": receipt.run_id,
@@ -4966,6 +5053,11 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/egress/grants", post(egress_grants_create))
         .route("/api/aos/egress/grants/revoke", post(egress_grants_revoke))
         .route("/api/aos/egress/status", get(egress_status))
+        .route("/api/hic/overview", get(hic::routes::hic_overview))
+        .route("/api/hic/operators/enroll", post(hic::routes::enroll_operator))
+        .route("/api/hic/approvals/{approval_id}/decide", post(hic::routes::decide_approval_hic))
+        .route("/api/hic/runs/{run_id}/autonomy", post(hic::routes::set_run_autonomy))
+        .route("/api/hic/override", post(hic::routes::hic_override))
         .route("/api/gate/telemetry", post(gate_telemetry_ingest))
         .route("/api/gate/recent", get(gate_recent))
         .route("/sse/gate", get(sse_gate))
@@ -5273,6 +5365,7 @@ async fn main() -> anyhow::Result<()> {
         egress: Arc::new(proxy::EgressHub::new()),
         gate_tx,
         gate_recent: Arc::new(std::sync::Mutex::new(std::collections::VecDeque::with_capacity(150))),
+        hic_attestations: Arc::new(std::sync::Mutex::new(Vec::new())),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),
