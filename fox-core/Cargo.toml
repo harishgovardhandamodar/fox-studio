@@ -11,4 +11,5 @@ serde_yaml.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 sha2 = "0.11"
+base64 = "0.22"
 regex = "1"

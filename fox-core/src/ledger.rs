@@ -96,6 +96,7 @@ pub enum LedgerEventType {
     SnapshotCreated,
     Rollback,
     CriticAssessment,
+    EgressMediated,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

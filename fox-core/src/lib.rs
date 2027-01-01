@@ -14,6 +14,8 @@ pub const FOX_VERSION: &str = "0.1.1";
 pub mod airlock;
 pub mod circuit;
 pub mod critic;
+pub mod egress;
+pub mod receipt;
 pub mod kill_switch;
 pub mod ledger;
 pub mod snapshot;
@@ -39,6 +41,15 @@ pub use snapshot::{
 pub use wallet::{
     ChargeReceipt, ComputeWallet, ResourceCharge, ResourceLimits, ResourceUsage, TaskPriority,
     WalletError, WalletState,
+};
+pub use egress::{
+    AgentWrapPolicy, EgressPolicy, EgressRule, EphemeralGrant, WrapCritic, WrapFilesystem,
+    WrapGovernance, WrapMetadata, WrapSpec, WrapTripwire, WrapWallet,
+};
+pub use receipt::{
+    hmac_sha256, hmac_sha256_b64, policy_digest, sha256_of, ArtifactDigest,
+    CognitiveGovernanceMetrics, GovernanceReceipt, HardwarePosture, LedgerSliceProof, ReceiptSignature,
+    RunOutcome,
 };
 
 use serde::{Deserialize, Serialize};
@@ -166,6 +177,11 @@ pub struct Policy {
     /// a suspended/exhausted/missing wallet denies the run (fail-closed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallet_id: Option<String>,
+    /// Zero-trust egress mediation rules for command-node subprocesses:
+    /// when present, the run gets an ephemeral-token grant and outbound
+    /// traffic is policed/injected by the fox-agentd egress proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress: Option<crate::egress::EgressPolicy>,
 }
 
 fn is_false(v: &bool) -> bool { !*v }
@@ -343,6 +359,11 @@ impl AgentWorkflow {
         if let Some(risk) = self.policy.eval_gate.max_privacy_risk_index {
             if !(0.0..=1.0).contains(&risk) {
                 errors.push(format!("max_privacy_risk_index must be within 0..=1, got {risk}"));
+            }
+        }
+        if let Some(egress) = &self.policy.egress {
+            if let Err(e) = egress.validate() {
+                errors.push(format!("policy.egress: {e}"));
             }
         }
         if self.policy.network == NetworkMode::WanApproved && !self.policy.eval_gate.require_preflight {
@@ -627,7 +648,7 @@ pub fn nl_to_workflow(text: &str) -> AgentWorkflow {
             tags: vec!["generated".into(), "palette".into()],
         },
         trigger,
-        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None, auto_critic: false, wallet_id: None },
+        policy: Policy { spectrum_level: level, network, eval_gate: EvalGate::default(), constitution: None, auto_critic: false, wallet_id: None, egress: None },
         nodes,
         edges,
     }
