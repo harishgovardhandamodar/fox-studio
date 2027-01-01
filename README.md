@@ -121,6 +121,10 @@ AOS \u2192 Circuit Breakers tab \u2014 live breaker states with operator reset:
 
 ![Circuit Breakers \u2014 AOS Tab](docs/screenshots/breakers-aos.png)
 
+60-second demo — a deterministic rogue agent wrapped in `foxctl`: dummy-only env, an ALLOWED LLM call with in-flight secret swap, DENIED_POLICY + DENIED_AIRLOCK exfiltration attempts, operator kill + workspace rollback, signed receipt verified in the Theater ([storyboard](docs/DEMO-60S.md)):
+
+![Rogue agent caught in 60 seconds](docs/screenshots/rogue-demo-60s.gif)
+
 Help tab — the GitBook manual (docs/gitbook/) rendered in-app via fox-agentd (chapter sidebar, internal links, embedded diagrams):
 
 ![Help Tab — GitBook Rendered In-App](docs/screenshots/help.png)
