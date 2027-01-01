@@ -5,6 +5,7 @@ import type {
 } from "../types";
 import { api, type ReplaySession } from "../api";
 import ReplayTimeline from "../components/ReplayTimeline";
+import EgressAndReceiptPanel from "../components/EgressAndReceiptPanel";
 
 const PLANE_COLORS: Record<Plane, string> = {
   thinking: "#b79ced",
@@ -405,6 +406,14 @@ export default function LiveRunView({ events, approvals, onDecide, runId, workfl
             </div>
           )}
         </div>
+
+        {(detail?.run_id ?? runId) && (
+          <EgressAndReceiptPanel
+            runId={(detail?.run_id ?? runId)!}
+            runStatus={detail ? detail.status : effectiveEvents.some((e) => e.kind === "run_complete") ? "complete" : effectiveEvents.some((e) => e.kind === "run_denied") ? "denied" : "running"}
+            events={effectiveEvents}
+          />
+        )}
 
         {nodeDurations.length > 0 && (
           <div className="px-4 py-2 border-b border-fox-border space-y-1">

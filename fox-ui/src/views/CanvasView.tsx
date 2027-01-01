@@ -86,10 +86,14 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [canvasMode, setCanvasMode] = useState<"workflow" | "circuits">("workflow");
   const [breakers, setBreakers] = useState<CircuitBreaker[]>([]);
+  const [egressInfo, setEgressInfo] = useState<{ allowed: number; denied: number; recent: Record<string, unknown>[] } | null>(null);
   useEffect(() => {
     if (canvasMode !== "circuits") return;
     let alive = true;
-    const f = () => { api.aosCircuitBreakers().then((r) => { if (alive) setBreakers(r.breakers ?? []); }).catch(() => {}); };
+    const f = () => {
+      api.aosCircuitBreakers().then((r) => { if (alive) setBreakers(r.breakers ?? []); }).catch(() => {});
+      api.egressStatus().then((r) => { if (alive) setEgressInfo({ allowed: r.allowed, denied: r.denied, recent: r.recent ?? [] }); }).catch(() => {});
+    };
     f();
     const t = setInterval(f, 3000);
     return () => { alive = false; clearInterval(t); };
@@ -515,6 +519,7 @@ export default function CanvasView({ workflow, onChange, onRun, runEvents, theme
                   <div className="font-semibold text-xs">⚡ Agent circuits — signal flow</div>
                   <div><span style={{ color: "#a78bfa" }}>- -</span> critic · <span style={{ color: "#ff5347" }}>- -</span> constitution · <span style={{ color: "#f59e0b" }}>- -</span> wallet · <span style={{ color: "#ff7a29" }}>- -</span> HITL · loop ×3</div>
                   <div>breakers: <span style={{ color: "#4ade80" }}>closed</span> / <span style={{ color: "#fbbf24" }}>half-open</span> / <span style={{ color: "#ff5347" }}>open</span> · live from /api/aos/circuit-breakers</div>
+                  <div>egress proxy: {egressInfo ? <><span style={{ color: "#4ade80" }}>{egressInfo.allowed} allowed</span> · <span style={{ color: "#ff5347" }}>{egressInfo.denied} blocked</span>{egressInfo.recent.length > 0 && <> · last <strong>{String(egressInfo.recent[0].decision ?? "")}</strong> {String(egressInfo.recent[0].host ?? "")}</>}</> : "…"}</div>
                 </div>
               </Panel>
             )}

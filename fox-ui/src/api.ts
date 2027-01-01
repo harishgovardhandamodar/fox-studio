@@ -475,6 +475,9 @@ export const api = {
     const t = localStorage.getItem("fox.token");
     return new EventSource(`${API_BASE}/api/runs/stream${t ? `?token=${encodeURIComponent(t)}` : ""}`);
   },
+  runReceipt: (id: string) => req<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/receipt`),
+  verifyReceipt: (receipt: unknown) => req<{ valid: boolean; payload_digest_ok?: boolean; key_id?: string }>(`/api/aos/receipts/verify`, { method: "POST", body: JSON.stringify(receipt) }),
+  egressStatus: () => req<{ listening: boolean; addr: string | null; allowed: number; denied: number; grants_active: number; recent: Record<string, unknown>[] }>(`/api/aos/egress/status`),
 };
 
 export function parseEvents(e: MessageEvent): RunEvent | null {

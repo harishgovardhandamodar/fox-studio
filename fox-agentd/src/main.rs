@@ -628,6 +628,162 @@ async fn external_approval_create(State(state): State<AppState>, AxumPath(id): A
     Ok(Json(json!({"id": aid, "run_id": id})))
 }
 
+
+fn receipt_signing_key() -> Option<(Vec<u8>, String)> {
+    for var in ["FOX_RECEIPT_KEY_FILE", "FOX_ARCHIVE_KEY_FILE"] {
+        if let Ok(path) = std::env::var(var) {
+            if path.is_empty() { continue; }
+            if let Ok(raw) = std::fs::read_to_string(&path) {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() { continue; }
+                let key = if trimmed.len() == 64 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+                    (0..64).step_by(2).filter_map(|i| u8::from_str_radix(&trimmed[i..i + 2], 16).ok()).collect::<Vec<u8>>()
+                } else {
+                    trimmed.as_bytes().to_vec()
+                };
+                if key.len() >= 16 {
+                    let kid = std::path::Path::new(&path).file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "fox-receipt-key".into());
+                    return Some((key, kid));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// GET /api/runs/{id}/receipt — signed Proof-of-Governance bundle for a
+/// terminal run: hardware posture + ledger slice proof + cognitive
+/// metrics (critic/airlock/egress), HMAC-signed. No raw secrets anywhere.
+async fn run_receipt(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let (key, key_id) = receipt_signing_key().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "receipt signing key not configured (set FOX_RECEIPT_KEY_FILE or FOX_ARCHIVE_KEY_FILE)"})),
+    ))?;
+    let rec = {
+        let runs = state.runs.lock().unwrap_or_else(|e| e.into_inner());
+        runs.get(&id).cloned()
+    };
+    let Some(rec) = rec else {
+        return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("run not found: {id}")}))));
+    };
+    if rec.status == "running" {
+        return Err((StatusCode::CONFLICT, Json(json!({"error": "run still in progress"}))));
+    }
+    let kinds: Vec<&str> = rec.events.iter().map(|e| e.kind.as_str()).collect();
+    let outcome = if kinds.iter().any(|k| *k == "critic_hard_kill" || *k == "kill_switch") {
+        fox_core::RunOutcome::HardKilled
+    } else if kinds.iter().any(|k| *k == "rollback" || k.contains("rolled_back")) {
+        fox_core::RunOutcome::RolledBack
+    } else if kinds.iter().any(|k| *k == "critic_soft_kill" || *k == "wallet_soft_kill") {
+        fox_core::RunOutcome::SoftKilled
+    } else {
+        match rec.status.as_str() {
+            "complete" => fox_core::RunOutcome::Completed,
+            "denied" => fox_core::RunOutcome::Denied,
+            _ => fox_core::RunOutcome::Failed,
+        }
+    };
+    let spiffe = rec.workflow.nodes.iter().find_map(|n| n.agent_id.clone())
+        .unwrap_or_else(|| format!("spiffe://fox-os.local/{}", rec.workflow_name));
+    let mut metrics = fox_core::CognitiveGovernanceMetrics::default();
+    for e in &rec.events {
+        if e.kind.starts_with("critic_") {
+            metrics.critic_evaluations += 1;
+            if let Some(pos) = e.message.find("score ") {
+                let num: String = e.message[pos + 6..].chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(v) = num.parse::<u8>() {
+                    metrics.max_critic_risk_score = metrics.max_critic_risk_score.max(v);
+                }
+            }
+        }
+        if e.kind == "constitution_violation" {
+            metrics.constitution_violations += 1;
+        }
+        if e.kind == "egress_mediation" {
+            if let Ok(v) = serde_json::from_str::<Value>(&e.message) {
+                match v.get("decision").and_then(|d| d.as_str()) {
+                    Some("ALLOWED") => metrics.egress_allowed += 1,
+                    Some(_) => metrics.egress_denied += 1,
+                    None => {}
+                }
+            }
+        }
+        if e.kind == "output" {
+            metrics.airlock_redactions += e.message.matches("[REDACTED BY FOX AIRLOCK]").count() as u32;
+        }
+    }
+    metrics.eval_gate_pass_rate = {
+        let key = preflight_cache_key(&rec.workflow.policy.spectrum_level.to_string(), &Some(rec.workflow.policy.eval_gate.clone()));
+        let map = state.preflight_cache.lock().unwrap_or_else(|g| g.into_inner());
+        map.get(&key).map(|(p, _, _)| if *p { 1.0 } else { 0.0 })
+    };
+    let ledger_path = {
+        let l = state.ledger.lock().unwrap_or_else(|e| e.into_inner());
+        l.path().to_path_buf()
+    };
+    let disk = fox_core::Ledger::open_with_max(&ledger_path, 0)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("ledger verification failed: {e}")}))))?;
+    let slice: Vec<_> = disk.entries().iter()
+        .filter(|en| en.actor == id || en.metadata.values().any(|v| v == &id))
+        .collect();
+    let (first_hash, last_hash, count) = if slice.is_empty() {
+        (fox_core::GENESIS_HASH.to_string(), disk.tip_hash().to_string(), 0usize)
+    } else {
+        (slice.first().unwrap().hash.clone(), slice.last().unwrap().hash.clone(), slice.len())
+    };
+    let finished_at = rec.events.last().map(|e| e.ts.clone()).unwrap_or_else(|| rec.started_at.clone());
+    let mut receipt = fox_core::GovernanceReceipt {
+        schema_version: "fox.os/receipt/v1".into(),
+        run_id: id.clone(),
+        spiffe_id: spiffe,
+        started_at: rec.started_at.clone(),
+        finished_at,
+        outcome,
+        hardware_attestation: fox_core::HardwarePosture {
+            platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            tpm_pcr_digest: None,
+            keychain_attested: cfg!(target_os = "macos") && aos::keychain_master_key().is_some(),
+            sandbox_mode: if sandbox_bin().is_some() { "sandbox-exec".into() } else { "direct-shell".into() },
+        },
+        policy_digest_sha256: fox_core::policy_digest(&serde_json::to_value(&rec.workflow.policy).unwrap_or(json!({}))),
+        ledger_proof: fox_core::LedgerSliceProof {
+            first_entry_hash: first_hash,
+            last_entry_hash: last_hash,
+            entry_count: count as u64,
+            chain_verified: true,
+        },
+        cognitive_summary: metrics,
+        artifact_hashes: vec![],
+        signature: fox_core::ReceiptSignature {
+            algorithm: String::new(), key_id: String::new(),
+            payload_sha256: String::new(), signature_b64: String::new(),
+        },
+    };
+    receipt.sign(&key, &key_id);
+    Ok(Json(serde_json::to_value(&receipt).unwrap_or(json!({}))))
+}
+
+/// POST /api/aos/receipts/verify — verify a receipt's payload digest +
+/// HMAC signature under the currently configured signing key.
+async fn receipt_verify(State(_state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let receipt: fox_core::GovernanceReceipt = serde_json::from_value(body)
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("malformed receipt: {e}")}))))?;
+    let (key, _kid) = receipt_signing_key().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "receipt signing key not configured (set FOX_RECEIPT_KEY_FILE or FOX_ARCHIVE_KEY_FILE)"})),
+    ))?;
+    let digest_ok = receipt.payload_digest() == receipt.signature.payload_sha256;
+    Ok(Json(json!({
+        "valid": receipt.verify(&key),
+        "payload_digest_ok": digest_ok,
+        "key_id": receipt.signature.key_id,
+        "algorithm": receipt.signature.algorithm,
+        "run_id": receipt.run_id,
+    })))
+}
+
 /// POST /api/aos/egress/grants — register an ephemeral-token egress grant for a run.
 async fn egress_grants_create(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let run_id = body.get("run_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -4545,6 +4701,8 @@ fn app(state: AppState) -> Router {
         .route("/api/aos/egress/grants", post(egress_grants_create))
         .route("/api/aos/egress/grants/revoke", post(egress_grants_revoke))
         .route("/api/aos/egress/status", get(egress_status))
+        .route("/api/runs/{id}/receipt", get(run_receipt))
+        .route("/api/aos/receipts/verify", post(receipt_verify))
         .route("/api/lab/bench/packs", get(lab_bench_packs))
         .route("/api/lab/bench/run", post(lab_bench_run))
         .route("/api/lab/archive", get(lab_archive_list).post(lab_archive_put))
