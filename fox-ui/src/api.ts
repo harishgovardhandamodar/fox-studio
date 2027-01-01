@@ -41,6 +41,57 @@ export interface Metrics {
   eval_pass_pct_avg: number | null;
 }
 
+export interface UsageNode {
+  node_id: string;
+  events: number;
+  tokens_est: number;
+  duration_secs: number;
+  tok_s: number;
+  model: string;
+  done: boolean;
+  planes: string[];
+  spark: number[];
+}
+
+export interface UsageSwarm {
+  run_id: string;
+  workflow_name: string;
+  started_at: string;
+  status: string;
+  duration_secs: number;
+  tokens_est: number;
+  events: number;
+  nodes_total: number;
+  nodes_done: number;
+  tok_s: number;
+  spark: number[];
+  lanes_secs: Record<string, number>;
+  nodes: UsageNode[];
+}
+
+export interface UsageStats {
+  generated_at: string;
+  limit: number;
+  totals: {
+    tokens_est: number;
+    sessions: number;
+    events: number;
+    nodes_total: number;
+    nodes_done: number;
+    wall_span_secs: number;
+    by_status: Record<string, number>;
+    lanes_secs: Record<string, number>;
+  };
+  models: { model: string; calls: number; tokens_est: number; tok_s: number; pct: number }[];
+  speed: {
+    now: number;
+    avg: number;
+    max: number;
+    series: { ts: string; tok_s: number; tokens_est: number }[];
+  };
+  swarms: UsageSwarm[];
+}
+
 export interface ObservedAgent {
   node_id: string;
   events: number;
@@ -373,6 +424,7 @@ export const api = {
   securityStatus: () =>
     req<{ reachable: boolean; status?: number; url: string; product: string }>(`/api/security/status`),
   metrics: () => req<Metrics>(`/api/metrics`),
+  usageStats: (limit = 40) => req<UsageStats>(`/api/usage/stats?limit=${limit}`),
   agents: () => req<{ agents: ObservedAgent[] }>(`/api/agents`),
   logs: (opts?: { limit?: number; level?: string; q?: string }) => {
     const p = new URLSearchParams();

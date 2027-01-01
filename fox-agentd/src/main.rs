@@ -2234,6 +2234,243 @@ async fn agents(State(state): State<AppState>) -> Json<Value> {
     Json(json!({"agents": agents}))
 }
 
+#[derive(serde::Deserialize)]
+struct UsageQuery {
+    limit: Option<usize>,
+}
+
+fn est_tokens(msg: &str) -> u64 {
+    // Same estimator the wallet charger uses (chars/4, min 1 per event).
+    if msg.is_empty() { 0 } else { ((msg.len() / 4) as u64).max(1) }
+}
+
+fn parse_ts(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&chrono::Utc))
+}
+
+/// Usage & swarms aggregate for the Studio "Usage & Swarms" cockpit:
+/// per-run (swarm) node trees with estimated token burn, per-model shares,
+/// a tok/s series, and thinking/action/observation/control time lanes.
+/// Tokens are estimates (event chars/4) — no provider metering exists for
+/// local Ollama/mock nodes, so every figure is labeled est. downstream.
+async fn usage_stats(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<UsageQuery>,
+) -> Json<Value> {
+    let limit = q.limit.unwrap_or(40).clamp(1, 200);
+    #[derive(Default)]
+    struct NodeAgg {
+        events: usize,
+        tokens: u64,
+        first: Option<chrono::DateTime<chrono::Utc>>,
+        last: Option<chrono::DateTime<chrono::Utc>>,
+        planes: std::collections::HashSet<String>,
+        model: Option<String>,
+        done: bool,
+        series: Vec<u64>,
+    }
+    let mut recs: Vec<(String, String, String, String, Vec<RunEvent>)> = Vec::new();
+    if let Ok(runs) = state.runs.lock() {
+        for r in runs.values() {
+            recs.push((r.run_id.clone(), r.workflow_name.clone(), r.started_at.clone(), r.status.clone(), r.events.clone()));
+        }
+    }
+    recs.sort_by(|a, b| b.2.cmp(&a.2));
+    recs.truncate(limit);
+
+    let mut swarms: Vec<Value> = Vec::new();
+    let mut total_tokens: u64 = 0;
+    let mut total_events: usize = 0;
+    let mut nodes_total: usize = 0;
+    let mut nodes_done: usize = 0;
+    let mut by_status: std::collections::HashMap<String, usize> = Default::default();
+    let mut lanes_total: std::collections::HashMap<String, f64> = Default::default();
+    let mut models: std::collections::HashMap<String, (usize, u64, f64)> = Default::default(); // calls, tokens, active secs
+    let mut speed_series: Vec<Value> = Vec::new();
+    let mut wall_first: Option<chrono::DateTime<chrono::Utc>> = None;
+    let mut wall_last: Option<chrono::DateTime<chrono::Utc>> = None;
+
+    // Chronological order for the speed series / wall span.
+    let mut chrono_recs = recs.clone();
+    chrono_recs.sort_by(|a, b| a.2.cmp(&b.2));
+
+    for (run_id, wf_name, started_at, status, events) in &recs {
+        *by_status.entry(status.clone()).or_default() += 1;
+        let mut nodes: std::collections::HashMap<String, NodeAgg> = Default::default();
+        let mut order: Vec<String> = Vec::new();
+        let mut run_first: Option<chrono::DateTime<chrono::Utc>> = None;
+        let mut run_last: Option<chrono::DateTime<chrono::Utc>> = None;
+        let mut run_tokens: u64 = 0;
+        let mut lanes: std::collections::HashMap<String, f64> = Default::default();
+        let mut prev: Option<(chrono::DateTime<chrono::Utc>, String)> = None;
+        let mut event_series: Vec<u64> = Vec::new();
+        for ev in events {
+            let t = est_tokens(&ev.message);
+            run_tokens += t;
+            event_series.push(t);
+            let ts = parse_ts(&ev.ts);
+            if let Some(tsv) = ts {
+                if run_first.is_none() || ts.is_some_and(|x| x < run_first.unwrap()) { run_first = ts; }
+                if run_last.is_none() || ts.is_some_and(|x| x > run_last.unwrap()) { run_last = ts; }
+                if let Some((pts, plane)) = &prev {
+                    let gap = (tsv - *pts).num_milliseconds() as f64 / 1000.0;
+                    if gap > 0.0 && gap < 3600.0 {
+                        *lanes.entry(plane.clone()).or_default() += gap;
+                    }
+                }
+                prev = Some((tsv, format!("{}", ev.plane).to_lowercase()));
+            }
+            if !nodes.contains_key(&ev.node_id) { order.push(ev.node_id.clone()); }
+            let n = nodes.entry(ev.node_id.clone()).or_default();
+            n.events += 1;
+            n.tokens += t;
+            n.series.push(t);
+            n.planes.insert(format!("{}", ev.plane).to_lowercase());
+            if ev.kind == "output" { n.done = true; }
+            if let Some(tsv) = ts {
+                if n.first.is_none() || Some(tsv) < n.first { n.first = ts; }
+                if n.last.is_none() || Some(tsv) > n.last { n.last = ts; }
+            }
+            if ev.kind == "plan" {
+                for tok in ev.message.split_whitespace() {
+                    if let Some(m) = tok.strip_prefix("model=") {
+                        if !m.is_empty() && m != "-" { n.model = Some(m.to_string()); }
+                    }
+                }
+            }
+        }
+        let duration = match (run_first, run_last) {
+            (Some(a), Some(b)) => ((b - a).num_milliseconds() as f64 / 1000.0).max(0.0),
+            _ => 0.0,
+        };
+        let run_tok_s = if duration >= 0.5 { run_tokens as f64 / duration } else { 0.0 };
+        let mut done_here = 0usize;
+        let mut node_json: Vec<Value> = Vec::new();
+        for node_id in &order {
+            let n = &nodes[node_id];
+            let ndur = match (n.first, n.last) {
+                (Some(a), Some(b)) => ((b - a).num_milliseconds() as f64 / 1000.0).max(0.0),
+                _ => 0.0,
+            };
+            if n.done { done_here += 1; }
+            let model = n.model.clone().unwrap_or_else(|| "no-model".to_string());
+            let entry = models.entry(model.clone()).or_insert((0, 0, 0.0));
+            entry.1 += n.tokens;
+            entry.2 += ndur;
+            // Bucket the per-event token series to <=48 bars for sparklines.
+            let spark: Vec<u64> = bucket_series(&n.series, 48);
+            let mut planes: Vec<_> = n.planes.iter().cloned().collect();
+            planes.sort();
+            node_json.push(json!({
+                "node_id": node_id,
+                "events": n.events,
+                "tokens_est": n.tokens,
+                "duration_secs": (ndur * 10.0).round() / 10.0,
+                "tok_s": if ndur >= 0.5 { ((n.tokens as f64 / ndur) * 10.0).round() / 10.0 } else { 0.0 },
+                "model": model,
+                "done": n.done,
+                "planes": planes,
+                "spark": spark,
+            }));
+        }
+        for ev in events {
+            if ev.kind == "plan" {
+                for tok in ev.message.split_whitespace() {
+                    if let Some(m) = tok.strip_prefix("model=") {
+                        if !m.is_empty() && m != "-" {
+                            models.entry(m.to_string()).or_insert((0, 0, 0.0)).0 += 1;
+                        }
+                    }
+                }
+            }
+        }
+        // Bucket run-level event tokens to <=64 bars.
+        let run_spark = bucket_series(&event_series, 64);
+        total_tokens += run_tokens;
+        total_events += events.len();
+        nodes_total += order.len();
+        nodes_done += done_here;
+        for (k, v) in &lanes { *lanes_total.entry(k.clone()).or_default() += *v; }
+        if let Some(f) = run_first {
+            if wall_first.is_none() || Some(f) < wall_first { wall_first = run_first; }
+        }
+        if let Some(l) = run_last {
+            if wall_last.is_none() || Some(l) > wall_last { wall_last = run_last; }
+        }
+        swarms.push(json!({
+            "run_id": run_id,
+            "workflow_name": wf_name,
+            "started_at": started_at,
+            "status": status,
+            "duration_secs": (duration * 10.0).round() / 10.0,
+            "tokens_est": run_tokens,
+            "events": events.len(),
+            "nodes_total": order.len(),
+            "nodes_done": done_here,
+            "tok_s": (run_tok_s * 10.0).round() / 10.0,
+            "spark": run_spark,
+            "lanes_secs": lanes,
+            "nodes": node_json,
+        }));
+    }
+    for (run_id, _, started_at, status, events) in &chrono_recs {
+        let _ = (run_id, status, events);
+        if let Some(s) = swarms.iter().find(|s| s["run_id"].as_str() == Some(run_id.as_str())) {
+            speed_series.push(json!({
+                "ts": started_at,
+                "tok_s": s["tok_s"],
+                "tokens_est": s["tokens_est"],
+            }));
+        }
+    }
+    let (now_s, avg_s, max_s) = if speed_series.is_empty() {
+        (0.0, 0.0, 0.0)
+    } else {
+        let vals: Vec<f64> = speed_series.iter().filter_map(|s| s["tok_s"].as_f64()).collect();
+        let now = vals.last().copied().unwrap_or(0.0);
+        let avg = vals.iter().sum::<f64>() / vals.len() as f64;
+        let max = vals.iter().copied().fold(0.0f64, f64::max);
+        (now, avg, max)
+    };
+    let mut model_rows: Vec<Value> = models.into_iter().map(|(model, (calls, tokens, secs))| {
+        json!({
+            "model": model,
+            "calls": calls,
+            "tokens_est": tokens,
+            "tok_s": if secs >= 0.5 { ((tokens as f64 / secs) * 10.0).round() / 10.0 } else { 0.0 },
+            "pct": if total_tokens > 0 { ((tokens as f64 / total_tokens as f64) * 1000.0).round() / 10.0 } else { 0.0 },
+        })
+    }).collect();
+    model_rows.sort_by(|a, b| b["tokens_est"].as_u64().cmp(&a["tokens_est"].as_u64()));
+    let wall_span = match (wall_first, wall_last) {
+        (Some(a), Some(b)) => ((b - a).num_milliseconds() as f64 / 1000.0).max(0.0),
+        _ => 0.0,
+    };
+    Json(json!({
+        "generated_at": chrono::Utc::now().to_rfc3339(),
+        "limit": limit,
+        "totals": {
+            "tokens_est": total_tokens,
+            "sessions": recs.len(),
+            "events": total_events,
+            "nodes_total": nodes_total,
+            "nodes_done": nodes_done,
+            "wall_span_secs": (wall_span * 10.0).round() / 10.0,
+            "by_status": by_status,
+            "lanes_secs": lanes_total,
+        },
+        "models": model_rows,
+        "speed": { "now": now_s, "avg": (avg_s * 10.0).round() / 10.0, "max": (max_s * 10.0).round() / 10.0, "series": speed_series },
+        "swarms": swarms,
+    }))
+}
+
+fn bucket_series(series: &[u64], max_bars: usize) -> Vec<u64> {
+    if series.len() <= max_bars || series.is_empty() { return series.to_vec(); }
+    let chunk = (series.len() + max_bars - 1) / max_bars;
+    series.chunks(chunk).map(|c| c.iter().sum()).collect()
+}
+
 /// Aggregate counters for the Studio KPI cards (roadmap item 13).
 async fn metrics(State(state): State<AppState>) -> Json<Value> {
     let mut runs_by_status: std::collections::HashMap<String, usize> = Default::default();
@@ -5100,6 +5337,7 @@ fn app(state: AppState) -> Router {
         .route("/api/lab/patterns", get(lab_patterns))
         .route("/api/lab/patterns/{id}", get(lab_pattern_detail))
         .route("/api/metrics", get(metrics))
+        .route("/api/usage/stats", get(usage_stats))
         .route("/api/agents", get(agents))
         .route("/api/logs", get(logs))
         .route("/api/workflows", get(list_workflows).post(save_workflow))

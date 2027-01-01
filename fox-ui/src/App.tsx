@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon, Beaker, BookOpen } from "lucide-react";
+import { Workflow, Activity, ShieldCheck, Server, Sparkles, FlaskConical, Crosshair, Terminal, OctagonX, Home, Bot, Brain, History, Microscope, Sun, Moon, Beaker, BookOpen, Gauge } from "lucide-react";
 
 // Fox Studio branding: red-eyes fox artwork (theme/wallpaper/1786810383.png
 // head crop) — same image as the Plymouth boot splash.
@@ -22,15 +22,17 @@ import ResearchView from "./views/ResearchView";
 import LabView from "./views/LabView";
 import HelpView from "./views/HelpView";
 import ManagerView from "./views/ManagerView";
+import UsageView from "./views/UsageView";
 import HicStatusBar from "./components/HicStatusBar";
 import CommandPalette from "./components/CommandPalette";
 import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
-type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs" | "help" | "manager";
+type View = "den" | "agents" | "usage" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs" | "help" | "manager";
 
 const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; forensics?: boolean }[] = [
   { id: "den", label: "Den", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
+  { id: "usage", label: "Usage & Swarms", icon: Gauge },
   { id: "eval", label: "Agent Evals", icon: FlaskConical },
   { id: "research", label: "Research", icon: Microscope },
   { id: "canvas", label: "Workflow Canvas", icon: Workflow },
@@ -415,6 +417,7 @@ export default function App() {
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
         {view === "logs" && <LogsView />}
         {view === "help" && <HelpView />}
+        {view === "usage" && <UsageView />}
         {view === "manager" && <ManagerView />}
           </>
         )}
