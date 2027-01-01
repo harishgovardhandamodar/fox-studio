@@ -1,6 +1,6 @@
 [package]
 name = "fox-agentd"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Fox OS agent control plane: workflow REST+SSE API on 127.0.0.1:5171, HITL approvals, serves fox-ui on :5170"
 
