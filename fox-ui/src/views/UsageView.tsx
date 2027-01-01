@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Gauge, RefreshCw,
 } from "lucide-react";
@@ -93,43 +93,103 @@ function SparkBars({ data, done }: { data: number[]; done: boolean }) {
  * an orthogonal branch (up/down alternating, length scaled by token burn)
  * ending in a pad circle. Completed nodes are solid, others hollow/dashed.
  */
-function CircuitDiagram({ swarm }: { swarm: UsageSwarm }) {
+function CircuitDiagram({ swarm, activeId, onHover, onSelect }: {
+  swarm: UsageSwarm;
+  activeId: string | null;
+  onHover: (id: string | null) => void;
+  onSelect: (id: string) => void;
+}) {
   const W = 920, H = 230, MID = H / 2;
   const nodes = swarm.nodes.filter((n) => n.node_id !== "__run__");
   const maxTok = Math.max(1, ...nodes.map((n) => n.tokens_est));
   const xs = nodes.map((_, i) => 46 + (i * (W - 92)) / Math.max(1, nodes.length - 1 || 1));
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ id: string; x: number; y: number; w: number } | null>(null);
+  const tipNode = tip ? nodes.find((n) => n.node_id === tip.id) : undefined;
+  const track = (id: string) => (e: React.MouseEvent) => {
+    const r = wrapRef.current?.getBoundingClientRect();
+    if (r) setTip({ id, x: e.clientX - r.left, y: e.clientY - r.top, w: r.width });
+  };
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Subagent circuit for ${swarm.workflow_name}`}>
-      <defs>
-        <pattern id="fox-dotgrid" width="18" height="18" patternUnits="userSpaceOnUse">
-          <circle cx="1.2" cy="1.2" r="1.2" className="fill-fox-border" />
-        </pattern>
-      </defs>
-      <rect width={W} height={H} fill="url(#fox-dotgrid)" />
-      {/* trunk */}
-      <line x1={16} y1={MID} x2={W - 16} y2={MID} stroke={TRACE} strokeWidth="2.4" />
-      {nodes.map((n, i) => {
-        const x = xs[i];
-        const up = i % 2 === 0;
-        const len = 26 + (n.tokens_est / maxTok) * (MID - 52);
-        const yEnd = up ? MID - len : MID + len;
-        const elbowX = x + 16;
-        const dashed = !n.done;
-        return (
-          <g key={n.node_id}>
-            <title>{`${n.node_id} · ${fmtTok(n.tokens_est)} est tok · ${n.model} · ${fmtDur(n.duration_secs)}`}</title>
-            <path
-              d={`M ${x} ${MID} V ${yEnd} H ${elbowX}`}
-              fill="none" stroke={TRACE} strokeWidth="1.8"
-              strokeDasharray={dashed ? "5 4" : undefined} opacity={dashed ? 0.55 : 0.95}
-            />
-            <circle cx={elbowX + 4} cy={yEnd} r="4.4" fill={n.done ? TRACE : "transparent"} stroke={TRACE} strokeWidth="1.8" />
-            <circle cx={x} cy={MID} r="3.2" fill={n.done ? "#eaf3ff" : TRACE} stroke={TRACE} strokeWidth="1.4" />
-          </g>
-        );
-      })}
-      <circle cx={W - 16} cy={MID} r="5" fill={TRACE} />
-    </svg>
+    <div ref={wrapRef} className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Subagent circuit for ${swarm.workflow_name}`}>
+        <defs>
+          <pattern id="fox-dotgrid" width="18" height="18" patternUnits="userSpaceOnUse">
+            <circle cx="1.2" cy="1.2" r="1.2" className="fill-fox-border" />
+          </pattern>
+        </defs>
+        <rect width={W} height={H} fill="url(#fox-dotgrid)" />
+        {/* trunk */}
+        <line x1={16} y1={MID} x2={W - 16} y2={MID} stroke={TRACE} strokeWidth="2.4" opacity={activeId ? 0.45 : 1} />
+        {nodes.map((n, i) => {
+          const x = xs[i];
+          const up = i % 2 === 0;
+          const len = 26 + (n.tokens_est / maxTok) * (MID - 52);
+          const yEnd = up ? MID - len : MID + len;
+          const elbowX = x + 16;
+          const dashed = !n.done;
+          const isActive = activeId === n.node_id;
+          const dim = !!activeId && !isActive;
+          const d = `M ${x} ${MID} V ${yEnd} H ${elbowX}`;
+          return (
+            <g
+              key={n.node_id}
+              className="cursor-pointer"
+              opacity={dim ? 0.28 : 1}
+              onMouseEnter={(e) => { onHover(n.node_id); track(n.node_id)(e); }}
+              onMouseMove={track(n.node_id)}
+              onMouseLeave={() => { onHover(null); setTip(null); }}
+              onClick={() => onSelect(n.node_id)}
+            >
+              <path
+                d={d}
+                fill="none"
+                stroke={isActive ? LIME : TRACE}
+                strokeWidth={isActive ? 3.2 : 1.8}
+                strokeDasharray={!isActive && dashed ? "5 4" : undefined}
+                opacity={!isActive && dashed ? 0.55 : 0.95}
+              />
+              {isActive && <circle cx={elbowX + 4} cy={yEnd} r="11" fill={LIME} opacity="0.25" />}
+              <circle
+                cx={elbowX + 4} cy={yEnd} r={isActive ? 6.5 : 4.4}
+                fill={isActive ? LIME : n.done ? TRACE : "transparent"}
+                stroke={isActive ? "#eaf3ff" : TRACE} strokeWidth={isActive ? 2.2 : 1.8}
+              />
+              <circle cx={x} cy={MID} r={isActive ? 5 : 3.2} fill={isActive ? LIME : n.done ? "#eaf3ff" : TRACE} stroke={TRACE} strokeWidth="1.4" />
+              {/* fat invisible hit areas (trace + pad) for reliable hover/click */}
+              <path d={d} fill="none" stroke="transparent" strokeWidth="14" pointerEvents="stroke" />
+              <circle cx={elbowX + 4} cy={yEnd} r="13" fill="transparent" pointerEvents="all" />
+            </g>
+          );
+        })}
+        <circle cx={W - 16} cy={MID} r="5" fill={TRACE} opacity={activeId ? 0.45 : 1} />
+      </svg>
+      {tip && tipNode && (
+        <div
+          className="absolute z-10 pointer-events-none w-56 rounded-lg border bg-fox-high/95 px-3 py-2 shadow-xl backdrop-blur"
+          style={{
+            borderColor: TRACE,
+            left: tip.x > tip.w - 250 ? Math.max(4, tip.x - 238) : tip.x + 14,
+            top: Math.min(tip.y + 14, 170),
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs font-semibold truncate">{tipNode.node_id}</span>
+            <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${tipNode.done ? "border-fox-success text-fox-success" : "border-fox-warn text-fox-warn"}`}>
+              {tipNode.done ? "done" : "pending"}
+            </span>
+          </div>
+          <div className="mt-1.5 space-y-0.5 text-[11px] font-mono">
+            <div className="flex justify-between"><span className="text-fox-muted">model</span><span>{tipNode.model}</span></div>
+            <div className="flex justify-between"><span className="text-fox-muted">tokens est.</span><span>{fmtTok(tipNode.tokens_est)}</span></div>
+            <div className="flex justify-between"><span className="text-fox-muted">duration</span><span>{fmtDur(tipNode.duration_secs)}</span></div>
+            <div className="flex justify-between"><span className="text-fox-muted">speed</span><span>{tipNode.tok_s > 0 ? `${fmtRate(tipNode.tok_s)} tok/s` : "—"}</span></div>
+            <div className="flex justify-between"><span className="text-fox-muted">events</span><span>{tipNode.events}</span></div>
+          </div>
+          <div className="mt-1 text-[10px] text-fox-faint">click pad to pin · syncs list below</div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -175,6 +235,12 @@ export default function UsageView() {
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Circuit <-> list highlight sync: hover is transient, click pins.
+  const [hoverNode, setHoverNode] = useState<string | null>(null);
+  const [pinnedNode, setPinnedNode] = useState<string | null>(null);
+  const activeNodeId = hoverNode ?? pinnedNode;
+  const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  useEffect(() => { setHoverNode(null); setPinnedNode(null); }, [selectedId]);
 
   const refresh = useCallback(async () => {
     try {
@@ -205,6 +271,17 @@ export default function UsageView() {
     const sum = entries.reduce((a, [, v]) => a + v, 0);
     return { entries: entries.sort((a, b) => b[1] - a[1]), sum };
   }, [totals]);
+
+  const selectNode = (nodeId: string) => {
+    setPinnedNode((prev) => (prev === nodeId ? null : nodeId));
+    if (pinnedNode !== nodeId && selected) {
+      const runId = selected.run_id;
+      setExpanded((prev) => (prev.has(runId) ? prev : new Set(prev).add(runId)));
+      window.setTimeout(() => {
+        rowRefs.current.get(`${runId}:${nodeId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }, 80);
+    }
+  };
 
   const toggleExpand = (id: string) =>
     setExpanded((prev) => {
@@ -248,7 +325,7 @@ export default function UsageView() {
             </header>
             {selected ? (
               <div className="px-2 pt-2 pb-1">
-                <CircuitDiagram swarm={selected} />
+                <CircuitDiagram swarm={selected} activeId={activeNodeId} onHover={setHoverNode} onSelect={selectNode} />
                 <div className="px-2 pb-2 flex items-center gap-3 text-[11px] text-fox-muted flex-wrap">
                   <span className="font-mono text-fox-text">{selected.workflow_name}</span>
                   <span>{selected.nodes_done}/{selected.nodes_total} nodes done</span>
@@ -257,7 +334,7 @@ export default function UsageView() {
                   <span className={`px-1.5 py-0.5 rounded border ${selected.status === "complete" ? "border-fox-success text-fox-success" : "border-fox-danger text-fox-danger"}`}>
                     {selected.status}
                   </span>
-                  <span className="ml-auto hidden sm:inline">click a swarm below to rewire the circuit</span>
+                  <span className="ml-auto hidden sm:inline">hover/click a pad to inspect · click a swarm below to rewire</span>
                 </div>
               </div>
             ) : (
@@ -294,7 +371,15 @@ export default function UsageView() {
                     {open && (
                       <div className="px-4 pb-3 pl-11 space-y-1">
                         {sw.nodes.map((n) => (
-                          <div key={n.node_id} className="flex items-center gap-3 text-xs">
+                          <div
+                            key={n.node_id}
+                            ref={(el) => { if (el) rowRefs.current.set(`${sw.run_id}:${n.node_id}`, el); }}
+                            className={`flex items-center gap-3 text-xs rounded px-1 -mx-1 cursor-pointer ${sw.run_id === selected?.run_id && n.node_id === activeNodeId ? "bg-fox-alt outline outline-1 outline-fox-accent/70" : "hover:bg-fox-alt/60"}`}
+                            title="click to pin highlight on the circuit"
+                            onMouseEnter={() => { if (sw.run_id === selected?.run_id) setHoverNode(n.node_id); }}
+                            onMouseLeave={() => setHoverNode(null)}
+                            onClick={() => { if (sw.run_id !== selected?.run_id) setSelectedId(sw.run_id); selectNode(n.node_id); }}
+                          >
                             {n.done
                               ? <CheckCircle2 size={14} className="text-fox-success shrink-0" />
                               : <CircleDashed size={14} className="text-fox-faint shrink-0" />}
