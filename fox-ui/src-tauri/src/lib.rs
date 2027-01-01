@@ -9,6 +9,8 @@
 //! approvals|execution/{run_id}` bridge endpoints, so no second SSE binary
 //! (or port) is needed.
 
+pub mod hic_signer;
+
 #[tauri::command]
 fn fox_versions() -> serde_json::Value {
     serde_json::json!({
@@ -42,7 +44,11 @@ pub fn run() {
             let _ = app.global_shortcut().register("Alt+Space");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fox_versions])
+        .invoke_handler(tauri::generate_handler![
+            fox_versions,
+            hic_signer::hic_get_or_create_operator_key,
+            hic_signer::hic_sign_challenge
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Fox Studio");
 }

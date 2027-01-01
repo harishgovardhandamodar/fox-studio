@@ -21,10 +21,12 @@ import MemoryView from "./views/MemoryView";
 import ResearchView from "./views/ResearchView";
 import LabView from "./views/LabView";
 import HelpView from "./views/HelpView";
+import ManagerView from "./views/ManagerView";
+import HicStatusBar from "./components/HicStatusBar";
 import CommandPalette from "./components/CommandPalette";
 import HitlApprovalDrawer from "./components/HitlApprovalDrawer";
 
-type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs" | "help";
+type View = "den" | "agents" | "memory" | "canvas" | "live" | "swarm" | "pentest" | "eval" | "research" | "lab" | "aos" | "cluster" | "logs" | "help" | "manager";
 
 const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; forensics?: boolean }[] = [
   { id: "den", label: "Den", icon: Home },
@@ -41,6 +43,7 @@ const NAV: { id: View; label: string; icon: typeof Workflow; badgeView?: View; f
   { id: "aos", label: "AOS Safety & Ledger", icon: OctagonX },
   { id: "cluster", label: "Cluster Map", icon: Server },
   { id: "logs", label: "Logs & Agents", icon: Terminal },
+  { id: "manager", label: "Control Plane (HIC)", icon: ShieldCheck },
   { id: "help", label: "Help", icon: BookOpen },
 ];
 
@@ -353,6 +356,7 @@ export default function App() {
       </aside>
 
       <main className="flex-1 min-w-0 flex flex-col">
+        <HicStatusBar />
         {appMode === "eval" ? (
           <div className="flex-1 flex flex-col min-h-0">
             <div className="px-4 py-2 border-b border-fox-border bg-fox-surface flex items-center gap-2 text-xs flex-wrap">
@@ -411,6 +415,7 @@ export default function App() {
         {view === "cluster" && <ClusterView workflow={workflow} onWorkflowChange={setWorkflow} />}
         {view === "logs" && <LogsView />}
         {view === "help" && <HelpView />}
+        {view === "manager" && <ManagerView />}
           </>
         )}
       </main>

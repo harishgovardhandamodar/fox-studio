@@ -484,6 +484,13 @@ export const api = {
     return new EventSource(`${API_BASE}/sse/gate${t ? `?token=${encodeURIComponent(t)}` : ""}`);
   },
   labGateAudit: (body: Record<string, unknown> = {}) => req<Record<string, unknown>>(`/api/lab/gate/audit`, { method: "POST", body: JSON.stringify(body) }),
+  hicOverview: () => req<Record<string, unknown>>(`/api/hic/overview`),
+  hicApprovalDecide: (id: string, attestation: unknown) =>
+    req<Record<string, unknown>>(`/api/hic/approvals/${encodeURIComponent(id)}/decide`, { method: "POST", body: JSON.stringify(attestation) }),
+  hicSetAutonomy: (runId: string, body: Record<string, unknown>) =>
+    req<Record<string, unknown>>(`/api/hic/runs/${encodeURIComponent(runId)}/autonomy`, { method: "POST", body: JSON.stringify(body) }),
+  hicOverride: (body: Record<string, unknown>) =>
+    req<Record<string, unknown>>(`/api/hic/override`, { method: "POST", body: JSON.stringify(body) }),
 };
 
 export function parseEvents(e: MessageEvent): RunEvent | null {

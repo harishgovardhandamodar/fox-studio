@@ -23,3 +23,9 @@ tauri-plugin-process = "2"
 serde.workspace = true
 serde_json.workspace = true
 fox-core = { path = "../../fox-core" }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+sha2 = "0.11"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
