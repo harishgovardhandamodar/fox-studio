@@ -21,6 +21,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use fox_core::egress::{EgressPolicy, EphemeralGrant};
@@ -65,6 +66,73 @@ struct GrantEntry {
     expires_unix: i64,
 }
 
+
+#[derive(Debug, Clone)]
+struct CachedEtiquette {
+    fetched_at: Instant,
+    disallowed_prefixes: Vec<String>,
+    disallow_all: bool,
+}
+
+fn parse_etiquette_text(text: &str, disallowed: &mut Vec<String>, disallow_all: &mut bool) {
+    let mut active = false;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((key, val)) = line.split_once(':') {
+            let k = key.trim().to_ascii_lowercase();
+            let v = val.trim();
+            match k.as_str() {
+                "user-agent" => active = v == "*" || v.eq_ignore_ascii_case("FoxAgent"),
+                "disallow" if active => {
+                    if v == "/" {
+                        *disallow_all = true;
+                    } else if !v.is_empty() {
+                        disallowed.push(v.to_string());
+                    }
+                }
+                "ai-crawl" | "x-fox-crawl" if v.eq_ignore_ascii_case("deny") => *disallow_all = true,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Attach the signed `X-Fox-Agent-Attestation` header (fox.os/attestation/v1)
+/// for an approved request. Fail-closed: signing errors deny the request.
+fn inject_attestation(
+    hub: &EgressHub,
+    grant: &EphemeralGrant,
+    headers: &mut hyper::HeaderMap,
+    host: &str,
+) -> Result<(), String> {
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let uuid_plain = uuid::Uuid::new_v4().simple().to_string();
+    let claims = fox_core::AgentAttestationClaims {
+        ver: fox_core::ATTESTATION_VERSION.to_string(),
+        spiffe_id: grant.spiffe_id.clone(),
+        operator_class: grant.operator_class,
+        policy_digest: grant.policy_digest.clone(),
+        receipt_ref: grant.run_id.clone(),
+        target_host: host.to_string(),
+        iat: now,
+        exp: now + fox_core::ATTESTATION_TTL_SECS,
+        nonce: uuid_plain[..16].to_string(),
+        key_id: fox_core::AgentAttestationClaims::compute_key_id(&hub.signing_key.verifying_key()),
+    };
+    let token = claims.sign(&hub.signing_key).map_err(|e| e.to_string())?;
+    let h_val = HeaderValue::from_str(&token).map_err(|e| e.to_string())?;
+    headers.insert(
+        hyper::header::HeaderName::from_static(fox_core::ATTESTATION_HEADER),
+        h_val,
+    );
+    Ok(())
+}
+
+const ETIQUETTE_TTL: Duration = Duration::from_secs(3600);
+
 pub struct EgressHub {
     grants: std::sync::Mutex<HashMap<String, GrantEntry>>,
     addr: std::sync::Mutex<Option<SocketAddr>>,
@@ -75,6 +143,9 @@ pub struct EgressHub {
     ca_path: PathBuf,
     allowed_count: AtomicU64,
     denied_count: AtomicU64,
+    signing_key: ed25519_dalek::SigningKey,
+    etiquette: std::sync::Mutex<HashMap<String, CachedEtiquette>>,
+    rate_buckets: std::sync::Mutex<HashMap<(String, String), VecDeque<Instant>>>,
 }
 
 impl EgressHub {
@@ -87,6 +158,16 @@ impl EgressHub {
         let cert_path = dir.join("fox-egress-ca.pem");
         let key_path = dir.join("fox-egress-ca-key.pem");
         let (ca_cert, ca_key) = Self::generate_ca(&cert_path, &key_path);
+        // Attestation signing key: persisted 0600 hex seed (never logged).
+        let seed_path = dir.join("fox-attestation-seed.hex");
+        let signing_key = std::fs::read_to_string(&seed_path)
+            .ok()
+            .and_then(|txt| fox_core::signing_key_from_hex(&txt).ok())
+            .unwrap_or_else(|| {
+                let k = fox_core::generate_signing_key();
+                crate::write_atomic(&seed_path, fox_core::signing_key_to_hex(&k).as_bytes());
+                k
+            });
         Self {
             grants: std::sync::Mutex::new(HashMap::new()),
             addr: std::sync::Mutex::new(None),
@@ -97,6 +178,9 @@ impl EgressHub {
             ca_path: cert_path,
             allowed_count: AtomicU64::new(0),
             denied_count: AtomicU64::new(0),
+            signing_key,
+            etiquette: std::sync::Mutex::new(HashMap::new()),
+            rate_buckets: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -128,16 +212,112 @@ impl EgressHub {
     }
 
     /// Register a run grant; returns (dummy_token, proxy_url).
-    pub fn register_grant(&self, run_id: &str, spiffe_id: &str, policy: EgressPolicy) -> (String, Option<String>) {
+    pub fn register_grant(
+        &self,
+        run_id: &str,
+        spiffe_id: &str,
+        policy: EgressPolicy,
+        operator_class: fox_core::OperatorClass,
+        wallet_id: Option<String>,
+    ) -> (String, Option<String>) {
         let dummy_token = format!("fox-eph-{}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8],
             &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let expires = chrono::Utc::now().timestamp() + GRANT_TTL_SECS as i64;
+        let policy_digest = fox_core::policy_digest(&serde_json::to_value(&policy).unwrap_or(serde_json::json!({})));
         self.grants.lock().unwrap_or_else(|e| e.into_inner()).insert(dummy_token.clone(), GrantEntry {
-            grant: EphemeralGrant { run_id: run_id.to_string(), spiffe_id: spiffe_id.to_string(), dummy_token: dummy_token.clone(), policy },
+            grant: EphemeralGrant {
+                run_id: run_id.to_string(),
+                spiffe_id: spiffe_id.to_string(),
+                dummy_token: dummy_token.clone(),
+                policy,
+                operator_class,
+                policy_digest,
+                wallet_id,
+            },
             expires_unix: expires,
         });
         let url = self.addr().map(|a| format!("http://{a}"));
         (dummy_token, url)
+    }
+
+    /// Ed25519 public key (standard base64) for fox-gate trust configuration.
+    pub fn attestation_pubkey_b64(&self) -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(self.signing_key.verifying_key().as_bytes())
+    }
+
+    pub fn attestation_key_id(&self) -> String {
+        fox_core::AgentAttestationClaims::compute_key_id(&self.signing_key.verifying_key())
+    }
+
+    /// Fetch + cache robots.txt/llms.txt etiquette for a host (TTL 1h).
+    /// Fetch failures cache an empty entry (fail-open for availability;
+    /// etiquette is a courtesy layer, policy deny remains primary).
+    pub async fn ensure_etiquette(&self, client: &reqwest::Client, host: &str, port: u16) {
+        let hkey = host.to_ascii_lowercase();
+        {
+            let cache = self.etiquette.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(e) = cache.get(&hkey) {
+                if e.fetched_at.elapsed() < ETIQUETTE_TTL {
+                    return;
+                }
+            }
+        }
+        let scheme = if port == 443 { "https" } else { "http" };
+        let mut disallowed: Vec<String> = Vec::new();
+        let mut disallow_all = false;
+        for fname in ["robots.txt", "llms.txt"] {
+            let url = format!("{scheme}://{host}:{port}/{fname}");
+            let fetched = tokio::time::timeout(Duration::from_secs(3), client.get(&url).send()).await;
+            if let Ok(Ok(resp)) = fetched {
+                if resp.status().is_success() {
+                    if let Ok(bytes) = resp.bytes().await {
+                        let text = String::from_utf8_lossy(&bytes);
+                        let capped: String = text.chars().take(65536).collect();
+                        parse_etiquette_text(&capped, &mut disallowed, &mut disallow_all);
+                    }
+                }
+            }
+        }
+        self.etiquette.lock().unwrap_or_else(|e| e.into_inner()).insert(hkey, CachedEtiquette {
+            fetched_at: Instant::now(),
+            disallowed_prefixes: disallowed,
+            disallow_all,
+        });
+    }
+
+    pub fn check_etiquette(&self, host: &str, path: &str) -> Result<(), String> {
+        let cache = self.etiquette.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = cache.get(&host.to_ascii_lowercase()) else {
+            return Ok(());
+        };
+        if entry.fetched_at.elapsed() > ETIQUETTE_TTL {
+            return Ok(());
+        }
+        if entry.disallow_all {
+            return Err(format!("host {host} disallows AI agent crawling (robots/llms etiquette)"));
+        }
+        for prefix in &entry.disallowed_prefixes {
+            if path.starts_with(prefix.as_str()) {
+                return Err(format!("path {path} disallowed on {host} by web etiquette ({prefix})"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Per-(run, host) sliding-window rate check. True = within cap.
+    pub fn rate_allow(&self, run_id: &str, host: &str, cap_per_minute: u32) -> bool {
+        let mut buckets = self.rate_buckets.lock().unwrap_or_else(|e| e.into_inner());
+        let q = buckets.entry((run_id.to_string(), host.to_ascii_lowercase())).or_default();
+        let cutoff = Instant::now() - Duration::from_secs(60);
+        while q.front().map(|t| *t < cutoff).unwrap_or(false) {
+            q.pop_front();
+        }
+        if q.len() as u32 >= cap_per_minute {
+            return false;
+        }
+        q.push_back(Instant::now());
+        true
     }
 
     pub fn revoke_run_grants(&self, run_id: &str) -> usize {
@@ -401,6 +581,22 @@ async fn mediate_http_request(
         return forward_upstream(state, hub, grant, None, &host, port, use_tls, method, &path_and_query, req).await;
     };
 
+    // 2b. Web etiquette (robots/llms) + per-domain rate cap
+    if rule.enforce_etiquette {
+        hub.ensure_etiquette(&state.client, &host, port).await;
+        if let Err(reason) = hub.check_etiquette(&host, &path) {
+            emit_event(&state, &hub, &grant.run_id, &method, &host, &path, "DENIED_ETIQUETTE", rule.secret_ref.clone(), Some(reason));
+            return bad_response(StatusCode::FORBIDDEN, "egress denied by web etiquette (robots/llms)");
+        }
+    }
+    if let Some(cap) = rule.rate_per_minute {
+        if !hub.rate_allow(&grant.run_id, &host, cap) {
+            emit_event(&state, &hub, &grant.run_id, &method, &host, &path, "DENIED_POLICY", rule.secret_ref.clone(),
+                Some(format!("rate limit exceeded for {host} ({cap}/min)")));
+            return bad_response(StatusCode::TOO_MANY_REQUESTS, "egress rate limit exceeded");
+        }
+    }
+
     // 3. Body + airlock
     let (mut parts, body) = req.into_parts();
     let collected = match body.collect().await {
@@ -448,6 +644,15 @@ async fn mediate_http_request(
                     Some(format!("secret broker fail-closed: {err}")));
                 return bad_response(StatusCode::BAD_GATEWAY, "secret broker fail-closed");
             }
+        }
+    }
+
+    // 4b. Outbound attestation (fox.os/attestation/v1) when the rule asks.
+    if rule.attest {
+        if let Err(e) = inject_attestation(&hub, &grant, &mut parts.headers, &host) {
+            emit_event(&state, &hub, &grant.run_id, &method, &host, &path, "DENIED_AUTH", rule.secret_ref.clone(),
+                Some(format!("attestation signing failed (fail-closed): {e}")));
+            return bad_response(StatusCode::BAD_GATEWAY, "attestation signer fail-closed");
         }
     }
 

@@ -21,6 +21,7 @@ spec:
         inject_header: "x-api-key"
         env_var: "ANTHROPIC_API_KEY"
         airlock_inspect: true
+        attest: true
   governance:
     wallet:
       inference_tokens: 200000

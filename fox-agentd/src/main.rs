@@ -537,7 +537,10 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
     if let Some(net) = &network_policy {
         if !net.egress_rules.is_empty() {
             if let Some(addr) = state.egress.addr() {
-                let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, net.clone());
+                let oc: fox_core::OperatorClass = body.get("operator_class")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or(fox_core::OperatorClass::HumanDelegated);
+                let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, net.clone(), oc, wallet_id_pre.clone());
                 let proxy_url = format!("http://{addr}");
                 out["dummy_token"] = json!(tok);
                 out["proxy"] = json!(proxy_url.clone());
@@ -863,7 +866,11 @@ async fn egress_grants_create(State(state): State<AppState>, Json(body): Json<Va
     if let Err(e) = policy.validate() {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": e}))));
     }
-    let (token, proxy_url) = state.egress.register_grant(&run_id, &spiffe, policy);
+    let operator_class: fox_core::OperatorClass = body.get("operator_class")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let wallet_id = body.get("wallet_id").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let (token, proxy_url) = state.egress.register_grant(&run_id, &spiffe, policy, operator_class, wallet_id);
     Ok(Json(json!({
         "dummy_token": token,
         "proxy": proxy_url,
@@ -886,6 +893,8 @@ async fn egress_status(State(state): State<AppState>) -> Json<Value> {
         "addr": state.egress.addr().map(|a| a.to_string()),
         "ca_pem_path": state.egress.ca_path().to_string_lossy(),
         "grants_active": state.egress.grants_active(),
+        "attestation_pubkey_b64": state.egress.attestation_pubkey_b64(),
+        "attestation_key_id": state.egress.attestation_key_id(),
         "allowed": allowed,
         "denied": denied,
         "recent": state.egress.recent(),
@@ -1376,7 +1385,12 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                 return;
             };
             let spiffe = format!("spiffe://fox-os.local/{}", wf.metadata.name);
-            let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, pol.clone());
+            let oc = if wf.nodes.iter().any(|n| n.approval_gate.as_ref().map(|g| g.enabled).unwrap_or(false)) {
+                fox_core::OperatorClass::HumanDelegated
+            } else {
+                fox_core::OperatorClass::AutonomousSwarm
+            };
+            let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, pol.clone(), oc, wf.policy.wallet_id.clone());
             state.emit(RunEvent::new(&run_id, "__run__", Plane::Control, "egress_grant",
                 format!("egress mediation active via http://{addr} (ephemeral grant issued)")));
             Some(tok)

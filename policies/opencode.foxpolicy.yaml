@@ -21,6 +21,7 @@ spec:
         inject_header: "x-api-key"
         env_var: "ANTHROPIC_API_KEY"
         airlock_inspect: true
+        attest: true
       - host: "api.openai.com"
         methods: ["POST"]
         path_prefixes: ["/v1/chat/completions", "/v1/responses"]
@@ -29,6 +30,7 @@ spec:
         inject_prefix: "Bearer "
         env_var: "OPENAI_API_KEY"
         airlock_inspect: true
+        attest: true
       - host: "openrouter.ai"
         methods: ["POST"]
         path_prefixes: ["/api/v1/chat/completions"]
@@ -37,6 +39,7 @@ spec:
         inject_prefix: "Bearer "
         env_var: "OPENROUTER_API_KEY"
         airlock_inspect: true
+        attest: true
   governance:
     wallet:
       inference_tokens: 150000
