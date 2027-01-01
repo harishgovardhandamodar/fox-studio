@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ShieldAlert, Check, X, Activity, History, Pause, Play, Brain } from "lucide-react";
+import { ShieldAlert, Check, X, Activity, History, Pause, Play, Brain, Minus, Plus, RotateCcw } from "lucide-react";
 import type {
   AgentWorkflow, ApprovalRequest, RunEvent, Plane, WorkflowRunDetail, WorkflowRunSummary,
 } from "../types";
@@ -37,8 +37,14 @@ function statusOf(id: string, events: RunEvent[]): NodeStatus {
   return st;
 }
 
-/** DAG topology: nodes laid out by longest-path layers from the trigger. */
+/** DAG topology: nodes laid out by longest-path layers from the trigger.
+ *  Rendered at natural (readable) size inside a scrollable viewport with
+ *  zoom controls — tall/wide swarms (e.g. 100 agents) scroll/pan instead of
+ *  being shrunk illegibly by aspect-fit into a fixed 320px height cap. */
 function Topology({ workflow, events }: { workflow: AgentWorkflow; events: RunEvent[] }) {
+  const [zoom, setZoom] = useState(1);
+  useEffect(() => { setZoom(1); }, [workflow]);
+  const clamp = (z: number) => Math.min(4, Math.max(0.5, Math.round(z * 100) / 100));
   const { pos, width, height } = useMemo(() => {
     const ids = ["trigger", ...workflow.nodes.map((n) => n.id)];
     const layer = new Map<string, number>(ids.map((id) => [id, id === "trigger" ? 0 : 1]));
@@ -68,7 +74,19 @@ function Topology({ workflow, events }: { workflow: AgentWorkflow; events: RunEv
     id === "trigger" ? workflow.trigger.type : (workflow.nodes.find((n) => n.id === id)?.role ?? id);
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full" style={{ maxHeight: 320 }}>
+    <div className="relative">
+      <div className="absolute top-1 right-1 z-10 flex gap-1">
+        <button onClick={() => setZoom((z) => clamp(z - 0.25))} title="Zoom out"
+          className="bg-fox-alt border border-fox-border rounded px-1.5 py-1 hover:border-fox-accent"><Minus size={12} /></button>
+        <span className="bg-fox-alt border border-fox-border rounded px-1.5 py-1 font-mono text-[11px] w-12 text-center">{Math.round(zoom * 100)}%</span>
+        <button onClick={() => setZoom((z) => clamp(z + 0.25))} title="Zoom in"
+          className="bg-fox-alt border border-fox-border rounded px-1.5 py-1 hover:border-fox-accent"><Plus size={12} /></button>
+        <button onClick={() => setZoom(1)} title="Reset zoom (fit width)"
+          className="bg-fox-alt border border-fox-border rounded px-1.5 py-1 hover:border-fox-accent"><RotateCcw size={12} /></button>
+      </div>
+      <div className="overflow-auto" style={{ maxHeight: "62vh" }} title="Scroll to pan · +/− to zoom">
+        <div style={{ width: `${zoom * 100}%`, minWidth: "100%" }}>
+          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height: "auto", display: "block" }}>
       <defs>
         <marker id="topo-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" fill="#8a7761" />
@@ -96,7 +114,10 @@ function Topology({ workflow, events }: { workflow: AgentWorkflow; events: RunEv
           </g>
         );
       })}
-    </svg>
+          </svg>
+        </div>
+      </div>
+    </div>
   );
 }
 
