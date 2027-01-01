@@ -321,8 +321,12 @@ function CouncilDeliberation() {
   };
   const node = data.nodes.find((n) => n.id === sel) ?? data.nodes[0];
   const W = 920, nodeW = 134, nodeH = 86, y = 92;
-  const xs = data.nodes.map((_, i) => 10 + i * ((W - 20 - nodeW) / (data.nodes.length - 1)));
-  const cx = (i: number) => xs[i] + nodeW / 2;
+  // Partial sessions (capped/interrupted runs) may hold a single node:
+  // center it instead of dividing by (length - 1) = 0 (NaN positions
+  // collapsed every element to the left edge).
+  const step = data.nodes.length > 1 ? (W - 20 - nodeW) / (data.nodes.length - 1) : 0;
+  const xs = data.nodes.map((_, i) => (data.nodes.length === 1 ? (W - nodeW) / 2 : 10 + i * step));
+  const cx = (i: number) => (xs[i] ?? (W - nodeW) / 2) + nodeW / 2;
   return (
     <section className="bg-fox-surface border border-fox-border rounded-xl p-4 space-y-3">
       <div className="flex rounded-lg border border-fox-border overflow-hidden text-xs font-semibold w-fit flex-wrap">
@@ -374,6 +378,11 @@ function CouncilDeliberation() {
         <span className="text-[11px] text-fox-muted">click a node for its position · red dashed = challenge</span>
       </div>
       <p className="text-xs text-fox-muted">{data.topic}. Workflow pin {data.models.workflowPin}; council mesh rejected by the linear-runner formal gate (cycles) — deliberation run in council mode instead.</p>
+      {data.nodes.length < 6 && (
+        <p className="text-xs font-mono" style={{ color: "#fbbf24" }}>
+          ⚠ partial session — only {data.nodes.length} of 6 contributions captured (capped/interrupted run); seat diagram shows available nodes only.
+        </p>
+      )}
 
       <svg viewBox={`0 0 ${W} 232`} className="w-full" preserveAspectRatio="xMidYMid meet" role="img"
         aria-label="Council deliberation flow: chair brief, four seats, chair synthesis; seat-3 challenges seats 1 and 2">
@@ -389,9 +398,13 @@ function CouncilDeliberation() {
           <line key={`f${i}`} x1={xs[i] + nodeW} y1={y + nodeH / 2} x2={xs[i + 1]} y2={y + nodeH / 2}
             style={{ stroke: "rgb(var(--fox-faint))" }} strokeWidth={1.6} markerEnd="url(#council-arrow)" />
         ))}
-        <path d={`M ${cx(3) - 26} ${y} Q ${cx(2)} ${y - 48} ${cx(2) + 26} ${y}`} fill="none" stroke="#ff5347" strokeWidth={2.2} strokeDasharray="6 4" markerEnd="url(#council-arrow-red)" />
-        <path d={`M ${cx(3) + 26} ${y} Q ${cx(1)} ${y - 72} ${cx(1) + 10} ${y}`} fill="none" stroke="#ff5347" strokeWidth={2.2} strokeDasharray="6 4" markerEnd="url(#council-arrow-red)" />
-        <text x={cx(2)} y={y - 56} textAnchor="middle" fontSize={11} fill="#ff5347">seat-3 challenges seats 1–2</text>
+        {data.nodes.length >= 4 && (
+          <>
+            <path d={`M ${cx(3) - 26} ${y} Q ${cx(2)} ${y - 48} ${cx(2) + 26} ${y}`} fill="none" stroke="#ff5347" strokeWidth={2.2} strokeDasharray="6 4" markerEnd="url(#council-arrow-red)" />
+            <path d={`M ${cx(3) + 26} ${y} Q ${cx(1)} ${y - 72} ${cx(1) + 10} ${y}`} fill="none" stroke="#ff5347" strokeWidth={2.2} strokeDasharray="6 4" markerEnd="url(#council-arrow-red)" />
+            <text x={cx(2)} y={y - 56} textAnchor="middle" fontSize={11} fill="#ff5347">seat-3 challenges seats 1–2</text>
+          </>
+        )}
         {data.nodes.map((n, i) => (
           <g key={n.id} className="cursor-pointer" onClick={() => setSel(n.id)}>
             <rect x={xs[i]} y={y} width={nodeW} height={nodeH} rx={10}
@@ -406,7 +419,9 @@ function CouncilDeliberation() {
           </g>
         ))}
         <text x={W / 2} y={200} textAnchor="middle" fontSize={11} style={{ fill: "rgb(var(--fox-muted))" }}>
-          chaos (seats 1–2 vs seat 3) → decisions (seat 4) → chair arbitration (2 resolved · 1 split · 3 open)
+          {data.nodes.length >= 6
+            ? "chaos (seats 1–2 vs seat 3) → decisions (seat 4) → chair arbitration (2 resolved · 1 split · 3 open)"
+            : `partial session — ${data.nodes.length} of 6 contributions captured`}
         </text>
       </svg>
 
