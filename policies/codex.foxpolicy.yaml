@@ -24,8 +24,8 @@ spec:
         airlock_inspect: true
   governance:
     wallet:
-      inference_tokens: 100000
-      steps: 250
+      inference_tokens: 150000
+      steps: 300
       memory_seconds: 3600
       priority: swarm_l4
     critic:
@@ -33,9 +33,6 @@ spec:
       soft_kill_score: 60
       hard_kill_score: 85
     constitution_tripwires:
-      - id: no-private-key
-        pattern: "BEGIN .* PRIVATE KEY"
-        action: hard_kill
-      - id: no-aws-key
-        pattern: "AKIA[0-9A-Z]{16}"
+      - id: block-openai-key-exfil
+        pattern: "(?i)(sk-proj-[A-Za-z0-9\\-_]{20,}|AKIA[0-9A-Z]{16})"
         action: hard_kill

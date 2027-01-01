@@ -179,6 +179,68 @@ curl -s -X POST localhost:5171/api/council/run -H 'content-type: application/jso
 curl -s localhost:5171/api/council/sessions/finance
 ```
 
+## Zero-Trust Agent Governance
+
+Fox Studio unifies **OS-level confinement**, **out-of-process credential
+brokering**, **in-loop semantic circuit breakers**, and **cryptographically
+signed Proof-of-Governance receipts** inside one local-first cockpit. Agents
+never hold raw API keys: outbound traffic is mediated by a loopback proxy in
+fox-agentd that swaps ephemeral `fox-eph-*` dummy tokens for real secrets
+(Keychain/env, zeroized after use), airlock-scans payloads, and ledger-logs
+every decision.
+
+```mermaid
+flowchart TB
+    subgraph Operator["Operator cockpit (Ember Den)"]
+        UI[Canvas, Theater, Thinking Plane]
+        HITL[HITL drawer + gravity kill switch]
+        Lab[Fox Lab - eval, councils, patterns]
+        ReceiptUI[Governance receipt verifier]
+    end
+    subgraph ControlPlane["fox-agentd control plane (Rust, :5171)"]
+        Proxy[Zero-trust egress + TLS MITM proxy]
+        Airlock[Prompt Airlock and exfil scanner]
+        Critic[Fail-closed semantic critic + constitution]
+        Wallet[Compute wallets + circuit breakers]
+        Ledger[(Append-only SHA-256 audit ledger)]
+        Vault[(macOS Keychain / env vault)]
+    end
+    subgraph ConfinedAgent["Confined or wrapped agent"]
+        Proc[Agent process - dummy tokens only]
+        FS[CoW workspace snapshot - sandbox-exec / cgroups]
+    end
+    Operator <-->|SSE + REST| ControlPlane
+    Proc -->|HTTPS_PROXY + fox-eph token| Proxy
+    Proxy -->|1. inspect payload| Airlock
+    Airlock -->|2. fetch + zeroize secret| Vault
+    Proxy -->|3. inject real auth header| Upstream((LLM / tool APIs))
+    Proc <-->|confined R/W| FS
+    Critic -->|soft-kill / hard-kill| Wallet
+    Proxy -->|action_hash| Ledger
+    Ledger -->|sign bundle| ReceiptUI
+```
+
+| Capability | Headless sandboxes | Orchestration studios | Fox Studio |
+|---|---|---|---|
+| Out-of-process secret injection (zero raw keys in agent env) | ✅ | ❌ | ✅ zeroizing TLS proxy |
+| OS-native confinement + CoW rollback | ✅ | ❌ | ✅ sandbox-exec (macOS) · cgroups/nftables drivers (Linux) |
+| In-loop semantic critic, constitution tripwires, circuit breakers | ❌ | Partial | ✅ fail-closed runtime |
+| Desktop observability: Thinking Plane, replay, constellation | ❌ | Partial | ✅ Ember Den |
+| One-command wrapping for external CLIs | ✅ | ❌ | ✅ `foxctl wrap` |
+| Signed Proof-of-Governance receipts | ❌ | ❌ | ✅ `fox.os/receipt/v1` |
+
+Quickstart — wrap any CLI agent without exposing raw keys:
+
+```sh
+cargo run -p fox-agentd                                    # control plane :5171
+./scripts/foxctl wrap opencode --workspace . -- opencode run "refactor auth module"
+curl -s -X POST http://127.0.0.1:5171/api/aos/receipts/verify \
+  -H "Content-Type: application/json" -d @.fox-receipt-<run_id>.json
+```
+
+Details: [Zero-Trust Egress chapter](docs/gitbook/zero-trust-egress.md) ·
+[`OPENCODE_PLAN.md`](OPENCODE_PLAN.md).
+
 ## Layout
 
 | Path | What |

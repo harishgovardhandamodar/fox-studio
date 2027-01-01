@@ -27,8 +27,11 @@ API = "http://127.0.0.1:5171"
 try:
     TOK = os.environ["FOX_AGENTD_TOKEN"]
 except KeyError:
-    TOK = plistlib.load(open(os.path.expanduser(
-        "~/Library/LaunchAgents/os.fox.agentd.plist"), "rb"))["EnvironmentVariables"]["FOX_AGENTD_TOKEN"]
+    try:
+        TOK = plistlib.load(open(os.path.expanduser(
+            "~/Library/LaunchAgents/os.fox.agentd.plist"), "rb"))["EnvironmentVariables"]["FOX_AGENTD_TOKEN"]
+    except Exception:
+        TOK = ""  # open loopback (CI without FOX_AGENTD_TOKEN)
 
 RESULTS = []
 

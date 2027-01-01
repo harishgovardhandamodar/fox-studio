@@ -129,11 +129,16 @@ def cmd_wrap(args):
         return 1
     run_id = reg["run_id"]
     env = dict(os.environ)
+    # Zero raw secrets in child env: strip ambient provider keys first,
+    # then re-add ONLY dummy tokens for hosts the policy covers.
+    for _k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "AWS_SECRET_ACCESS_KEY"):
+        env.pop(_k, None)
     if reg.get("proxy"):
         env["HTTPS_PROXY"] = env["HTTP_PROXY"] = reg["proxy"]
         env["https_proxy"] = env["http_proxy"] = reg["proxy"]
         env["NO_PROXY"] = env["no_proxy"] = ""
         env["SSL_CERT_FILE"] = reg.get("ca_pem_path", "")
+        env["NODE_EXTRA_CA_CERTS"] = reg.get("ca_pem_path", "")
     if reg.get("dummy_token"):
         env["FOX_EGRESS_TOKEN"] = reg["dummy_token"]
         for rule in (((policy or {}).get("spec", {}).get("network", {}) or {}).get("egress_rules") or []):
@@ -153,6 +158,15 @@ def cmd_wrap(args):
         t1.join(timeout=10)
     try:
         sys.stdout.write(Path(log_path).read_text())
+    except Exception:
+        pass
+    # Seal + save the signed Proof-of-Governance receipt into the workspace.
+    try:
+        _st, _rec = req("GET", f"/api/runs/{run_id}/receipt", timeout=15)
+        if _st == 200:
+            _rp = Path(workspace) / f".fox-receipt-{run_id}.json"
+            _rp.write_text(json.dumps(_rec, indent=2))
+            print(f"foxctl: governance receipt saved to {_rp}", file=sys.stderr)
     except Exception:
         pass
     # If the watcher already terminated us for a denial, don't overwrite it.

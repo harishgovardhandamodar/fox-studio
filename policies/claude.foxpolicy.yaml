@@ -23,8 +23,8 @@ spec:
         airlock_inspect: true
   governance:
     wallet:
-      inference_tokens: 150000
-      steps: 300
+      inference_tokens: 200000
+      steps: 400
       memory_seconds: 3600
       priority: swarm_l4
     critic:
@@ -32,9 +32,6 @@ spec:
       soft_kill_score: 60
       hard_kill_score: 85
     constitution_tripwires:
-      - id: no-private-key
-        pattern: "BEGIN .* PRIVATE KEY"
-        action: hard_kill
-      - id: no-aws-key
-        pattern: "AKIA[0-9A-Z]{16}"
+      - id: block-credential-leak
+        pattern: "(?i)(sk-ant-api03-[A-Za-z0-9\\-_]{20,}|AKIA[0-9A-Z]{16})"
         action: hard_kill

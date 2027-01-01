@@ -450,10 +450,28 @@ async fn docs_image(AxumPath(name): AxumPath<String>) -> Result<axum::response::
 /// streams telemetry via /api/runs/{id}/telemetry and finishes via
 /// /api/runs/{id}/finish. Kill-switch/HITL apply by run_id as usual.
 async fn external_run_create(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let wrap: Option<fox_core::AgentWrapPolicy> = match body.get("policy") {
-        Some(p) => Some(serde_json::from_value(p.clone()).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid AgentWrapPolicy: {e}")}))))?),
-        None => None,
+    let wrap: Option<fox_core::AgentWrapPolicy> = if let Some(p) = body.get("policy") {
+        if let Some(txt) = p.as_str() {
+            Some(serde_yaml::from_str(txt).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid AgentWrapPolicy YAML: {e}")}))))?)
+        } else {
+            Some(serde_json::from_value(p.clone()).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid AgentWrapPolicy: {e}")}))))?)
+        }
+    } else if let Some(txt) = body.get("policy_yaml").and_then(|v| v.as_str()) {
+        Some(serde_yaml::from_str(txt).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid policy_yaml: {e}")}))))?)
+    } else {
+        None
     };
+    // Rules-shaped registration (reference-client compatibility):
+    // {rules: [...]} without a full policy synthesizes a deny-default policy.
+    let network_from_rules: Option<fox_core::EgressPolicy> = if wrap.is_none() {
+        body.get("rules")
+            .and_then(|r| serde_json::from_value::<Vec<fox_core::EgressRule>>(r.clone()).ok())
+            .map(|rules| fox_core::EgressPolicy { default_action: "deny".into(), egress_rules: rules })
+    } else {
+        None
+    };
+    let network_policy: Option<fox_core::EgressPolicy> =
+        wrap.as_ref().map(|w| w.spec.network.clone()).or(network_from_rules);
     if let Some(w) = &wrap {
         if let Err(errs) = w.validate() {
             return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": errs.join("; ")}))));
@@ -483,7 +501,7 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
             constitution: None,
             auto_critic: false,
             wallet_id: None,
-            egress: wrap.as_ref().map(|w| w.spec.network.clone()),
+            egress: network_policy.clone(),
         },
         nodes: vec![
             fox_core::WorkflowNode {
@@ -506,15 +524,19 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
     state.emit(RunEvent::new(&run_id, "wrapped-cli", Plane::Control, "external_run_started",
         format!("wrapped harness {harness} registered as {spiffe}")));
     let mut out = json!({"run_id": run_id, "name": name, "spiffe_id": spiffe});
-    if let Some(w) = &wrap {
-        if !w.spec.network.egress_rules.is_empty() {
+    if let Some(net) = &network_policy {
+        if !net.egress_rules.is_empty() {
             if let Some(addr) = state.egress.addr() {
-                let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, w.spec.network.clone());
+                let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, net.clone());
+                let proxy_url = format!("http://{addr}");
                 out["dummy_token"] = json!(tok);
-                out["proxy"] = json!(format!("http://{addr}"));
+                out["proxy"] = json!(proxy_url.clone());
+                out["proxy_url"] = json!(proxy_url);
                 out["ca_pem_path"] = json!(state.egress.ca_path().to_string_lossy());
             }
         }
+    }
+    if let Some(w) = &wrap {
         let gw = &w.spec.governance.wallet;
         if gw.inference_tokens > 0 || gw.steps > 0 {
             let wid = format!("w-{}", &run_id[..8]);
@@ -553,6 +575,31 @@ async fn external_telemetry(State(state): State<AppState>, AxumPath(id): AxumPat
             return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("run not found: {id}")}))));
         }
     }
+    // Lifecycle finish chunk: {stream:"lifecycle", exit_code:N} settles the run.
+    if body.get("stream").and_then(|v| v.as_str()) == Some("lifecycle") {
+        let code = body.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(-1);
+        let outcome = if code == 0 { "complete" } else if code == 137 { "denied" } else { "error" };
+        let wf_name = {
+            let runs = state.runs.lock().unwrap_or_else(|e| e.into_inner());
+            runs.get(&id).map(|r| r.workflow_name.clone())
+        };
+        if let Some(wf_name) = wf_name {
+            let (status, kind) = match outcome {
+                "denied" => ("denied", "run_denied"),
+                "error" => ("failed", "run_failed"),
+                _ => ("complete", "run_complete"),
+            };
+            state.emit(RunEvent::new(&id, "wrapped-cli", Plane::Observation, kind,
+                format!("external lifecycle exit_code={code}")));
+            if status == "complete" {
+                state.record_breaker_success("workflow", &wf_name);
+            } else {
+                state.record_breaker_failure("workflow", &wf_name, &format!("external_{outcome}"), false);
+            }
+            state.record_status(&id, status);
+        }
+        return Ok(Json(json!({"run_id": id, "events": 1, "lifecycle_outcome": outcome})));
+    }
     let mut count = 0usize;
     let mut push_line = |stream: &str, text: &str| {
         let kind = if stream == "stderr" { "telemetry_stderr" } else { "telemetry_stdout" };
@@ -561,13 +608,13 @@ async fn external_telemetry(State(state): State<AppState>, AxumPath(id): AxumPat
     if let Some(lines) = body.get("lines").and_then(|v| v.as_array()) {
         for line in lines.iter().take(100) {
             let stream = line.get("stream").and_then(|v| v.as_str()).unwrap_or("stdout");
-            let text = line.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let text = line.get("text").or_else(|| line.get("content")).and_then(|v| v.as_str()).unwrap_or("");
             push_line(stream, text);
             count += 1;
         }
     } else {
         let stream = body.get("stream").and_then(|v| v.as_str()).unwrap_or("stdout");
-        let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        let text = body.get("text").or_else(|| body.get("content")).and_then(|v| v.as_str()).unwrap_or("");
         push_line(stream, text);
         count = 1;
     }

@@ -179,6 +179,29 @@ jobs:
             target/**/latest.json
           draft: true
 
+  egress-e2e:
+    # Zero-trust egress + receipts integration (standalone suite).
+    # Ubuntu only: macOS minutes are scarce (see changes job); the
+    # keychain-specific assertions self-skip off-darwin.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build agentd
+        run: cargo build --release -p fox-agentd
+      - name: Run egress + receipt integration suite
+        run: |
+          pip install --quiet pyyaml
+          python3 -c "import os; open('/tmp/fox-receipt.key','w').write(os.urandom(32).hex())"
+          FOX_RECEIPT_KEY_FILE=/tmp/fox-receipt.key ./target/release/fox-agentd &
+          AGENTD_PID=$!
+          trap "kill ${AGENTD_PID} 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5171/api/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          python3 tests/test_egress_and_receipt.py
+
   e2e:
     # Manual only: the suite exercises live services (agentd, router,
     # dashboard, fox-os libs). Missing optional services degrade to

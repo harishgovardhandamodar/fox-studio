@@ -747,6 +747,9 @@ def main():
         def log_message(self, *a): pass
     _srv12 = _THS(("127.0.0.1", 18096), _H12)
     _th.Thread(target=_srv12.serve_forever, daemon=True).start()
+    # urllib's proxy_bypass reads NO_PROXY env even for explicit handlers;
+    # loopback targets would bypass mediation. Scrub for this section.
+    _saved_np = {k: os.environ.pop(k) for k in list(os.environ) if k.lower() == "no_proxy"}
     st, _eg = req("GET", "/api/aos/egress/status")
     _eg_proxy = f"http://{_eg.get('addr')}" if _eg.get("addr") else ""
     record("P12 Egress/Receipts", "egress proxy listening",
@@ -790,6 +793,7 @@ def main():
         record("P12 Egress/Receipts", "receipt verifies; tamper rejected",
                "PASS" if _v.get("valid") is True and _v2.get("valid") is False else "FAIL", f"valid={_v.get('valid')} tampered_valid={_v2.get('valid')}")
     _srv12.shutdown()
+    os.environ.update(_saved_np)
 
     # ---- P6 report data ----
     st, runs = req("GET", "/api/runs")
