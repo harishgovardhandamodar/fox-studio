@@ -29,9 +29,19 @@ for p in "${RW_PATHS[@]}"; do
   ALLOW="$ALLOW (subpath \"$esc\")"
 done
 
+# Egress-mediated nodes (FOX_SANDBOX_EGRESS_PROXY=1, set by agentd when a
+# run holds an egress grant) may reach the loopback mediation proxy only;
+# all other outbound stays denied. Verified SBPL: "localhost:*" works,
+# "127.0.0.1:*" is rejected by sandbox-exec.
+NETWORK_RULE="(deny network-outbound)"
+if [[ "${FOX_SANDBOX_EGRESS_PROXY:-}" == "1" ]]; then
+  NETWORK_RULE="(deny network-outbound)
+(allow network-outbound (remote tcp \"localhost:*\"))"
+fi
+
 PROFILE="(version 1)
 (allow default)
-(deny network-outbound)
+$NETWORK_RULE
 (deny file-write*)
 (allow file-write*$ALLOW (literal \"/dev/null\"))"
 

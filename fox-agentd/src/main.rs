@@ -10,6 +10,7 @@
 
 mod advanced;
 mod aos;
+mod proxy;
 
 use advanced::CriticClient;
 use aos::{DryRunKillDriver, LiveKillDriver};
@@ -67,6 +68,7 @@ struct AppState {
     council_jobs: Arc<std::sync::Mutex<HashMap<String, CouncilJob>>>,
     preflight_cache: Arc<std::sync::Mutex<HashMap<String, (bool, i64, Value)>>>,
     preflight_inflight: Arc<std::sync::Mutex<HashSet<String>>>,
+    egress: Arc<proxy::EgressHub>,
     snapshot_driver: Arc<dyn advanced::SnapshotDriver>,
     snapshots: Arc<std::sync::Mutex<Vec<SnapshotRecord>>>,
     rollbacks: Arc<std::sync::Mutex<Vec<RollbackReport>>>,
@@ -208,6 +210,9 @@ impl AppState {
             }
         };
         self.persist(&snapshot);
+        if status != "running" {
+            self.egress.revoke_run_grants(run_id);
+        }
     }
 }
 
@@ -436,6 +441,54 @@ async fn docs_image(AxumPath(name): AxumPath<String>) -> Result<axum::response::
 
 /// GET /api/setup/status — first-run health aggregation for the Den setup
 /// card: every local dependency the studio needs, with remediation hints.
+
+/// POST /api/aos/egress/grants — register an ephemeral-token egress grant for a run.
+async fn egress_grants_create(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let run_id = body.get("run_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if run_id.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "run_id is required"}))));
+    }
+    let spiffe = body.get("spiffe_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let policy: fox_core::EgressPolicy = if let Some(p) = body.get("policy") {
+        serde_json::from_value(p.clone()).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid egress policy: {e}")}))))?
+    } else if let Some(rules) = body.get("rules") {
+        let rules: Vec<fox_core::EgressRule> = serde_json::from_value(rules.clone()).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid egress rules: {e}")}))))?;
+        fox_core::EgressPolicy { default_action: "deny".into(), egress_rules: rules }
+    } else {
+        fox_core::EgressPolicy { default_action: "deny".into(), egress_rules: vec![] }
+    };
+    if let Err(e) = policy.validate() {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": e}))));
+    }
+    let (token, proxy_url) = state.egress.register_grant(&run_id, &spiffe, policy);
+    Ok(Json(json!({
+        "dummy_token": token,
+        "proxy": proxy_url,
+        "ca_pem_path": state.egress.ca_path().to_string_lossy(),
+        "expires_in_s": proxy::GRANT_TTL_SECS,
+    })))
+}
+
+/// POST /api/aos/egress/grants/revoke — revoke all grants for a run.
+async fn egress_grants_revoke(State(state): State<AppState>, Json(body): Json<Value>) -> Json<Value> {
+    let run_id = body.get("run_id").and_then(|v| v.as_str()).unwrap_or("");
+    Json(json!({"revoked": state.egress.revoke_run_grants(run_id)}))
+}
+
+/// GET /api/aos/egress/status — proxy listening state, counts, recent decisions.
+async fn egress_status(State(state): State<AppState>) -> Json<Value> {
+    let (allowed, denied) = state.egress.counts();
+    Json(json!({
+        "listening": state.egress.addr().is_some(),
+        "addr": state.egress.addr().map(|a| a.to_string()),
+        "ca_pem_path": state.egress.ca_path().to_string_lossy(),
+        "grants_active": state.egress.grants_active(),
+        "allowed": allowed,
+        "denied": denied,
+        "recent": state.egress.recent(),
+    }))
+}
+
 /// GET /api/aos/circuit-breakers — all breaker states (rogue-agent suppression).
 async fn circuit_breakers_list(State(state): State<AppState>) -> Json<Value> {
     let now = chrono::Utc::now().timestamp();
@@ -907,6 +960,26 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
             }
         }
     }
+    // Egress mediation (policy.egress): register a run grant; command nodes
+    // receive proxy env + dummy tokens at their execution sites. Fail-closed
+    // when a policy is configured but the proxy is not listening.
+    let egress_token: Option<String> = match &wf.policy.egress {
+        Some(pol) => {
+            let Some(addr) = state.egress.addr() else {
+                state.emit(RunEvent::new(&run_id, "__run__", Plane::Control, "egress_unavailable",
+                    "egress policy configured but mediation proxy is not listening — run denied (fail-closed)".to_string()));
+                state.record_breaker_failure("workflow", &wf.metadata.name, "egress_unavailable", false);
+                state.record_status(&run_id, "denied");
+                return;
+            };
+            let spiffe = format!("spiffe://fox-os.local/{}", wf.metadata.name);
+            let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, pol.clone());
+            state.emit(RunEvent::new(&run_id, "__run__", Plane::Control, "egress_grant",
+                format!("egress mediation active via http://{addr} (ephemeral grant issued)")));
+            Some(tok)
+        }
+        None => None,
+    };
     let mut last_output = String::new();
     let mut loop_counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut executed_citizens: Vec<String> = Vec::new();
@@ -1001,6 +1074,24 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                     if let Some(ro) = node.isolation.as_ref().map(|i| i.filesystem.ro.join(":")).filter(|s| !s.is_empty()) {
                         sc.env("FOX_SANDBOX_RO", ro);
                     }
+                    if let Some(tok) = &egress_token {
+                        if let Some(addr) = state.egress.addr() {
+                            let proxy = format!("http://{addr}");
+                            sc.env("HTTPS_PROXY", &proxy).env("HTTP_PROXY", &proxy)
+                                .env("https_proxy", &proxy).env("http_proxy", &proxy)
+                                .env("SSL_CERT_FILE", state.egress.ca_path().to_string_lossy().as_ref())
+                                .env("NO_PROXY", "").env("no_proxy", "")
+                                .env("FOX_EGRESS_TOKEN", tok)
+                                .env("FOX_SANDBOX_EGRESS_PROXY", "1");
+                            if let Some(pol) = &wf.policy.egress {
+                                for rule in &pol.egress_rules {
+                                    if let Some(var) = &rule.env_var {
+                                        sc.env(var, tok);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     match tokio::time::timeout(Duration::from_secs(300), sc.output()).await {
                         Ok(Ok(out)) => {
                             let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -1012,10 +1103,31 @@ async fn run_workflow(state: AppState, run_id: String, wf: AgentWorkflow, input:
                         Err(_) => "[command timed out after 300s]".to_string(),
                     }
                 }
-                _ => match tokio::time::timeout(Duration::from_secs(300), tokio::process::Command::new("sh").arg("-c").arg(cmd).output()).await {
-                    Ok(Ok(out)) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
-                    Ok(Err(e)) => format!("command failed to spawn: {e}"),
-                    Err(_) => "[command timed out after 300s]".to_string(),
+                _ => {
+                    let mut direct = tokio::process::Command::new("sh");
+                    direct.arg("-c").arg(cmd);
+                    if let Some(tok) = &egress_token {
+                        if let Some(addr) = state.egress.addr() {
+                            let proxy = format!("http://{addr}");
+                            direct.env("HTTPS_PROXY", &proxy).env("HTTP_PROXY", &proxy)
+                                .env("https_proxy", &proxy).env("http_proxy", &proxy)
+                                .env("SSL_CERT_FILE", state.egress.ca_path().to_string_lossy().as_ref())
+                                .env("NO_PROXY", "").env("no_proxy", "")
+                                .env("FOX_EGRESS_TOKEN", tok);
+                            if let Some(pol) = &wf.policy.egress {
+                                for rule in &pol.egress_rules {
+                                    if let Some(var) = &rule.env_var {
+                                        direct.env(var, tok);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    match tokio::time::timeout(Duration::from_secs(300), direct.output()).await {
+                        Ok(Ok(out)) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+                        Ok(Err(e)) => format!("command failed to spawn: {e}"),
+                        Err(_) => "[command timed out after 300s]".to_string(),
+                    }
                 },
             }
         } else if let Some(model) = &node.model {
@@ -4236,6 +4348,9 @@ fn app(state: AppState) -> Router {
         .route("/api/docs/images/{name}", get(docs_image))
         .route("/api/aos/circuit-breakers", get(circuit_breakers_list))
         .route("/api/aos/circuit-breakers/{id}/reset", post(circuit_breaker_reset))
+        .route("/api/aos/egress/grants", post(egress_grants_create))
+        .route("/api/aos/egress/grants/revoke", post(egress_grants_revoke))
+        .route("/api/aos/egress/status", get(egress_status))
         .route("/api/lab/bench/packs", get(lab_bench_packs))
         .route("/api/lab/bench/run", post(lab_bench_run))
         .route("/api/lab/archive", get(lab_archive_list).post(lab_archive_put))
@@ -4529,6 +4644,7 @@ async fn main() -> anyhow::Result<()> {
         council_jobs: Arc::new(std::sync::Mutex::new(load_council_jobs())),
         preflight_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         preflight_inflight: Arc::new(std::sync::Mutex::new(HashSet::new())),
+        egress: Arc::new(proxy::EgressHub::new()),
         snapshot_driver: advanced::snapshot_driver_from_env(),
         snapshots: Arc::new(std::sync::Mutex::new(load_capped("snapshots", 200, |r: &SnapshotRecord| &r.created_at))),
         rollbacks: Arc::new(std::sync::Mutex::new(load_capped("rollbacks", 200, |r: &RollbackReport| &r.rolled_back_at))),
@@ -4543,6 +4659,16 @@ async fn main() -> anyhow::Result<()> {
         let critic = state.critic.clone();
         tokio::spawn(async move { critic.warm().await; });
     }
+    // Zero-trust egress mediation proxy (loopback, ephemeral port).
+    tokio::spawn({
+        let st = state.clone();
+        async move {
+            match proxy::start_egress_proxy(st).await {
+                Ok(addr) => tracing::info!(%addr, "fox egress proxy listening"),
+                Err(e) => tracing::warn!("fox egress proxy disabled: {e}"),
+            }
+        }
+    });
 
     // Web mode: serve the same fox-ui frontend on 127.0.0.1:5170.
     let dist = std::env::var("FOX_UI_DIST").ok()
