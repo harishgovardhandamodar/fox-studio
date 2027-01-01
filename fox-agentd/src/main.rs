@@ -442,6 +442,192 @@ async fn docs_image(AxumPath(name): AxumPath<String>) -> Result<axum::response::
 /// GET /api/setup/status — first-run health aggregation for the Den setup
 /// card: every local dependency the studio needs, with remediation hints.
 
+
+/// POST /api/runs/external — register a wrapped third-party CLI run
+/// (foxctl wrap). Records the run like any workflow run, binds an egress
+/// grant + governance wallet from the AgentWrapPolicy, and returns
+/// run-scoped dummy credentials for the child environment. The child
+/// streams telemetry via /api/runs/{id}/telemetry and finishes via
+/// /api/runs/{id}/finish. Kill-switch/HITL apply by run_id as usual.
+async fn external_run_create(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let wrap: Option<fox_core::AgentWrapPolicy> = match body.get("policy") {
+        Some(p) => Some(serde_json::from_value(p.clone()).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": format!("invalid AgentWrapPolicy: {e}")}))))?),
+        None => None,
+    };
+    if let Some(w) = &wrap {
+        if let Err(errs) = w.validate() {
+            return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error": errs.join("; ")}))));
+        }
+    }
+    let name = body.get("name").and_then(|v| v.as_str()).map(|s| s.to_string())
+        .or_else(|| wrap.as_ref().map(|w| w.metadata.name.clone()))
+        .unwrap_or_else(|| "external".to_string());
+    let harness = body.get("harness").and_then(|v| v.as_str()).map(|s| s.to_string())
+        .unwrap_or_else(|| wrap.as_ref().map(|w| w.spec.harness.clone()).unwrap_or_else(|| "custom".to_string()));
+    let spiffe = body.get("spiffe_id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string())
+        .unwrap_or_else(|| format!("spiffe://fox-os.local/wrap/{name}"));
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let wf = fox_core::AgentWorkflow {
+        api_version: "fox.os/v1alpha1".into(),
+        kind: "AgentWorkflow".into(),
+        metadata: fox_core::WorkflowMetadata {
+            name: name.clone(),
+            description: Some(format!("external wrapped harness: {harness}")),
+            tags: vec!["wrap".into(), harness.clone()],
+        },
+        trigger: fox_core::Trigger::manual(),
+        policy: fox_core::Policy {
+            spectrum_level: fox_core::SpectrumLevel::L2,
+            network: fox_core::NetworkMode::LanOnly,
+            eval_gate: fox_core::EvalGate::default(),
+            constitution: None,
+            auto_critic: false,
+            wallet_id: None,
+            egress: wrap.as_ref().map(|w| w.spec.network.clone()),
+        },
+        nodes: vec![
+            fox_core::WorkflowNode {
+                id: "wrapped-cli".into(), node_type: fox_core::NodeKind::Agent,
+                role: Some(harness.clone()), model: None, isolation: None, approval_gate: None,
+                tool: None, command: None, agent_id: Some(spiffe.clone()),
+            },
+            fox_core::WorkflowNode {
+                id: "complete".into(), node_type: fox_core::NodeKind::Output,
+                role: None, model: None, isolation: None, approval_gate: None,
+                tool: None, command: None, agent_id: None,
+            },
+        ],
+        edges: vec![
+            fox_core::Edge { from: "trigger".into(), to: "wrapped-cli".into(), condition: None },
+            fox_core::Edge { from: "wrapped-cli".into(), to: "complete".into(), condition: None },
+        ],
+    };
+    state.record_start(&run_id, &wf);
+    state.emit(RunEvent::new(&run_id, "wrapped-cli", Plane::Control, "external_run_started",
+        format!("wrapped harness {harness} registered as {spiffe}")));
+    let mut out = json!({"run_id": run_id, "name": name, "spiffe_id": spiffe});
+    if let Some(w) = &wrap {
+        if !w.spec.network.egress_rules.is_empty() {
+            if let Some(addr) = state.egress.addr() {
+                let (tok, _url) = state.egress.register_grant(&run_id, &spiffe, w.spec.network.clone());
+                out["dummy_token"] = json!(tok);
+                out["proxy"] = json!(format!("http://{addr}"));
+                out["ca_pem_path"] = json!(state.egress.ca_path().to_string_lossy());
+            }
+        }
+        let gw = &w.spec.governance.wallet;
+        if gw.inference_tokens > 0 || gw.steps > 0 {
+            let wid = format!("w-{}", &run_id[..8]);
+            let priority: fox_core::TaskPriority = if gw.priority.is_empty() {
+                fox_core::TaskPriority::SwarmL3
+            } else {
+                serde_json::from_value(json!(gw.priority)).unwrap_or(fox_core::TaskPriority::SwarmL3)
+            };
+            let wallet = fox_core::ComputeWallet::new(&wid, &spiffe, priority,
+                fox_core::ResourceLimits {
+                    inference_tokens: gw.inference_tokens.max(1),
+                    steps: gw.steps.max(1),
+                    memory_seconds: if gw.memory_seconds > 0 { gw.memory_seconds } else { 51200 },
+                    ..Default::default()
+                },
+                chrono::Utc::now().timestamp().max(0) as u64);
+            match wallet {
+                Ok(wal) => {
+                    state.wallets.lock().unwrap_or_else(|e| e.into_inner()).insert(wid.clone(), wal);
+                    state.save_wallets();
+                    out["wallet_id"] = json!(wid);
+                }
+                Err(e) => { out["wallet_error"] = json!(e.to_string()); }
+            }
+        }
+    }
+    Ok(Json(out))
+}
+
+/// POST /api/runs/{id}/telemetry — stream wrapped-CLI output lines into the
+/// run record (Theater/Den constellation pick them up like node output).
+async fn external_telemetry(State(state): State<AppState>, AxumPath(id): AxumPath<String>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    {
+        let runs = state.runs.lock().unwrap_or_else(|e| e.into_inner());
+        if !runs.contains_key(&id) {
+            return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("run not found: {id}")}))));
+        }
+    }
+    let mut count = 0usize;
+    let mut push_line = |stream: &str, text: &str| {
+        let kind = if stream == "stderr" { "telemetry_stderr" } else { "telemetry_stdout" };
+        state.emit(RunEvent::new(&id, "wrapped-cli", Plane::Observation, kind, text.chars().take(2000).collect::<String>()));
+    };
+    if let Some(lines) = body.get("lines").and_then(|v| v.as_array()) {
+        for line in lines.iter().take(100) {
+            let stream = line.get("stream").and_then(|v| v.as_str()).unwrap_or("stdout");
+            let text = line.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            push_line(stream, text);
+            count += 1;
+        }
+    } else {
+        let stream = body.get("stream").and_then(|v| v.as_str()).unwrap_or("stdout");
+        let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        push_line(stream, text);
+        count = 1;
+    }
+    Ok(Json(json!({"run_id": id, "events": count})))
+}
+
+/// POST /api/runs/{id}/finish — terminal outcome for an external run.
+async fn external_finish(State(state): State<AppState>, AxumPath(id): AxumPath<String>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let outcome = body.get("outcome").and_then(|v| v.as_str()).unwrap_or("complete");
+    let (status, kind) = match outcome {
+        "denied" => ("denied", "run_denied"),
+        "error" | "failed" => ("failed", "run_failed"),
+        _ => ("complete", "run_complete"),
+    };
+    let wf_name = {
+        let runs = state.runs.lock().unwrap_or_else(|e| e.into_inner());
+        runs.get(&id).map(|r| r.workflow_name.clone())
+    };
+    let Some(wf_name) = wf_name else {
+        return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("run not found: {id}")}))));
+    };
+    let summary = body.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+    state.emit(RunEvent::new(&id, "wrapped-cli", Plane::Observation, kind,
+        format!("external run {outcome} {summary}")));
+    if status == "complete" {
+        state.record_breaker_success("workflow", &wf_name);
+    } else {
+        state.record_breaker_failure("workflow", &wf_name, &format!("external_{outcome}"), false);
+    }
+    state.record_status(&id, status);
+    Ok(Json(json!({"run_id": id, "status": status})))
+}
+
+/// POST /api/runs/{id}/approval — raise an HITL approval for an external
+/// run (operator resolves via the Den drawer; wrapper polls status).
+async fn external_approval_create(State(state): State<AppState>, AxumPath(id): AxumPath<String>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    {
+        let runs = state.runs.lock().unwrap_or_else(|e| e.into_inner());
+        if !runs.contains_key(&id) {
+            return Err((StatusCode::NOT_FOUND, Json(json!({"error": format!("run not found: {id}")}))));
+        }
+    }
+    let action = body.get("action").and_then(|v| v.as_str()).unwrap_or("tool_call").to_string();
+    let detail = body.get("detail").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let aid = uuid::Uuid::new_v4().to_string();
+    let (tx, _rx) = tokio::sync::oneshot::channel::<bool>();
+    let req = ApprovalRequest {
+        id: aid.clone(), run_id: id.clone(), node_id: "wrapped-cli".into(),
+        action: action.clone(), detail,
+        status: ApprovalStatus::Pending,
+        ts: chrono::Utc::now().to_rfc3339(), timeout_seconds: 300,
+    };
+    state.approvals.lock().await.insert(aid.clone(), req);
+    state.save_approvals();
+    state.approval_senders.lock().await.insert(aid.clone(), tx);
+    state.emit(RunEvent::new(&id, "wrapped-cli", Plane::Control, "approval_required",
+        format!("approval {aid} for {action}")));
+    Ok(Json(json!({"id": aid, "run_id": id})))
+}
+
 /// POST /api/aos/egress/grants — register an ephemeral-token egress grant for a run.
 async fn egress_grants_create(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let run_id = body.get("run_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1474,6 +1660,10 @@ async fn decide_approval(
     let approved = decision == "approve";
     if let Some(tx) = state.approval_senders.lock().await.remove(&id) {
         let _ = tx.send(approved);
+        if let Some(req) = state.approvals.lock().await.get_mut(&id) {
+            req.status = if approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied };
+        }
+        state.save_approvals();
         Json(json!({"id": id, "approved": approved})).into_response()
     } else {
         (StatusCode::NOT_FOUND, Json(json!({"error": "no pending approval"}))).into_response()
@@ -1810,6 +2000,10 @@ async fn resolve_approval(
     let approved = body.approve.unwrap_or_else(|| body.decision.as_deref() == Some("approve"));
     if let Some(tx) = state.approval_senders.lock().await.remove(&id) {
         let _ = tx.send(approved);
+        if let Some(req) = state.approvals.lock().await.get_mut(&id) {
+            req.status = if approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied };
+        }
+        state.save_approvals();
         Json(json!({"id": id, "approved": approved})).into_response()
     } else {
         (StatusCode::NOT_FOUND, Json(json!({"error": "no pending approval"}))).into_response()
@@ -4396,6 +4590,10 @@ fn app(state: AppState) -> Router {
         .route("/api/workflows/{name}", get(get_workflow))
         .route("/api/palette", post(palette))
         .route("/api/runs", get(list_runs).post(start_run))
+        .route("/api/runs/external", post(external_run_create))
+        .route("/api/runs/{id}/telemetry", post(external_telemetry))
+        .route("/api/runs/{id}/finish", post(external_finish))
+        .route("/api/runs/{id}/approval", post(external_approval_create))
         .route("/api/runs/stream", get(run_events))
         .route("/sse/ebf", get(sse_ebf))
         .route("/sse/wallets", get(sse_wallets))

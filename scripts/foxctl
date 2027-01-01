@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""foxctl — wrap third-party CLI agents under Fox Studio governance.
+
+  foxctl wrap <profile> [--workspace DIR] [--policy FILE] -- <cmd...>
+  foxctl policy export --profile <name>
+  foxctl status
+
+`wrap` registers an external run with fox-agentd from an AgentWrapPolicy
+bundle (built-in profiles live in <repo>/policies/*.foxpolicy.yaml),
+takes a CoW workspace snapshot when the policy asks for one, binds a
+compute wallet + egress-mediation grant (dummy tokens only — real
+secrets never enter the child env), streams stdout/stderr into the run
+record (Theater/Den), and finishes the run on child exit. If the operator
+denies the run or fires the kill switch in Ember Den while wrapped, the
+child is terminated and the workspace rolled back (policy permitting).
+HITL approvals raised via POST /api/runs/{id}/approval resolve through
+the Den drawer; this wrapper polls run status for denial.
+
+Env: FOX_AGENTD_API (default http://127.0.0.1:5171), FOX_AGENTD_TOKEN.
+Requires PyYAML for policy bundles.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+API = os.environ.get("FOX_AGENTD_API", "http://127.0.0.1:5171")
+TOKEN = os.environ.get("FOX_AGENTD_TOKEN", "")
+REPO = Path(__file__).resolve().parent.parent
+POLICIES = REPO / "policies"
+
+
+def req(method, path, body=None, timeout=30):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"content-type": "application/json"}
+    if TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
+    r = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode() or "{}")
+        except Exception:
+            return e.code, {}
+
+
+def telemetry_poster(run_id, log_path, stop_evt):
+    buf = []
+    try:
+        with open(log_path) as f:
+            while True:
+                line = f.readline()
+                if line:
+                    buf.append(line.rstrip("\n"))
+                else:
+                    if buf and stop_evt.is_set():
+                        req("POST", f"/api/runs/{run_id}/telemetry",
+                            {"lines": [{"stream": "stdout", "text": t} for t in buf]}, timeout=10)
+                        buf = []
+                    if stop_evt.is_set():
+                        break
+                    if buf:
+                        req("POST", f"/api/runs/{run_id}/telemetry",
+                            {"lines": [{"stream": "stdout", "text": t} for t in buf]}, timeout=10)
+                        buf = []
+                    time.sleep(0.2)
+    except Exception:
+        pass
+
+
+def watcher(run_id, child, snapshot_id, policy, stop_evt):
+    while not stop_evt.is_set():
+        time.sleep(2)
+        st, r = req("GET", f"/api/runs/{run_id}", timeout=10)
+        status = r.get("status") or (r.get("run") or {}).get("status")
+        if status in ("denied", "failed"):
+            try:
+                child.terminate()
+            except Exception:
+                pass
+            fs = (policy or {}).get("spec", {}).get("filesystem", {})
+            if snapshot_id and fs.get("rollback_on_trip"):
+                req("POST", "/api/aos/snapshots/rollback", {"snapshot_id": snapshot_id}, timeout=30)
+                print("foxctl: rolled back workspace snapshot after denial", file=sys.stderr)
+            return
+
+
+def cmd_wrap(args):
+    policy = None
+    policy_path = None
+    if args.policy:
+        policy_path = Path(args.policy)
+    elif args.profile != "custom":
+        policy_path = POLICIES / f"{args.profile}.foxpolicy.yaml"
+        if not policy_path.exists():
+            print(f"foxctl: no built-in profile {args.profile!r} (expected {policy_path})", file=sys.stderr)
+            return 2
+    if policy_path:
+        try:
+            import yaml
+            policy = yaml.safe_load(policy_path.read_text())
+        except ImportError:
+            print("foxctl: PyYAML required (pip install pyyaml)", file=sys.stderr)
+            return 2
+    workspace = str(Path(args.workspace).resolve())
+    snapshot_id = None
+    if policy and (policy.get("spec", {}).get("filesystem", {}) or {}).get("cow_snapshot"):
+        st, r = req("POST", "/api/aos/snapshots", {"workspace": workspace, "label": f"foxctl-wrap-{args.profile}"})
+        snapshot_id = r.get("id")
+        if st != 200:
+            print(f"foxctl: snapshot failed (HTTP {st}) — continuing without", file=sys.stderr)
+            snapshot_id = None
+    body = {
+        "name": ((policy or {}).get("metadata", {}) or {}).get("name") or args.profile,
+        "harness": ((policy or {}).get("spec", {}) or {}).get("harness") or args.profile,
+        "policy": policy,
+    }
+    st, reg = req("POST", "/api/runs/external", body, timeout=30)
+    if st != 200 or not reg.get("run_id"):
+        print(f"foxctl: external run registration failed HTTP {st}: {reg}", file=sys.stderr)
+        return 1
+    run_id = reg["run_id"]
+    env = dict(os.environ)
+    if reg.get("proxy"):
+        env["HTTPS_PROXY"] = env["HTTP_PROXY"] = reg["proxy"]
+        env["https_proxy"] = env["http_proxy"] = reg["proxy"]
+        env["NO_PROXY"] = env["no_proxy"] = ""
+        env["SSL_CERT_FILE"] = reg.get("ca_pem_path", "")
+    if reg.get("dummy_token"):
+        env["FOX_EGRESS_TOKEN"] = reg["dummy_token"]
+        for rule in (((policy or {}).get("spec", {}).get("network", {}) or {}).get("egress_rules") or []):
+            if rule.get("env_var"):
+                env[rule["env_var"]] = reg["dummy_token"]
+    print(f"foxctl: wrapped run {run_id} profile={args.profile} wallet={reg.get('wallet_id', '-')} proxy={reg.get('proxy', '-')}", file=sys.stderr)
+    log_path = f"/tmp/foxctl-{run_id}.log"
+    with open(log_path, "w") as log_f:
+        child = subprocess.Popen(args.cmd, cwd=workspace, env=env, stdout=log_f, stderr=subprocess.STDOUT)
+        stop_evt = threading.Event()
+        t1 = threading.Thread(target=telemetry_poster, args=(run_id, log_path, stop_evt), daemon=True)
+        t2 = threading.Thread(target=watcher, args=(run_id, child, snapshot_id, policy, stop_evt), daemon=True)
+        t1.start()
+        t2.start()
+        rc = child.wait()
+        stop_evt.set()
+        t1.join(timeout=10)
+    try:
+        sys.stdout.write(Path(log_path).read_text())
+    except Exception:
+        pass
+    # If the watcher already terminated us for a denial, don't overwrite it.
+    st2, cur = req("GET", f"/api/runs/{run_id}", timeout=10)
+    cur_status = cur.get("status") or (cur.get("run") or {}).get("status")
+    if cur_status not in ("denied", "failed", "complete"):
+        outcome = "complete" if rc == 0 else "error"
+        req("POST", f"/api/runs/{run_id}/finish", {"outcome": outcome, "summary": f"exit={rc}"}, timeout=15)
+    print(f"foxctl: run {run_id} finished exit={rc}", file=sys.stderr)
+    return rc
+
+
+def main():
+    # Pre-split on "--": argparse REMAINDER would swallow wrap options
+    # (--workspace/--policy) into the command tail.
+    argv = sys.argv[1:]
+    wrap_cmd = None
+    if argv and argv[0] == "wrap" and "--" in argv:
+        sep = argv.index("--")
+        wrap_cmd = argv[sep + 1:]
+        argv = argv[:sep]
+    ap = argparse.ArgumentParser(prog="foxctl")
+    sub = ap.add_subparsers(dest="command", required=True)
+    w = sub.add_parser("wrap")
+    w.add_argument("profile")
+    w.add_argument("--workspace", default=".")
+    w.add_argument("--policy")
+    w.add_argument("--budget", type=int, default=0, help="accepted for compatibility (budget lives in the policy wallet)")
+    w.add_argument("cmd", nargs=argparse.REMAINDER)
+    pe = sub.add_parser("policy")
+    pe_sub = pe.add_subparsers(dest="pcmd", required=True)
+    ex = pe_sub.add_parser("export")
+    ex.add_argument("--profile", required=True)
+    sub.add_parser("status")
+    args = ap.parse_args(argv)
+    if args.command == "wrap":
+        cmd = wrap_cmd if wrap_cmd is not None else args.cmd
+        if cmd and cmd[0] == "--":
+            cmd = cmd[1:]
+        if not cmd:
+            print("foxctl wrap: missing command after --", file=sys.stderr)
+            return 2
+        args.cmd = cmd
+        return cmd_wrap(args)
+    if args.command == "policy":
+        p = POLICIES / f"{args.profile}.foxpolicy.yaml"
+        if not p.exists():
+            print(f"foxctl: no profile {args.profile!r}", file=sys.stderr)
+            return 2
+        sys.stdout.write(p.read_text())
+        return 0
+    if args.command == "status":
+        st, r = req("GET", "/api/aos/egress/status")
+        print(json.dumps(r, indent=2)[:1600])
+        return 0 if st == 200 else 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

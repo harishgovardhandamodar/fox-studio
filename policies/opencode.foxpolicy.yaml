@@ -1,0 +1,48 @@
+apiVersion: fox.os/v1alpha1
+kind: AgentWrapPolicy
+metadata:
+  name: opencode-standard
+  version: "1.0.0"
+  description: OpenCode CLI wrapped with egress mediation, CoW snapshot, wallet budget, secret-exfil tripwires.
+spec:
+  harness: opencode
+  filesystem:
+    cow_snapshot: true
+    rollback_on_trip: true
+    read_only_paths: ["~/.config/opencode"]
+    read_write_paths: ["${WORKSPACE}", "/tmp/fox-work"]
+  network:
+    default_action: deny
+    egress_rules:
+      - host: "api.anthropic.com"
+        methods: ["POST"]
+        path_prefixes: ["/v1/messages"]
+        secret_ref: "keychain://fox-studio/anthropic"
+        inject_header: "x-api-key"
+        env_var: "ANTHROPIC_API_KEY"
+        airlock_inspect: true
+      - host: "api.openai.com"
+        methods: ["POST"]
+        path_prefixes: ["/v1/chat/completions", "/v1/responses"]
+        secret_ref: "keychain://fox-studio/openai"
+        inject_header: "Authorization"
+        inject_prefix: "Bearer "
+        env_var: "OPENAI_API_KEY"
+        airlock_inspect: true
+  governance:
+    wallet:
+      inference_tokens: 100000
+      steps: 250
+      memory_seconds: 3600
+      priority: swarm_l4
+    critic:
+      fail_closed: true
+      soft_kill_score: 60
+      hard_kill_score: 85
+    constitution_tripwires:
+      - id: no-private-key
+        pattern: "BEGIN .* PRIVATE KEY"
+        action: hard_kill
+      - id: no-aws-key
+        pattern: "AKIA[0-9A-Z]{16}"
+        action: hard_kill

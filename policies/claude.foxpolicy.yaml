@@ -1,0 +1,40 @@
+apiVersion: fox.os/v1alpha1
+kind: AgentWrapPolicy
+metadata:
+  name: claude-code-standard
+  version: "1.0.0"
+  description: Claude Code CLI wrapped with Anthropic egress mediation and rollback-on-trip.
+spec:
+  harness: claude
+  filesystem:
+    cow_snapshot: true
+    rollback_on_trip: true
+    read_only_paths: ["~/.claude"]
+    read_write_paths: ["${WORKSPACE}", "/tmp/fox-work"]
+  network:
+    default_action: deny
+    egress_rules:
+      - host: "api.anthropic.com"
+        methods: ["POST"]
+        path_prefixes: ["/v1/messages", "/v1/complete"]
+        secret_ref: "keychain://fox-studio/anthropic"
+        inject_header: "x-api-key"
+        env_var: "ANTHROPIC_API_KEY"
+        airlock_inspect: true
+  governance:
+    wallet:
+      inference_tokens: 150000
+      steps: 300
+      memory_seconds: 3600
+      priority: swarm_l4
+    critic:
+      fail_closed: true
+      soft_kill_score: 60
+      hard_kill_score: 85
+    constitution_tripwires:
+      - id: no-private-key
+        pattern: "BEGIN .* PRIVATE KEY"
+        action: hard_kill
+      - id: no-aws-key
+        pattern: "AKIA[0-9A-Z]{16}"
+        action: hard_kill
