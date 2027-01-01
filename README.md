@@ -252,7 +252,7 @@ Details: [Zero-Trust Egress chapter](docs/gitbook/zero-trust-egress.md) ·
 | `fox-ui/` | TypeScript + React + Vite + Tailwind frontend (`src/`), `@xyflow/react` canvas; `src-tauri/` is the native Tauri shell (Rust) |
 | `fox-agentd/` | Rust control-plane API (axum): workflows/eval/pentest/cluster APIs + SSE, AOS ledger/kill-switch/wallets/snapshots/critic/trust/replay/memory endpoints, `/api/lab/*` fox-os bridge, `/api/council/run`, `/api/setup/status`; serves the web UI on `:5170`, API on `:5171` |
 | `tests/` | Live E2E suite (`e2e_spend_auditor.py`, 65 checks: spend auditor + thinking plane + Fox Lab) |
-| `scripts/` | `build-macos-arm64.sh` (+ universal), `sign-and-notarize.sh`, `memory_keychain.sh`, `fox-sandbox-exec.sh`, council runners |
+| `scripts/` | `build-macos-arm64.sh` (+ universal), `sign-and-notarize.sh`, `memory_keychain.sh`, `fox-sandbox-exec.sh`, `install-linux.sh` + `first-boot-linux.sh` (full Linux install & bring-up), council runners |
 | `fox-core/` | Shared Rust types (serde) used by fox-agentd and by Fox OS's `foxctl` (via sibling path dep) |
 
 ## Run (web mode)
@@ -268,6 +268,34 @@ Production web build: `cd fox-ui && npm run build` → `dist/` (served by
 fox-agentd at `:5170` in Fox OS via `FOX_UI_DIST`).
 
 ## Run (native Linux app)
+
+### Full install (app + all prerequisites + eval suite + `fox-os` + Ollama)
+
+On Debian/Ubuntu, two idempotent scripts install everything per-user (root
+only for `apt` packages via `sudo` or a `pkexec` prompt): system/Tauri/Python
+packages, Rust + Node 22, user-local Ollama router on `:11434`, sibling
+`fox-os` (memory + Fox Lab + eval packs), `AI-Agents-security-privacy-evaluation`
+(`agent-eval` + dashboard on `:5176` with the `AI-Agents-Patterns` live
+catalog), `fox-agentd`/`fox-ui` release binaries, GNOME launcher, secrets, and
+`systemd --user` services:
+
+```sh
+./scripts/install-linux.sh       # installs everything, then runs first boot
+# or run bring-up on its own (re-runnable any time):
+./scripts/first-boot-linux.sh
+```
+
+Afterwards: "Fox Studio" in your app launcher (or `gtk-launch os.fox.ui`),
+web UI on `http://127.0.0.1:5170/`, dashboard on `http://127.0.0.1:5176/`,
+health summary via `curl -s localhost:5171/api/setup/status`.
+
+By default `llama3.2:1b` (critic) and `llama3.1:8b` (seats/local chair) are
+pulled; the ~23 GB `qwen3.6:35b-mlx` is opt-in via
+`./scripts/first-boot-linux.sh --all-models`. Pass `--no-first-boot` to
+install without starting services. Full flags, layout, security defaults and
+troubleshooting: [docs/LINUX.md](docs/LINUX.md).
+
+### Dev build (Linux)
 
 ```sh
 cd fox-ui && npm ci
