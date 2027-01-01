@@ -198,7 +198,7 @@ def main() -> int:
             print(f"  lanes_secs: {mine.get('lanes_secs')}")
             models = {}
             for n in mine["nodes"]:
-                m = n.get("model") or "no-model"
+                m = n.get("model") or "tool-use"
                 models[m] = models.get(m, 0) + n["tokens_est"]
             print(f"  tokens by model(node-attributed): {models}")
     return 0 if status == "complete" else 1

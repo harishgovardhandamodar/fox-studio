@@ -2353,7 +2353,7 @@ async fn usage_stats(
                 _ => 0.0,
             };
             if n.done { done_here += 1; }
-            let model = n.model.clone().unwrap_or_else(|| "no-model".to_string());
+            let model = n.model.clone().unwrap_or_else(|| "tool-use".to_string());
             let entry = models.entry(model.clone()).or_insert((0, 0, 0.0));
             entry.1 += n.tokens;
             entry.2 += ndur;

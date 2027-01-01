@@ -196,7 +196,7 @@ def main() -> int:
                       "nodes_total", "nodes_done", "events", "tok_s"):
                 print(f"  {k}: {mine[k]}")
             for n in mine["nodes"]:
-                if n["model"] != "no-model":
+                if n["model"] != "tool-use":
                     print(f"  LLM node {n['node_id']}: model={n['model']} tokens_est={n['tokens_est']} "
                           f"duration={n['duration_secs']}s tok_s={n['tok_s']}")
             print(f"  models table (window): {stats.get('models')}")

@@ -431,7 +431,7 @@ export default function UsageView() {
             <p className="mt-5 text-[11px] text-fox-faint leading-relaxed">
               Token burn is estimated per event (chars/4, the same estimator used for wallet charging) because local
               Ollama and mock nodes expose no provider metering. Model attribution comes from each node&apos;s plan event;
-              <span className="font-mono"> no-model</span> nodes ran without an LLM call. Durations are first→last event per run/node.
+              <span className="font-mono">tool-use</span> nodes ran tools/commands/mocks without an LLM call. Durations are first→last event per run/node.
             </p>
           </section>
         </div>
