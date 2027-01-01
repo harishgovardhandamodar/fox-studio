@@ -14,6 +14,15 @@ builds its image from this sibling checkout at `../fox-studio`.
 
 ## What's new
 
+### Verifiable Human-in-Control (HIC) & Verified Traffic (latest)
+- **Control Plane (HIC) cockpit**: cryptographically verifiable human oversight — Touch ID / macOS Keychain Ed25519 signing on desktop, WebAuthn UV in web mode (WebCrypto `software_ed25519` fallback) — over a canonical `fox.os/hic/v1` hash-only payload (`target_action_hash`). Persistent HIC status bar across every view with active-run count, autonomy tier, signed-approval countdown, and a **Signed Freeze** trigger.
+- **Signed approvals, dynamic autonomy & overrides**: `GET /api/hic/overview`, `POST /api/hic/operators/enroll`, `POST /api/hic/approvals/{id}/decide` (approve / deny / deny-and-kill), `POST /api/hic/runs/{id}/autonomy` (`Supervised ↔ Bounded Autonomy ↔ Guardrailed`), `POST /api/hic/override` (`pause_all`, `gravity_kill`, `trip_circuit_breaker`). Fail-closed: 300s replay window, exact action-hash binding, untrusted-key rejection, hardware-assurance requirement. Every decision is appended to the SHA-256 ledger and embedded in `fox.os/receipt/v1`.
+- **`foxctl enroll-operator` / `foxctl wrap`**: enroll a trusted operator key (`--hardware-backed` seals the PKCS8 PEM in macOS Keychain `os.fox.hic.operator` and removes the plaintext key), and wrap third-party CLI agents (`opencode`, `claude`, `codex`, or `--policy custom.yaml`) with egress mediation, CoW snapshots, wallets, live Theater telemetry, and signed receipt download.
+- **Zero-trust egress proxy**: agents never hold raw API keys — outbound HTTP/HTTPS flows through a loopback MITM proxy in `fox-agentd` that swaps ephemeral `fox-eph-*` tokens for real Keychain/env secrets (zeroized after use), enforces `fox.os/v1alpha1` egress rules + Prompt Airlock payload scanning, caches `robots.txt`/`llms.txt` etiquette, and ledger-logs every decision.
+- **`fox.os/attestation/v1`**: governed outbound requests carry a host-bound, 60s Ed25519 `X-Fox-Agent-Attestation` header; `fox-gate` (Rust + WASM Cloudflare Worker) classifies inbound traffic as `HUMAN`, `VERIFIED_AGENT`, or `UNVERIFIED_BOT`, streaming attribution to the Den's **Verified Traffic & Agent Attribution** panel and the Fox Lab bot-resilience audit.
+- **Signed Proof-of-Governance receipts**: `GET /api/runs/{id}/receipt` + `POST /api/aos/receipts/verify` seal hardware posture, policy digest, disk-verified ledger slice, cognitive metrics, and HIC human attestations into a tamper-evident bundle downloadable in Theater/AOS.
+- **Zero-trust + HIC test suites**: `tests/test_egress_and_receipt.py` (13 checks) and `tests/e2e_hic_control.py` (11 checks); main E2E suite expanded to 99 checks (P10–P12); `fox-core` 50 unit tests + Rust HIC integration tests.
+
 ### macOS Apple Silicon + Fox Lab (latest hardening round)
 - **Universal macOS app** (arm64 + x86_64 `.app`/`.dmg`, `UNIVERSAL=1 ./scripts/build-macos-arm64.sh`), ad-hoc signed locally; Developer ID signing/notarization scripted (`scripts/sign-and-notarize.sh`) + tag-triggered release CI; signed auto-update wired (keypair outside repo, secrets in CI).
 - **Setup & health card** (Den) diagnosing the five local processes (agentd, dashboard :5176, model router + pinned models, fox.memoryd, agent-eval) with remediation hints; opt-in agentd bearer token; Keychain-backed memory master key.
@@ -76,7 +85,10 @@ builds its image from this sibling checkout at `../fox-studio`.
 
 | Feature | Where |
 |---|---|
-| Workflow canvas (React Flow + minimap + undo/redo), palette, inspector, YAML sync, templates | `fox-ui/src/views/CanvasView.tsx` |
+| Control Plane (HIC): signed approvals, autonomy tiers, receipt/attestation auditor + global HIC strip | `ManagerView.tsx`, `components/HicStatusBar.tsx`, `lib/hicSigner.ts`, `/api/hic/*` |
+| Zero-trust egress proxy, `fox.os/attestation/v1`, `fox-gate` WASM verifier + Den traffic attribution | `fox-agentd/src/proxy/`, `fox-gate/`, `components/TrafficAttributionPanel.tsx` |
+| `foxctl wrap` (third-party CLI agents) + `foxctl enroll-operator` (Touch ID / Keychain) | `scripts/foxctl`, `policies/*.foxpolicy.yaml` |
+| Workflow canvas (React Flow + minimap + undo/redo), circuits toggle, palette, inspector, YAML sync, templates | `fox-ui/src/views/CanvasView.tsx` |
 | Live execution theater + Thinking plane panel + replay timeline + token-burn HUD | `LiveRunView.tsx`, `components/ReplayTimeline.tsx` |
 | Setup & health card (live dependency diagnosis) | Den view + `GET /api/setup/status` |
 | Research councils (5 persisted deliberation sessions, chaos→resolution viz) + pattern topology explorer | `ResearchView.tsx`, `src/councilData.json`, `components/TopologyGraph.tsx` |

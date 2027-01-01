@@ -52,29 +52,12 @@ if [[ "${MACOS_MAJOR:-0}" -ge 26 ]]; then
   # -ld_classic into every rustc invocation. The pre-build below still
   # warms host artifacts so Tauri's bundling step reuses them.
   export RUSTC_WRAPPER="$ROOT/scripts/rustc-classic-wrapper.sh"
-  echo "macOS $MACOS_MAJOR: using classic linker via RUSTC_WRAPPER=$RUSTC_WRAPPER"
-  # Self-heal: Cargo may consider a previously-built corrupt proc-macro
-  # dylib "fresh" (the wrapper is not in host-unit fingerprints), so
-  # delete every dylib dyld cannot load and let Cargo rebuild it
-  # through the wrapper.
-  python3 - "$ROOT/target" <<'PYEOF'
-import ctypes, glob, os, shutil, sys
-root = sys.argv[1]
-removed = 0
-for dylib in glob.glob(os.path.join(root, "**/release/deps/*.dylib"), recursive=True):
-    try:
-        ctypes.CDLL(dylib)
-    except OSError:
-        base = os.path.basename(dylib)[:-len(".dylib")]
-        namehash = base[3:] if base.startswith("lib") else base
-        for fp in glob.glob(os.path.join(root, "**/.fingerprint/" + namehash + "-*"), recursive=True):
-            shutil.rmtree(fp, ignore_errors=True)
-        for extra in glob.glob(os.path.join(os.path.dirname(dylib), base + ".*")):
-            try: os.unlink(extra)
-            except OSError: pass
-        removed += 1
-print(f"classic-linker self-heal: removed {removed} unloadable dylib(s)")
-PYEOF
+  # Cargo skips RUSTFLAGS for host units (proc-macros) in cross builds;
+  # CARGO_ENCODED_RUSTFLAGS is honored through tauri build's nested cargo
+  # invocations, so host proc-macro dylibs are also linked classically.
+  export CARGO_ENCODED_RUSTFLAGS=$'-C\x1flink-arg=-ld_classic'
+  echo "macOS $MACOS_MAJOR: using classic linker via RUSTC_WRAPPER + CARGO_ENCODED_RUSTFLAGS"
+
 fi
 
 # Updater artifacts are signed at build time; with a pubkey configured
@@ -109,9 +92,63 @@ if [[ ! -f "$TAURI_DIR/icons/icon.icns" ]]; then
   iconutil -c icns "$ICONSET" -o "$TAURI_DIR/icons/icon.icns"
 fi
 
+# Clear any stale proc-macro dylib whose fingerprint is still considered
+# fresh by Cargo (it would otherwise skip rebuilding it through the wrapper).
+python3 - "$ROOT/target" <<'PYEOF'
+import ctypes, glob, os, shutil, sys
+root = sys.argv[1]
+for dylib in glob.glob(os.path.join(root, "release/deps/*.dylib")):
+    if os.path.basename(dylib).startswith("libfox_ui_lib"):
+        continue
+    try:
+        ctypes.CDLL(dylib)
+        continue
+    except OSError:
+        pass
+    base = os.path.basename(dylib)[:-len(".dylib")]
+    namehash = base[3:] if base.startswith("lib") else base
+    for fp in glob.glob(os.path.join(root, "release/.fingerprint/" + namehash + "-*")):
+        shutil.rmtree(fp, ignore_errors=True)
+    for extra in glob.glob(os.path.join(os.path.dirname(dylib), base + ".*")):
+        try: os.unlink(extra)
+        except OSError: pass
+    print("cleared stale proc-macro dylib:", os.path.basename(dylib))
+PYEOF
+
 # Pre-build host artifacts with cargo so proc-macro dylibs are linked
 # with the classic linker (see above); `tauri build` then reuses them.
-(cd "$TAURI_DIR" && cargo build --release --bins --features tauri/custom-protocol)
+(cd "$TAURI_DIR" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-ld_classic" cargo build --release --bins --features tauri/custom-protocol)
+
+# Self-heal: Cargo may consider a previously-built corrupt proc-macro
+# dylib "fresh" (the wrapper is not in host-unit fingerprints), so
+# delete every dylib dyld cannot load and let Cargo rebuild it
+# through the wrapper. Do NOT delete dylibs here: the host build above
+# already produced them through the wrapper, and deleting them makes
+# Cargo rebuild inside `tauri build` (whose host units ignore RUSTC_WRAPPER).
+# Instead fail loud if an unloadable dylib remains.
+# Verify every proc-macro dylib built above is dlopen-able. Do NOT delete
+# unloadable dylibs here: Cargo considers their fingerprints fresh and
+# would rebuild them inside `tauri build` (whose host units ignore the
+# wrapper), recreating the corrupt artifact.
+python3 - "$ROOT/target" <<'PYEOF'
+import ctypes, glob, os, sys
+root = sys.argv[1]
+bad = []
+for dylib in glob.glob(os.path.join(root, "**/release/deps/*.dylib"), recursive=True):
+  # libfox_ui_lib.dylib loads only with the Tauri app's embedded frameworks;
+  # dlopen from plain python lacks those and is not a proc-macro dylib.
+  if os.path.basename(dylib).startswith("libfox_ui_lib"):
+      continue
+  try:
+      ctypes.CDLL(dylib)
+  except OSError:
+      bad.append(os.path.basename(dylib))
+if bad:
+  print("FATAL: unloadable proc-macro dylibs (macOS 26+ LINKEDIT bug):", bad[:8], file=sys.stderr)
+  sys.exit(1)
+print("classic-linker check: all release dylibs load cleanly")
+PYEOF
+
 
 # On an arm64 host the host triple already is aarch64-apple-darwin;
 # passing --target would make cargo skip RUSTFLAGS for host units.
@@ -126,7 +163,12 @@ fi
 
 # bundle.active, targets, icon, and minimumSystemVersion come from
 # tauri.macos.conf.json (merged automatically on macOS).
-npx tauri build "${TAURI_TARGET_ARGS[@]}" ${TAURI_CONFIG_ARGS[@]+"${TAURI_CONFIG_ARGS[@]}"}
+# macOS 26+: `tauri build --target universal-apple-darwin` compiles host
+# proc-macro units (curve25519_dalek_derive) via a nested rustc that ignores
+# RUSTC_WRAPPER; pass -ld_classic through RUSTFLAGS so that unit is linked
+# classically too (otherwise dyld rejects its dylib with mis-aligned LINKEDIT).
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-ld_classic" \
+  npx tauri build ${TAURI_TARGET_ARGS[@]+"${TAURI_TARGET_ARGS[@]}"} ${TAURI_CONFIG_ARGS[@]+"${TAURI_CONFIG_ARGS[@]}"}
 
 # Workspace builds land in $ROOT/target (fox-ui/src-tauri is a member of
 # the root workspace); look there and in the per-package dir just in case.

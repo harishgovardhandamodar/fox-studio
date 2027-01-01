@@ -11,4 +11,16 @@ for a in "$@"; do
     --version | -V | -vV | --print | --verbose) exec "$@" ;;
   esac
 done
+# Guard: never let a rustc invocation outside this wrapper produce a
+# corrupt dylib (Cargo forgets to recompile deleted dylibs on the next
+# `tauri build` step if their fingerprints are considered fresh).
+if [[ "${FOX_REQUIRE_CLASSIC_LINKER:-0}" == "1" ]]; then
+  for a in "$@"; do
+    if [[ "$a" == "-C" || "$a" == "-C link-arg=-ld_classic" ]]; then :; fi
+  done
+  case " $* " in
+    *"-C link-arg=-ld_classic"*) ;;
+    *) echo "FOX_REQUIRE_CLASSIC_LINKER: rustc invoked without -ld_classic" >&2; exit 1 ;;
+  esac
+fi
 exec "$@" -C link-arg=-ld_classic

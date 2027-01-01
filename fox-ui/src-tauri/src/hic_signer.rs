@@ -135,7 +135,6 @@ pub fn hic_sign_challenge(
     target_action_hash: String,
     decision: String,
 ) -> Result<serde_json::Value, String> {
-    use sha2::{Digest, Sha256};
     let info = hic_get_or_create_operator_key()?;
     let hex = std::fs::read_to_string(seed_path()).map_err(|e| e.to_string())?;
     let seed_hex = hex.trim();
