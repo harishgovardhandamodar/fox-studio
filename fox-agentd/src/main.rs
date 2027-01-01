@@ -485,6 +485,16 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
     let spiffe = body.get("spiffe_id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string())
         .unwrap_or_else(|| format!("spiffe://fox-os.local/wrap/{name}"));
     let run_id = uuid::Uuid::new_v4().to_string();
+    // Precompute the governance wallet id so the synthetic workflow record
+    // carries policy.wallet_id (Theater token-burn HUD binds by it).
+    let wallet_id_pre: Option<String> = wrap.as_ref().and_then(|w| {
+        let gw = &w.spec.governance.wallet;
+        if gw.inference_tokens > 0 || gw.steps > 0 {
+            Some(format!("w-{}", &run_id[..8]))
+        } else {
+            None
+        }
+    });
     let wf = fox_core::AgentWorkflow {
         api_version: "fox.os/v1alpha1".into(),
         kind: "AgentWorkflow".into(),
@@ -500,7 +510,7 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
             eval_gate: fox_core::EvalGate::default(),
             constitution: None,
             auto_critic: false,
-            wallet_id: None,
+            wallet_id: wallet_id_pre.clone(),
             egress: network_policy.clone(),
         },
         nodes: vec![
@@ -539,7 +549,7 @@ async fn external_run_create(State(state): State<AppState>, Json(body): Json<Val
     if let Some(w) = &wrap {
         let gw = &w.spec.governance.wallet;
         if gw.inference_tokens > 0 || gw.steps > 0 {
-            let wid = format!("w-{}", &run_id[..8]);
+            let wid = wallet_id_pre.clone().unwrap();
             let priority: fox_core::TaskPriority = if gw.priority.is_empty() {
                 fox_core::TaskPriority::SwarmL3
             } else {
@@ -752,6 +762,10 @@ async fn run_receipt(State(state): State<AppState>, AxumPath(id): AxumPath<Strin
             if let Ok(v) = serde_json::from_str::<Value>(&e.message) {
                 match v.get("decision").and_then(|d| d.as_str()) {
                     Some("ALLOWED") => metrics.egress_allowed += 1,
+                    Some("DENIED_AIRLOCK") => {
+                        metrics.egress_denied += 1;
+                        metrics.airlock_rejections += 1;
+                    }
                     Some(_) => metrics.egress_denied += 1,
                     None => {}
                 }

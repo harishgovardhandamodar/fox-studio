@@ -144,9 +144,47 @@ impl SnapshotDriver for BtrfsSnapshotDriver {
     }
 }
 
+
+/// File-copy snapshot driver (macOS/dev): `cp -R` the workspace to the
+/// snapshot path; rollback preserves the current tree as evidence and
+/// copies the snapshot back. Real restore semantics without Btrfs —
+/// opt in with AOS_SNAPSHOT_BACKEND=copy (default stays dry-run).
+pub struct CopySnapshotDriver;
+
+impl SnapshotDriver for CopySnapshotDriver {
+    fn kind(&self) -> SnapshotBackendKind { SnapshotBackendKind::Copy }
+    fn create(&self, workspace: &FsPath, id: &str) -> Result<PathBuf, SnapshotError> {
+        let snap = fox_core::snapshot_path(workspace, id)?;
+        if let Some(parent) = snap.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| SnapshotError::Failed(e.to_string()))?;
+        }
+        let st = Command::new("cp").args(["-R", &workspace.to_string_lossy(), &snap.to_string_lossy()]).status()
+            .map_err(|e| SnapshotError::Unavailable(format!("cp unavailable: {e}")))?;
+        if !st.success() {
+            return Err(SnapshotError::Failed("cp -R snapshot failed".into()));
+        }
+        Ok(snap)
+    }
+    fn rollback(&self, workspace: &FsPath, id: &str) -> Result<RollbackOutcome, SnapshotError> {
+        let snap = fox_core::snapshot_path(workspace, id)?;
+        let evidence = workspace.with_file_name(format!("{}-corrupt-{}", workspace.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), id));
+        let _ = std::fs::rename(workspace, &evidence);
+        let st = Command::new("cp").args(["-R", &snap.to_string_lossy(), &workspace.to_string_lossy()]).status()
+            .map_err(|e| SnapshotError::Unavailable(format!("cp unavailable: {e}")))?;
+        if !st.success() {
+            return Err(SnapshotError::Failed("cp -R rollback failed".into()));
+        }
+        Ok(RollbackOutcome {
+            detail: format!("copy rollback {} -> {} (corrupt tree preserved)", snap.display(), workspace.display()),
+            preserved_evidence: vec![evidence.to_string_lossy().into_owned(), snap.to_string_lossy().into_owned()],
+        })
+    }
+}
+
 pub fn snapshot_driver_from_env() -> Arc<dyn SnapshotDriver> {
     match std::env::var("AOS_SNAPSHOT_BACKEND").ok().as_deref() {
         Some("btrfs") => Arc::new(BtrfsSnapshotDriver),
+        Some("copy") => Arc::new(CopySnapshotDriver),
         _ => Arc::new(DryRunSnapshotDriver),
     }
 }

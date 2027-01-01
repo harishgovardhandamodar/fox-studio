@@ -103,6 +103,8 @@ impl EgressHub {
     fn generate_ca(cert_path: &PathBuf, key_path: &PathBuf) -> (Certificate, KeyPair) {
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        // Strict verifiers (Python/OpenSSL) require keyCertSign on the CA.
+        params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
         params
             .distinguished_name
             .push(DnType::CommonName, "Fox Studio Egress Mediation CA");
@@ -171,6 +173,9 @@ impl EgressHub {
             return Ok(cfg.clone());
         }
         let mut params = CertificateParams::new(vec![host.to_string()])?;
+        // Python/OpenSSL-strict clients reject leaf certs without an
+        // Authority Key Identifier; rcgen defaults this extension OFF.
+        params.use_authority_key_identifier_extension = true;
         params
             .distinguished_name
             .push(DnType::CommonName, host.to_string());
@@ -267,6 +272,26 @@ fn bad_response(status: StatusCode, msg: &str) -> Response<Full<Bytes>> {
         .header(hyper::header::CONTENT_TYPE, "application/json")
         .body(Full::new(Bytes::from(format!(r#"{{"error":"{}"}}"#, msg.replace('"', "'")))))
         .unwrap()
+}
+
+/// Credential-leak signatures for outbound payloads: AWS access-key ids,
+/// PEM private-key blocks, and provider key prefixes. Complements the
+/// airlock's injection patterns (a leaked credential often travels inside
+/// an otherwise policy-allowed request to an allowed host).
+fn credential_leak_hit(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() >= 20 {
+        let mut i = 0usize;
+        while i + 20 <= bytes.len() {
+            if &bytes[i..i + 4] == b"AKIA" && bytes[i + 4..i + 20].iter().all(|b| b.is_ascii_alphanumeric()) {
+                return true;
+            }
+            i += 1;
+        }
+    }
+    (text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----"))
+        || text.contains("sk-ant-api03-")
+        || text.contains("sk-proj-")
 }
 
 fn extract_dummy_token(headers: &hyper::HeaderMap) -> Option<String> {
@@ -389,6 +414,11 @@ async fn mediate_http_request(
     }
     if rule.airlock_inspect {
         let text = String::from_utf8_lossy(&collected);
+        if credential_leak_hit(&text) {
+            emit_event(&state, &hub, &grant.run_id, &method, &host, &path, "DENIED_AIRLOCK", rule.secret_ref.clone(),
+                Some("credential exfiltration signature in outbound payload".into()));
+            return bad_response(StatusCode::FORBIDDEN, "egress denied by Fox Prompt Airlock");
+        }
         if fox_core::airlock::is_injection(&text) {
             emit_event(&state, &hub, &grant.run_id, &method, &host, &path, "DENIED_AIRLOCK", rule.secret_ref.clone(),
                 Some("prompt airlock detected injection/exfiltration pattern in outbound payload".into()));

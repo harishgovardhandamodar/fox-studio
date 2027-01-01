@@ -14,6 +14,7 @@ pub enum SnapshotBackendKind {
     DryRun,
     Btrfs,
     Zfs,
+    Copy,
 }
 
 impl SnapshotBackendKind {
@@ -22,6 +23,7 @@ impl SnapshotBackendKind {
             Self::DryRun => "dry_run",
             Self::Btrfs => "btrfs",
             Self::Zfs => "zfs",
+            Self::Copy => "copy",
         }
     }
 }

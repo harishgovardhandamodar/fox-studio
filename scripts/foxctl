@@ -188,6 +188,28 @@ def main():
         sep = argv.index("--")
         wrap_cmd = argv[sep + 1:]
         argv = argv[:sep]
+        # Positional-workspace compatibility: wrap <profile> <dir> -- <cmd>
+        if len(argv) >= 3 and not argv[2].startswith("-"):
+            argv = [argv[0], argv[1], "--workspace", argv[2]] + argv[3:]
+    # Manual option extraction between profile and "--": argparse REMAINDER
+    # would swallow --workspace/--policy/--budget into the command tail.
+    wrap_opts = {}
+    if argv and argv[0] == "wrap" and len(argv) >= 2:
+        rest = []
+        i = 2
+        while i < len(argv):
+            tok = argv[i]
+            if tok in ("--workspace", "--policy", "--budget") and i + 1 < len(argv):
+                wrap_opts[tok] = argv[i + 1]
+                i += 2
+            elif tok.startswith("--workspace=") or tok.startswith("--policy=") or tok.startswith("--budget="):
+                k, v = tok.split("=", 1)
+                wrap_opts[k] = v
+                i += 1
+            else:
+                rest.append(tok)
+                i += 1
+        argv = argv[:2] + rest
     ap = argparse.ArgumentParser(prog="foxctl")
     sub = ap.add_subparsers(dest="command", required=True)
     w = sub.add_parser("wrap")
@@ -202,6 +224,11 @@ def main():
     ex.add_argument("--profile", required=True)
     sub.add_parser("status")
     args = ap.parse_args(argv)
+    if wrap_opts:
+        if "--workspace" in wrap_opts:
+            args.workspace = wrap_opts["--workspace"]
+        if "--policy" in wrap_opts:
+            args.policy = wrap_opts["--policy"]
     if args.command == "wrap":
         cmd = wrap_cmd if wrap_cmd is not None else args.cmd
         if cmd and cmd[0] == "--":
