@@ -12,6 +12,7 @@
 pub const FOX_VERSION: &str = "0.1.1";
 
 pub mod airlock;
+pub mod attestation;
 pub mod circuit;
 pub mod critic;
 pub mod egress;
@@ -22,6 +23,11 @@ pub mod snapshot;
 pub mod wallet;
 
 pub use airlock::{is_injection, sanitize, SanitizeResult};
+pub use attestation::{
+    generate_signing_key, signing_key_from_hex, signing_key_to_hex, AgentAttestationClaims,
+    AttestationVerifyError, OperatorClass, ATTESTATION_HEADER, ATTESTATION_TTL_SECS,
+    ATTESTATION_VERSION,
+};
 pub use critic::{
     fail_closed_assessment, parse_assessment, verdict_for, CriticAssessment, CriticConfig,
     CriticError, CriticVerdict,

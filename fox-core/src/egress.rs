@@ -39,6 +39,16 @@ pub struct EgressRule {
     /// Run the Prompt Airlock over outbound bodies before forwarding.
     #[serde(default = "default_true")]
     pub airlock_inspect: bool,
+    /// Attach a signed `X-Fox-Agent-Attestation` header (fox.os/attestation/v1)
+    /// to approved requests. Requires a configured proxy signing key.
+    #[serde(default)]
+    pub attest: bool,
+    /// Enforce destination robots.txt/llms.txt etiquette before forwarding.
+    #[serde(default)]
+    pub enforce_etiquette: bool,
+    /// Per-domain request-rate cap (requests/minute, per run grant).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_per_minute: Option<u32>,
 }
 
 impl EgressRule {
@@ -115,6 +125,12 @@ pub struct EphemeralGrant {
     pub spiffe_id: String,
     pub dummy_token: String,
     pub policy: EgressPolicy,
+    /// Operator class stamped into outbound attestations.
+    pub operator_class: crate::attestation::OperatorClass,
+    /// SHA-256 hex of the governing egress policy JSON (attestation claim).
+    pub policy_digest: String,
+    /// Governance wallet bound to this grant, when the run has one.
+    pub wallet_id: Option<String>,
 }
 
 /// Portable bundle for wrapping a third-party CLI agent (`foxctl wrap`).
@@ -258,6 +274,9 @@ mod tests {
             inject_prefix: None,
             env_var: Some("ANTHROPIC_API_KEY".into()),
             airlock_inspect: true,
+            attest: false,
+            enforce_etiquette: false,
+            rate_per_minute: None,
         }
     }
 
