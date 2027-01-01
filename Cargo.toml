@@ -4,6 +4,7 @@ members = [
     "fox-core",
     "fox-agentd",
     "fox-gate",
+    "fox-gate-edge",
     "fox-ui/src-tauri",
 ]
 default-members = [
