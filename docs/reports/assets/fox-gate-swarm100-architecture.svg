@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 560" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6b7f"/>
+    </marker>
+    <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#e06a1b"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#d64541"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1180" height="560" fill="#fdfcf9"/>
+
+  <!-- Title -->
+  <text x="590" y="34" text-anchor="middle" font-size="19" font-weight="bold" fill="#22303f">100-Agent Swarm Through fox-gate — Request Path</text>
+  <text x="590" y="56" text-anchor="middle" font-size="12" fill="#5b6b7f">Every tool-use node transits: sandbox → mediation proxy (policy + attestation) → fox-gate edge (verified) → upstream</text>
+
+  <!-- Step boxes -->
+  <!-- 1 swarm -->
+  <rect x="20" y="120" width="180" height="120" rx="12" fill="#fff4ea" stroke="#e06a1b" stroke-width="2"/>
+  <text x="110" y="146" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">1 · 100-agent swarm</text>
+  <text x="110" y="168" text-anchor="middle" font-size="11" fill="#5b6b7f">lead + reporter: LLM</text>
+  <text x="110" y="186" text-anchor="middle" font-size="11" fill="#5b6b7f">98 tool-use nodes: curl</text>
+  <text x="110" y="204" text-anchor="middle" font-size="11" fill="#5b6b7f">via $HTTPS_PROXY +</text>
+  <text x="110" y="222" text-anchor="middle" font-size="11" fill="#5b6b7f">ephemeral bearer token</text>
+
+  <!-- 2 sandbox -->
+  <rect x="240" y="120" width="170" height="120" rx="12" fill="#eef3f8" stroke="#5b6b7f" stroke-width="1.6"/>
+  <text x="325" y="146" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">2 · macOS sandbox</text>
+  <text x="325" y="168" text-anchor="middle" font-size="11" fill="#5b6b7f">deny network-outbound</text>
+  <text x="325" y="186" text-anchor="middle" font-size="11" fill="#5b6b7f">except loopback proxy</text>
+  <text x="325" y="204" text-anchor="middle" font-size="11" fill="#5b6b7f">writes confined ·</text>
+  <text x="325" y="222" text-anchor="middle" font-size="11" fill="#5b6b7f">Prompt Airlock on output</text>
+
+  <!-- 3 egress proxy -->
+  <rect x="450" y="104" width="230" height="152" rx="12" fill="#fff4ea" stroke="#e06a1b" stroke-width="2.4"/>
+  <text x="565" y="130" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">3 · Egress proxy (agentd)</text>
+  <text x="565" y="152" text-anchor="middle" font-size="11" fill="#5b6b7f">policy gate: default DENY</text>
+  <text x="565" y="170" text-anchor="middle" font-size="11" fill="#5b6b7f">host · method · path rules</text>
+  <text x="565" y="188" text-anchor="middle" font-size="11" fill="#5b6b7f">airlock inspect · etiquette · rate cap</text>
+  <text x="565" y="210" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#b3500a">signs X-Fox-Agent-Attestation</text>
+  <text x="565" y="228" text-anchor="middle" font-size="11" fill="#5b6b7f">Ed25519 · host-bound · 60 s TTL</text>
+  <text x="565" y="246" text-anchor="middle" font-size="11" fill="#5b6b7f">SPIFFE identity · receipt ref</text>
+
+  <!-- 4 fox-gate edge -->
+  <rect x="720" y="104" width="220" height="152" rx="12" fill="#eaf6ec" stroke="#3d8b4f" stroke-width="2.4"/>
+  <text x="830" y="130" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">4 · fox-gate edge :8080</text>
+  <text x="830" y="152" text-anchor="middle" font-size="11" fill="#5b6b7f">verify signature + expiry</text>
+  <text x="830" y="170" text-anchor="middle" font-size="11" fill="#5b6b7f">+ host binding (anti-replay)</text>
+  <text x="830" y="192" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#2e7d46">VERIFIED_AGENT ✓ forward</text>
+  <text x="830" y="212" text-anchor="middle" font-size="11" fill="#5b6b7f">browser posture → HUMAN</text>
+  <text x="830" y="232" text-anchor="middle" font-size="11" fill="#b03a36">unattested automation → 403</text>
+  <text x="830" y="250" text-anchor="middle" font-size="11" fill="#5b6b7f">score ≥ 60 blocks (threshold)</text>
+
+  <!-- 5 upstream -->
+  <rect x="980" y="120" width="180" height="120" rx="12" fill="#eef3f8" stroke="#5b6b7f" stroke-width="1.6"/>
+  <text x="1070" y="146" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">5 · Docs upstream :8081</text>
+  <text x="1070" y="168" text-anchor="middle" font-size="11" fill="#5b6b7f">static origin (docs/)</text>
+  <text x="1070" y="186" text-anchor="middle" font-size="11" fill="#5b6b7f">sees attestation header</text>
+  <text x="1070" y="204" text-anchor="middle" font-size="11" fill="#5b6b7f">returns file content</text>
+  <text x="1070" y="222" text-anchor="middle" font-size="11" fill="#5b6b7f">to the requesting node</text>
+
+  <!-- arrows 1-2-3-4-5 -->
+  <line x1="200" y1="180" x2="236" y2="180" stroke="#5b6b7f" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="410" y1="180" x2="446" y2="180" stroke="#5b6b7f" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="680" y1="180" x2="716" y2="180" stroke="#e06a1b" stroke-width="2.4" marker-end="url(#arrO)"/>
+  <line x1="940" y1="180" x2="976" y2="180" stroke="#5b6b7f" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- labels on orange arrow -->
+  <text x="698" y="168" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#b3500a">attested</text>
+  <text x="698" y="198" text-anchor="middle" font-size="10.5" fill="#b3500a">request</text>
+
+  <!-- External arrows into edge -->
+  <rect x="720" y="300" width="220" height="56" rx="10" fill="#ffffff" stroke="#8fa3b8" stroke-width="1.4"/>
+  <text x="830" y="324" text-anchor="middle" font-size="12" font-weight="600" fill="#22303f">Real browser</text>
+  <text x="830" y="342" text-anchor="middle" font-size="11" fill="#5b6b7f">→ HUMAN · counted</text>
+  <line x1="830" y1="300" x2="830" y2="260" stroke="#3d8b4f" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <rect x="980" y="300" width="180" height="56" rx="10" fill="#ffffff" stroke="#d64541" stroke-width="1.4"/>
+  <text x="1070" y="324" text-anchor="middle" font-size="12" font-weight="600" fill="#22303f">Unattested bot</text>
+  <text x="1070" y="342" text-anchor="middle" font-size="11" fill="#5b6b7f">curl / headless → 403</text>
+  <path d="M 1020 300 L 900 262" fill="none" stroke="#d64541" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrR)"/>
+
+  <!-- telemetry feedback -->
+  <rect x="450" y="400" width="230" height="92" rx="12" fill="#f3eefc" stroke="#7a68b8" stroke-width="1.8"/>
+  <text x="565" y="426" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">agentd telemetry ingest</text>
+  <text x="565" y="448" text-anchor="middle" font-size="11" fill="#5b6b7f">POST /api/gate/telemetry</text>
+  <text x="565" y="466" text-anchor="middle" font-size="11" fill="#5b6b7f">150-event ring · /sse/gate stream</text>
+  <text x="565" y="484" text-anchor="middle" font-size="11" fill="#5b6b7f">ledger-linked receipts</text>
+
+  <rect x="720" y="400" width="220" height="92" rx="12" fill="#f3eefc" stroke="#7a68b8" stroke-width="1.8"/>
+  <text x="830" y="426" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">Den · Fox Gate panel</text>
+  <text x="830" y="448" text-anchor="middle" font-size="11" fill="#5b6b7f">Human / Attested / Bot counts</text>
+  <text x="830" y="466" text-anchor="middle" font-size="11" fill="#5b6b7f">live rows: host · path · class</text>
+  <text x="830" y="484" text-anchor="middle" font-size="11" fill="#5b6b7f">this run: +98 VERIFIED_AGENT</text>
+
+  <path d="M 830 356 L 830 396" fill="none" stroke="#7a68b8" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="842" y="380" font-size="11" fill="#7a68b8">every decision</text>
+  <line x1="680" y1="446" x2="716" y2="446" stroke="#7a68b8" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <!-- HIC side box -->
+  <rect x="20" y="300" width="390" height="192" rx="12" fill="#fff8ec" stroke="#e0a11b" stroke-width="1.8"/>
+  <text x="215" y="328" text-anchor="middle" font-size="13" font-weight="bold" fill="#22303f">Human-in-Control (operator plane)</text>
+  <text x="36" y="352" font-size="11.5" fill="#5b6b7f">• Operator launches + monitors the run (bounded_autonomy, status bar)</text>
+  <text x="36" y="374" font-size="11.5" fill="#5b6b7f">• Signed approvals required for gated actions (Touch ID / WebAuthn)</text>
+  <text x="36" y="396" font-size="11.5" fill="#5b6b7f">• Signed Freeze override = attested gravity kill, ledger-linked</text>
+  <text x="36" y="418" font-size="11.5" fill="#5b6b7f">• This run: 0 pending approvals, freeze armed but unused</text>
+  <text x="36" y="440" font-size="11.5" fill="#5b6b7f">• Policy gates tried first: formal validator (trigger reachability),</text>
+  <text x="36" y="462" font-size="11.5" fill="#5b6b7f">  egress default-deny rules, loop detector, circuit breakers</text>
+  <text x="215" y="482" text-anchor="middle" font-size="10.5" fill="#8a94a6">machines gate machines · humans gate authority</text>
+</svg>
