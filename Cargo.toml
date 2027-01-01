@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "fox-core",
     "fox-agentd",
+    "fox-gate",
     "fox-ui/src-tauri",
 ]
 default-members = [
