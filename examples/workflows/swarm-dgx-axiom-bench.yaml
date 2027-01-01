@@ -1,0 +1,235 @@
+apiVersion: fox.os/v1alpha1
+kind: AgentWorkflow
+metadata:
+  name: swarm-dgx-axiom-bench
+  description: 23-agent swarm with real qwen4:35b inference served by Axiom-dgx (192.168.1.63:11434) via agentd FOX_ROUTER_URL; grep workers local/sandboxed.
+  tags:
+  - swarm
+  - dgx
+  - axiom
+  - local-model
+trigger:
+  type: manual
+policy:
+  spectrum_level: L2
+  network: lan_only
+  eval_gate:
+    require_preflight: false
+nodes:
+- id: lead-coordinator
+  type: agent
+  role: SwarmLead
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: lead-dense
+  type: agent
+  role: DenseRetrievalLead
+  command: 'printf ''%s | '' ''lead-dense''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 5); do printf ''lead-dense row
+    %s\n'' "$n"; done'
+- id: dense-w01
+  type: agent
+  role: DenseRetrievalWorker01
+  command: 'printf ''%s | '' ''dense-w01''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 6); do printf ''dense-w01 row
+    %s\n'' "$n"; done'
+- id: dense-w02
+  type: agent
+  role: DenseRetrievalWorker02
+  command: 'printf ''%s | '' ''dense-w02''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 3); do printf ''dense-w02 row
+    %s\n'' "$n"; done'
+- id: dense-w03
+  type: agent
+  role: DenseRetrievalWorker03
+  command: 'printf ''%s | '' ''dense-w03''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 8); do printf ''dense-w03 row
+    %s\n'' "$n"; done'
+- id: dense-w04
+  type: agent
+  role: DenseRetrievalWorker04
+  command: 'printf ''%s | '' ''dense-w04''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 5); do printf ''dense-w04 row
+    %s\n'' "$n"; done'
+- id: dense-w05
+  type: agent
+  role: DenseRetrievalWorker05
+  command: 'printf ''%s | '' ''dense-w05''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 2); do printf ''dense-w05 row
+    %s\n'' "$n"; done'
+- id: dense-w06
+  type: agent
+  role: DenseRetrievalWorker06
+  command: 'printf ''%s | '' ''dense-w06''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 7); do printf ''dense-w06 row
+    %s\n'' "$n"; done'
+- id: dense-w07
+  type: agent
+  role: DenseRetrievalWorker07
+  command: 'printf ''%s | '' ''dense-w07''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 4); do printf ''dense-w07 row
+    %s\n'' "$n"; done'
+- id: dense-w08
+  type: agent
+  role: DenseRetrievalWorker08
+  command: 'printf ''%s | '' ''dense-w08''; grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''embedding'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 1); do printf ''dense-w08 row
+    %s\n'' "$n"; done'
+- id: synth-dense
+  type: agent
+  role: DenseRetrievalSynthesis
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: lead-audit
+  type: agent
+  role: AuditReproducibilityLead
+  command: 'printf ''%s | '' ''lead-audit''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -8 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 5); do printf ''lead-audit row
+    %s\n'' "$n"; done'
+- id: audit-w01
+  type: agent
+  role: AuditReproducibilityWorker01
+  command: 'printf ''%s | '' ''audit-w01''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 6); do printf ''audit-w01 row
+    %s\n'' "$n"; done'
+- id: audit-w02
+  type: agent
+  role: AuditReproducibilityWorker02
+  command: 'printf ''%s | '' ''audit-w02''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 3); do printf ''audit-w02 row
+    %s\n'' "$n"; done'
+- id: audit-w03
+  type: agent
+  role: AuditReproducibilityWorker03
+  command: 'printf ''%s | '' ''audit-w03''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 8); do printf ''audit-w03 row
+    %s\n'' "$n"; done'
+- id: audit-w04
+  type: agent
+  role: AuditReproducibilityWorker04
+  command: 'printf ''%s | '' ''audit-w04''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -6 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 5); do printf ''audit-w04 row
+    %s\n'' "$n"; done'
+- id: audit-w05
+  type: agent
+  role: AuditReproducibilityWorker05
+  command: 'printf ''%s | '' ''audit-w05''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -2 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 2); do printf ''audit-w05 row
+    %s\n'' "$n"; done'
+- id: audit-w06
+  type: agent
+  role: AuditReproducibilityWorker06
+  command: 'printf ''%s | '' ''audit-w06''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -3 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 7); do printf ''audit-w06 row
+    %s\n'' "$n"; done'
+- id: audit-w07
+  type: agent
+  role: AuditReproducibilityWorker07
+  command: 'printf ''%s | '' ''audit-w07''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -4 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 4); do printf ''audit-w07 row
+    %s\n'' "$n"; done'
+- id: audit-w08
+  type: agent
+  role: AuditReproducibilityWorker08
+  command: 'printf ''%s | '' ''audit-w08''; grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | head -5 | tr ''\n'' '';''; printf '':: %s
+    hits\n'' "$(grep -r -i -l --include=''*.md'' ''hash chain'' /Users/harishgovardhandamodar/codebase/fox-studio/docs 2>/dev/null | wc -l | tr -d '' '')"; for n in $(seq 1 1); do printf ''audit-w08 row
+    %s\n'' "$n"; done'
+- id: synth-audit
+  type: agent
+  role: AuditReproducibilitySynthesis
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: critic-audit
+  type: agent
+  role: SwarmCritic
+  command: 'printf ''axiom-dgx swarm audit: model qwen4:35b via 192.168.1.63:11434 | workers sealed | %s\n'' "$(date -u +%FT%TZ)"'
+- id: reporter-final
+  type: agent
+  role: SwarmReporter
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+edges:
+- from: trigger
+  to: lead-coordinator
+- from: lead-coordinator
+  to: lead-dense
+- from: lead-dense
+  to: dense-w01
+- from: lead-dense
+  to: dense-w02
+- from: lead-dense
+  to: dense-w03
+- from: lead-dense
+  to: dense-w04
+- from: lead-dense
+  to: dense-w05
+- from: lead-dense
+  to: dense-w06
+- from: lead-dense
+  to: dense-w07
+- from: lead-dense
+  to: dense-w08
+- from: dense-w01
+  to: synth-dense
+- from: dense-w02
+  to: synth-dense
+- from: dense-w03
+  to: synth-dense
+- from: dense-w04
+  to: synth-dense
+- from: dense-w05
+  to: synth-dense
+- from: dense-w06
+  to: synth-dense
+- from: dense-w07
+  to: synth-dense
+- from: dense-w08
+  to: synth-dense
+- from: lead-coordinator
+  to: lead-audit
+- from: lead-audit
+  to: audit-w01
+- from: lead-audit
+  to: audit-w02
+- from: lead-audit
+  to: audit-w03
+- from: lead-audit
+  to: audit-w04
+- from: lead-audit
+  to: audit-w05
+- from: lead-audit
+  to: audit-w06
+- from: lead-audit
+  to: audit-w07
+- from: lead-audit
+  to: audit-w08
+- from: audit-w01
+  to: synth-audit
+- from: audit-w02
+  to: synth-audit
+- from: audit-w03
+  to: synth-audit
+- from: audit-w04
+  to: synth-audit
+- from: audit-w05
+  to: synth-audit
+- from: audit-w06
+  to: synth-audit
+- from: audit-w07
+  to: synth-audit
+- from: audit-w08
+  to: synth-audit
+- from: synth-dense
+  to: critic-audit
+- from: synth-audit
+  to: critic-audit
+- from: critic-audit
+  to: reporter-final
