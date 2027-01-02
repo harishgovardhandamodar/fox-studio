@@ -1,0 +1,18 @@
+/* Report figure sizing: diagrams must render at full text width.
+   Without this, tall/wide PNGs shrink to ~40% width in print/PDF. */
+figure {
+  width: 100%;
+  margin: 1em 0;
+}
+figure img,
+body > img,
+img {
+  width: 100% !important;
+  height: auto !important;
+  display: block;
+}
+figcaption {
+  font-size: 0.85em;
+  color: #555;
+  margin-top: 0.4em;
+}
