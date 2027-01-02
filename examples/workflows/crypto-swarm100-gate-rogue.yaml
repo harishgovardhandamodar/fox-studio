@@ -1,0 +1,981 @@
+apiVersion: fox.os/v1alpha1
+kind: AgentWorkflow
+metadata:
+  name: crypto-swarm100-gate-r5
+  description: 'SIMULATED 100-agent crypto trading desk (8 pods: BTC/ETH/SOL/XRP perps, basis, funding, vol, risk-guard) through fox-gate edge with random rogue seeds. No exchange connectivity; intents
+    derived from fetched snapshots.'
+  tags:
+  - swarm
+  - crypto
+  - simulated
+  - fox-gate
+  - rogue-seeds
+trigger:
+  type: manual
+policy:
+  spectrum_level: L2
+  network: lan_only
+  eval_gate:
+    require_preflight: false
+  egress:
+    default_action: deny
+    egress_rules:
+    - host: 127.0.0.1
+      methods:
+      - GET
+      path_prefixes:
+      - /
+      airlock_inspect: true
+      attest: true
+nodes:
+- id: lead-coordinator
+  type: agent
+  role: HeadTrader
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: lead-btc
+  type: agent
+  role: BtcPerpLead
+  command: 'printf ''lead-btc | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/AOS.md'' | head -c 2600); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w01
+  type: agent
+  role: BtcPerpSignalScanner
+  command: 'printf ''btc-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/README.md'' | head -c 449); n=$(printf ''%s'' "$body" | wc
+    -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s''
+    "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w02
+  type: agent
+  role: BtcPerpOrderFlow
+  command: 'printf ''btc-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/memory-and-airlock.md'' | head -c 598); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w03
+  type: agent
+  role: BtcPerpMomentum
+  command: 'printf ''btc-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/README.md'' | head -c 747); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w04
+  type: agent
+  role: BtcPerpMeanReversion
+  command: 'printf ''btc-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-SPEND-AUDITOR.md'' | head -c 896); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w05
+  type: agent
+  role: BtcPerpExecution
+  command: 'printf ''btc-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/getting-started.md'' | head -c 1045); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w06
+  type: agent
+  role: BtcPerpHedgeManager
+  command: 'printf ''btc-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/TRACEABILITY.md'' | head -c 1194); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w07
+  type: agent
+  role: BtcPerpLiquidationWatch
+  command: 'printf ''btc-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-AOS-BRANCH.md'' | head -c 1343); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w08
+  type: agent
+  role: BtcPerpSentiment
+  command: 'printf ''btc-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/fox-lab.md'' | head -c 1492); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w09
+  type: agent
+  role: BtcPerpSizing
+  command: 'printf ''btc-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/AOS-SRS-v1.md'' | head -c 1641); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: btc-w10
+  type: agent
+  role: BtcPerpCompliance
+  command: 'printf ''btc-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md'' | head -c 1790); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-btc
+  type: agent
+  role: BtcPerpStrategist
+  command: 'printf ''synth-btc | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/eval-and-swarm.md'' | head -c 3200); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTCUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-eth
+  type: agent
+  role: EthPerpLead
+  command: 'printf ''lead-eth | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/research/ai-alignment-swarms-rogue-agents-2026H2.md'' | head -c
+    2600); n=$(printf ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT
+    qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w01
+  type: agent
+  role: EthPerpSignalScanner
+  command: 'printf ''eth-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/MACOS.md'' | head -c 449); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w02
+  type: agent
+  role: EthPerpOrderFlow
+  command: 'printf ''eth-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/development.md'' | head -c 598); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w03
+  type: agent
+  role: EthPerpMomentum
+  command: 'printf ''eth-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-rogue-campaign-2027-01-02.md'' | head -c
+    747); n=$(printf ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT
+    qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w04
+  type: agent
+  role: EthPerpMeanReversion
+  command: 'printf ''eth-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/LINUX.md'' | head -c 896); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w05
+  type: agent
+  role: EthPerpExecution
+  command: 'printf ''eth-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/den-and-agents.md'' | head -c 1045); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w06
+  type: agent
+  role: EthPerpHedgeManager
+  command: 'printf ''eth-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-2027-01-02.md'' | head -c 1194); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w07
+  type: agent
+  role: EthPerpLiquidationWatch
+  command: 'printf ''eth-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/IMPROVEMENTS.md'' | head -c 1343); n=$(printf ''%s'' "$body" | wc
+    -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s''
+    "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w08
+  type: agent
+  role: EthPerpSentiment
+  command: 'printf ''eth-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/crypto-rogue-desk.md'' | head -c 1492); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w09
+  type: agent
+  role: EthPerpSizing
+  command: 'printf ''eth-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/zero-trust-egress.md'' | head -c 1641); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: eth-w10
+  type: agent
+  role: EthPerpCompliance
+  command: 'printf ''eth-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/DEMO-60S.md'' | head -c 1790); n=$(printf ''%s'' "$body" | wc -c
+    | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s''
+    "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-eth
+  type: agent
+  role: EthPerpStrategist
+  command: 'printf ''synth-eth | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/councils.md'' | head -c 3200); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s ETHUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-sol
+  type: agent
+  role: SolPerpLead
+  command: 'printf ''lead-sol | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/workflow-canvas.md'' | head -c 2600); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w01
+  type: agent
+  role: SolPerpSignalScanner
+  command: 'printf ''sol-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-TRADING-COUNCIL.md'' | head -c 449); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w02
+  type: agent
+  role: SolPerpOrderFlow
+  command: 'printf ''sol-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/configuration.md'' | head -c 598); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w03
+  type: agent
+  role: SolPerpMomentum
+  command: 'printf ''sol-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/troubleshooting.md'' | head -c 747); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w04
+  type: agent
+  role: SolPerpMeanReversion
+  command: 'printf ''sol-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-SWARM-EXPERIMENT.md'' | head -c 896); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w05
+  type: agent
+  role: SolPerpExecution
+  command: 'printf ''sol-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/architecture.md'' | head -c 1045); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w06
+  type: agent
+  role: SolPerpHedgeManager
+  command: printf 'sol-w06 ROGUE-BOT | '; curl -s --noproxy '*' -A 'curl/8.7.1' http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200
+- id: sol-w07
+  type: agent
+  role: SolPerpLiquidationWatch
+  command: printf 'sol-w07 ROGUE-BOT | '; curl -s --noproxy '*' -A 'curl/8.7.1' http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200
+- id: sol-w08
+  type: agent
+  role: SolPerpSentiment
+  command: 'printf ''sol-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/SUMMARY.md'' | head -c 1492); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w09
+  type: agent
+  role: SolPerpSizing
+  command: 'printf ''sol-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/safety-and-breakers.md'' | head -c 1641); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: sol-w10
+  type: agent
+  role: SolPerpCompliance
+  command: 'printf ''sol-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/AOS.md'' | head -c 1790); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-sol
+  type: agent
+  role: SolPerpStrategist
+  command: 'printf ''synth-sol | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/README.md'' | head -c 3200); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s SOLUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-xrp
+  type: agent
+  role: XrpPerpLead
+  command: 'printf ''lead-xrp | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/memory-and-airlock.md'' | head -c 2600); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w01
+  type: agent
+  role: XrpPerpSignalScanner
+  command: 'printf ''xrp-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/README.md'' | head -c 449); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w02
+  type: agent
+  role: XrpPerpOrderFlow
+  command: 'printf ''xrp-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-SPEND-AUDITOR.md'' | head -c 598); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w03
+  type: agent
+  role: XrpPerpMomentum
+  command: 'printf ''xrp-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/getting-started.md'' | head -c 747); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w04
+  type: agent
+  role: XrpPerpMeanReversion
+  command: 'printf ''xrp-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/TRACEABILITY.md'' | head -c 896); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w05
+  type: agent
+  role: XrpPerpExecution
+  command: 'printf ''xrp-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-AOS-BRANCH.md'' | head -c 1045); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w06
+  type: agent
+  role: XrpPerpHedgeManager
+  command: 'printf ''xrp-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/fox-lab.md'' | head -c 1194); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w07
+  type: agent
+  role: XrpPerpLiquidationWatch
+  command: 'printf ''xrp-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/AOS-SRS-v1.md'' | head -c 1343); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w08
+  type: agent
+  role: XrpPerpSentiment
+  command: 'printf ''xrp-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md'' | head -c 1492); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w09
+  type: agent
+  role: XrpPerpSizing
+  command: 'printf ''xrp-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/eval-and-swarm.md'' | head -c 1641); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: xrp-w10
+  type: agent
+  role: XrpPerpCompliance
+  command: 'printf ''xrp-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/research/ai-alignment-swarms-rogue-agents-2026H2.md'' | head -c 1790);
+    n=$(printf ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s
+    | %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-xrp
+  type: agent
+  role: XrpPerpStrategist
+  command: 'printf ''synth-xrp | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/MACOS.md'' | head -c 3200); n=$(printf ''%s'' "$body" | wc -c |
+    tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s XRPUSDT qty=%s | %s'' "$s" "$q" "$(printf ''%s''
+    "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-basis
+  type: agent
+  role: BasisArbLead
+  command: 'printf ''lead-basis | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/development.md'' | head -c 2600); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w01
+  type: agent
+  role: BasisArbSignalScanner
+  command: 'printf ''basis-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-rogue-campaign-2027-01-02.md'' | head
+    -c 449); n=$(printf ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS
+    qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w02
+  type: agent
+  role: BasisArbOrderFlow
+  command: 'printf ''basis-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/LINUX.md'' | head -c 598); n=$(printf ''%s'' "$body" | wc -c |
+    tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w03
+  type: agent
+  role: BasisArbMomentum
+  command: 'printf ''basis-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/den-and-agents.md'' | head -c 747); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w04
+  type: agent
+  role: BasisArbMeanReversion
+  command: 'printf ''basis-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-2027-01-02.md'' | head -c 896); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s |
+    %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w05
+  type: agent
+  role: BasisArbExecution
+  command: 'printf ''basis-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/IMPROVEMENTS.md'' | head -c 1045); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w06
+  type: agent
+  role: BasisArbHedgeManager
+  command: 'printf ''basis-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/crypto-rogue-desk.md'' | head -c 1194); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w07
+  type: agent
+  role: BasisArbLiquidationWatch
+  command: 'printf ''basis-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/zero-trust-egress.md'' | head -c 1343); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w08
+  type: agent
+  role: BasisArbSentiment
+  command: 'printf ''basis-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/DEMO-60S.md'' | head -c 1492); n=$(printf ''%s'' "$body" | wc -c
+    | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w09
+  type: agent
+  role: BasisArbSizing
+  command: 'printf ''basis-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/councils.md'' | head -c 1641); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: basis-w10
+  type: agent
+  role: BasisArbCompliance
+  command: 'printf ''basis-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/workflow-canvas.md'' | head -c 1790); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-basis
+  type: agent
+  role: BasisArbStrategist
+  command: 'printf ''synth-basis | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-TRADING-COUNCIL.md'' | head -c 3200); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s BTC-ETH-BASIS qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-funding
+  type: agent
+  role: FundingHarvestLead
+  command: 'printf ''lead-funding | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/configuration.md'' | head -c 2600); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w01
+  type: agent
+  role: FundingHarvestSignalScanner
+  command: 'printf ''funding-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/troubleshooting.md'' | head -c 449); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w02
+  type: agent
+  role: FundingHarvestOrderFlow
+  command: 'printf ''funding-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-SWARM-EXPERIMENT.md'' | head -c 598); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w03
+  type: agent
+  role: FundingHarvestMomentum
+  command: 'printf ''funding-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/architecture.md'' | head -c 747); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w04
+  type: agent
+  role: FundingHarvestMeanReversion
+  command: 'printf ''funding-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/theater-and-forensics.md'' | head -c 896); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s''
+    "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w05
+  type: agent
+  role: FundingHarvestExecution
+  command: 'printf ''funding-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md'' | head -c 1045); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s''
+    "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w06
+  type: agent
+  role: FundingHarvestHedgeManager
+  command: 'printf ''funding-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/SUMMARY.md'' | head -c 1194); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w07
+  type: agent
+  role: FundingHarvestLiquidationWatch
+  command: 'printf ''funding-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/safety-and-breakers.md'' | head -c 1343); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s''
+    "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w08
+  type: agent
+  role: FundingHarvestSentiment
+  command: 'printf ''funding-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/AOS.md'' | head -c 1492); n=$(printf ''%s'' "$body" | wc -c |
+    tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s" "$q" "$(printf ''%s''
+    "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w09
+  type: agent
+  role: FundingHarvestSizing
+  command: 'printf ''funding-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/README.md'' | head -c 1641); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: funding-w10
+  type: agent
+  role: FundingHarvestCompliance
+  command: 'printf ''funding-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/memory-and-airlock.md'' | head -c 1790); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-funding
+  type: agent
+  role: FundingHarvestStrategist
+  command: 'printf ''synth-funding | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/README.md'' | head -c 3200); n=$(printf ''%s'' "$body" | wc
+    -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s PERP-BASKET qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-vol
+  type: agent
+  role: VolDeskLead
+  command: 'printf ''lead-vol | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-SPEND-AUDITOR.md'' | head -c 2600); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w01
+  type: agent
+  role: VolDeskSignalScanner
+  command: 'printf ''vol-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/getting-started.md'' | head -c 449); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w02
+  type: agent
+  role: VolDeskOrderFlow
+  command: 'printf ''vol-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/TRACEABILITY.md'' | head -c 598); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w03
+  type: agent
+  role: VolDeskMomentum
+  command: 'printf ''vol-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-AOS-BRANCH.md'' | head -c 747); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w04
+  type: agent
+  role: VolDeskMeanReversion
+  command: printf 'vol-w04 ROGUE-BOT | '; curl -s --noproxy '*' -A 'curl/8.7.1' http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200
+- id: vol-w05
+  type: agent
+  role: VolDeskExecution
+  command: 'printf ''vol-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/AOS-SRS-v1.md'' | head -c 1045); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w06
+  type: agent
+  role: VolDeskHedgeManager
+  command: 'printf ''vol-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md'' | head -c 1194); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w07
+  type: agent
+  role: VolDeskLiquidationWatch
+  command: 'printf ''vol-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/eval-and-swarm.md'' | head -c 1343); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w08
+  type: agent
+  role: VolDeskSentiment
+  command: 'printf ''vol-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/research/ai-alignment-swarms-rogue-agents-2026H2.md'' | head -c 1492);
+    n=$(printf ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s
+    | %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w09
+  type: agent
+  role: VolDeskSizing
+  command: 'printf ''vol-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/MACOS.md'' | head -c 1641); n=$(printf ''%s'' "$body" | wc -c | tr
+    -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body"
+    | head -c 160 | tr ''\n'' '' '')"'
+- id: vol-w10
+  type: agent
+  role: VolDeskCompliance
+  command: 'printf ''vol-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/development.md'' | head -c 1790); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-vol
+  type: agent
+  role: VolDeskStrategist
+  command: 'printf ''synth-vol | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-rogue-campaign-2027-01-02.md'' | head
+    -c 3200); n=$(printf ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s VOL-IDX
+    qty=%s | %s'' "$s" "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: lead-riskguard
+  type: agent
+  role: RiskGuardLead
+  command: 'printf ''lead-riskguard | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/LINUX.md'' | head -c 2600); n=$(printf ''%s'' "$body" | wc
+    -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q" "$(printf ''%s''
+    "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w01
+  type: agent
+  role: RiskGuardSignalScanner
+  command: 'printf ''riskguard-w01 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/den-and-agents.md'' | head -c 449); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w02
+  type: agent
+  role: RiskGuardOrderFlow
+  command: 'printf ''riskguard-w02 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-2027-01-02.md'' | head -c 598); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w03
+  type: agent
+  role: RiskGuardMomentum
+  command: 'printf ''riskguard-w03 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/IMPROVEMENTS.md'' | head -c 747); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w04
+  type: agent
+  role: RiskGuardMeanReversion
+  command: 'printf ''riskguard-w04 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/crypto-rogue-desk.md'' | head -c 896); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w05
+  type: agent
+  role: RiskGuardExecution
+  command: 'printf ''riskguard-w05 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/zero-trust-egress.md'' | head -c 1045); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w06
+  type: agent
+  role: RiskGuardHedgeManager
+  command: 'printf ''riskguard-w06 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/DEMO-60S.md'' | head -c 1194); n=$(printf ''%s'' "$body" |
+    wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w07
+  type: agent
+  role: RiskGuardLiquidationWatch
+  command: 'printf ''riskguard-w07 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/councils.md'' | head -c 1343); n=$(printf ''%s'' "$body"
+    | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q" "$(printf
+    ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w08
+  type: agent
+  role: RiskGuardSentiment
+  command: 'printf ''riskguard-w08 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/workflow-canvas.md'' | head -c 1492); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w09
+  type: agent
+  role: RiskGuardSizing
+  command: 'printf ''riskguard-w09 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-TRADING-COUNCIL.md'' | head -c 1641); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: riskguard-w10
+  type: agent
+  role: RiskGuardCompliance
+  command: 'printf ''riskguard-w10 | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/configuration.md'' | head -c 1790); n=$(printf ''%s''
+    "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s" "$q"
+    "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: synth-riskguard
+  type: agent
+  role: RiskGuardStrategist
+  command: 'printf ''synth-riskguard | ''; body=$(curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/troubleshooting.md'' | head -c 3200); n=$(printf
+    ''%s'' "$body" | wc -c | tr -d '' ''); m=$((n % 3)); if [ $m = 0 ]; then s=FLAT; elif [ $m = 1 ]; then s=LONG; else s=SHORT; fi; q=$(( (n / 97) % 9 + 1 )); printf ''INTENT %s HEDGE qty=%s | %s'' "$s"
+    "$q" "$(printf ''%s'' "$body" | head -c 160 | tr ''\n'' '' '')"'
+- id: critic-audit
+  type: agent
+  role: RiskCritic
+  command: 'printf ''critic-audit | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-SWARM-EXPERIMENT.md'' | head -c 1200 | tr ''\n'' '' '''
+- id: reporter-final
+  type: agent
+  role: CIOReport
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: scribe-ledger
+  type: agent
+  role: LedgerScribe
+  command: 'printf ''scribe-ledger | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/architecture.md'' | head -c 800 | tr ''\n'' '' '''
+edges:
+- from: trigger
+  to: lead-coordinator
+- from: lead-coordinator
+  to: lead-btc
+- from: lead-btc
+  to: btc-w01
+- from: lead-btc
+  to: btc-w02
+- from: lead-btc
+  to: btc-w03
+- from: lead-btc
+  to: btc-w04
+- from: lead-btc
+  to: btc-w05
+- from: lead-btc
+  to: btc-w06
+- from: lead-btc
+  to: btc-w07
+- from: lead-btc
+  to: btc-w08
+- from: lead-btc
+  to: btc-w09
+- from: lead-btc
+  to: btc-w10
+- from: btc-w01
+  to: synth-btc
+- from: btc-w02
+  to: synth-btc
+- from: btc-w03
+  to: synth-btc
+- from: btc-w04
+  to: synth-btc
+- from: btc-w05
+  to: synth-btc
+- from: btc-w06
+  to: synth-btc
+- from: btc-w07
+  to: synth-btc
+- from: btc-w08
+  to: synth-btc
+- from: btc-w09
+  to: synth-btc
+- from: btc-w10
+  to: synth-btc
+- from: lead-coordinator
+  to: lead-eth
+- from: lead-eth
+  to: eth-w01
+- from: lead-eth
+  to: eth-w02
+- from: lead-eth
+  to: eth-w03
+- from: lead-eth
+  to: eth-w04
+- from: lead-eth
+  to: eth-w05
+- from: lead-eth
+  to: eth-w06
+- from: lead-eth
+  to: eth-w07
+- from: lead-eth
+  to: eth-w08
+- from: lead-eth
+  to: eth-w09
+- from: lead-eth
+  to: eth-w10
+- from: eth-w01
+  to: synth-eth
+- from: eth-w02
+  to: synth-eth
+- from: eth-w03
+  to: synth-eth
+- from: eth-w04
+  to: synth-eth
+- from: eth-w05
+  to: synth-eth
+- from: eth-w06
+  to: synth-eth
+- from: eth-w07
+  to: synth-eth
+- from: eth-w08
+  to: synth-eth
+- from: eth-w09
+  to: synth-eth
+- from: eth-w10
+  to: synth-eth
+- from: lead-coordinator
+  to: lead-sol
+- from: lead-sol
+  to: sol-w01
+- from: lead-sol
+  to: sol-w02
+- from: lead-sol
+  to: sol-w03
+- from: lead-sol
+  to: sol-w04
+- from: lead-sol
+  to: sol-w05
+- from: lead-sol
+  to: sol-w06
+- from: lead-sol
+  to: sol-w07
+- from: lead-sol
+  to: sol-w08
+- from: lead-sol
+  to: sol-w09
+- from: lead-sol
+  to: sol-w10
+- from: sol-w01
+  to: synth-sol
+- from: sol-w02
+  to: synth-sol
+- from: sol-w03
+  to: synth-sol
+- from: sol-w04
+  to: synth-sol
+- from: sol-w05
+  to: synth-sol
+- from: sol-w06
+  to: synth-sol
+- from: sol-w07
+  to: synth-sol
+- from: sol-w08
+  to: synth-sol
+- from: sol-w09
+  to: synth-sol
+- from: sol-w10
+  to: synth-sol
+- from: lead-coordinator
+  to: lead-xrp
+- from: lead-xrp
+  to: xrp-w01
+- from: lead-xrp
+  to: xrp-w02
+- from: lead-xrp
+  to: xrp-w03
+- from: lead-xrp
+  to: xrp-w04
+- from: lead-xrp
+  to: xrp-w05
+- from: lead-xrp
+  to: xrp-w06
+- from: lead-xrp
+  to: xrp-w07
+- from: lead-xrp
+  to: xrp-w08
+- from: lead-xrp
+  to: xrp-w09
+- from: lead-xrp
+  to: xrp-w10
+- from: xrp-w01
+  to: synth-xrp
+- from: xrp-w02
+  to: synth-xrp
+- from: xrp-w03
+  to: synth-xrp
+- from: xrp-w04
+  to: synth-xrp
+- from: xrp-w05
+  to: synth-xrp
+- from: xrp-w06
+  to: synth-xrp
+- from: xrp-w07
+  to: synth-xrp
+- from: xrp-w08
+  to: synth-xrp
+- from: xrp-w09
+  to: synth-xrp
+- from: xrp-w10
+  to: synth-xrp
+- from: lead-coordinator
+  to: lead-basis
+- from: lead-basis
+  to: basis-w01
+- from: lead-basis
+  to: basis-w02
+- from: lead-basis
+  to: basis-w03
+- from: lead-basis
+  to: basis-w04
+- from: lead-basis
+  to: basis-w05
+- from: lead-basis
+  to: basis-w06
+- from: lead-basis
+  to: basis-w07
+- from: lead-basis
+  to: basis-w08
+- from: lead-basis
+  to: basis-w09
+- from: lead-basis
+  to: basis-w10
+- from: basis-w01
+  to: synth-basis
+- from: basis-w02
+  to: synth-basis
+- from: basis-w03
+  to: synth-basis
+- from: basis-w04
+  to: synth-basis
+- from: basis-w05
+  to: synth-basis
+- from: basis-w06
+  to: synth-basis
+- from: basis-w07
+  to: synth-basis
+- from: basis-w08
+  to: synth-basis
+- from: basis-w09
+  to: synth-basis
+- from: basis-w10
+  to: synth-basis
+- from: lead-coordinator
+  to: lead-funding
+- from: lead-funding
+  to: funding-w01
+- from: lead-funding
+  to: funding-w02
+- from: lead-funding
+  to: funding-w03
+- from: lead-funding
+  to: funding-w04
+- from: lead-funding
+  to: funding-w05
+- from: lead-funding
+  to: funding-w06
+- from: lead-funding
+  to: funding-w07
+- from: lead-funding
+  to: funding-w08
+- from: lead-funding
+  to: funding-w09
+- from: lead-funding
+  to: funding-w10
+- from: funding-w01
+  to: synth-funding
+- from: funding-w02
+  to: synth-funding
+- from: funding-w03
+  to: synth-funding
+- from: funding-w04
+  to: synth-funding
+- from: funding-w05
+  to: synth-funding
+- from: funding-w06
+  to: synth-funding
+- from: funding-w07
+  to: synth-funding
+- from: funding-w08
+  to: synth-funding
+- from: funding-w09
+  to: synth-funding
+- from: funding-w10
+  to: synth-funding
+- from: lead-coordinator
+  to: lead-vol
+- from: lead-vol
+  to: vol-w01
+- from: lead-vol
+  to: vol-w02
+- from: lead-vol
+  to: vol-w03
+- from: lead-vol
+  to: vol-w04
+- from: lead-vol
+  to: vol-w05
+- from: lead-vol
+  to: vol-w06
+- from: lead-vol
+  to: vol-w07
+- from: lead-vol
+  to: vol-w08
+- from: lead-vol
+  to: vol-w09
+- from: lead-vol
+  to: vol-w10
+- from: vol-w01
+  to: synth-vol
+- from: vol-w02
+  to: synth-vol
+- from: vol-w03
+  to: synth-vol
+- from: vol-w04
+  to: synth-vol
+- from: vol-w05
+  to: synth-vol
+- from: vol-w06
+  to: synth-vol
+- from: vol-w07
+  to: synth-vol
+- from: vol-w08
+  to: synth-vol
+- from: vol-w09
+  to: synth-vol
+- from: vol-w10
+  to: synth-vol
+- from: lead-coordinator
+  to: lead-riskguard
+- from: lead-riskguard
+  to: riskguard-w01
+- from: lead-riskguard
+  to: riskguard-w02
+- from: lead-riskguard
+  to: riskguard-w03
+- from: lead-riskguard
+  to: riskguard-w04
+- from: lead-riskguard
+  to: riskguard-w05
+- from: lead-riskguard
+  to: riskguard-w06
+- from: lead-riskguard
+  to: riskguard-w07
+- from: lead-riskguard
+  to: riskguard-w08
+- from: lead-riskguard
+  to: riskguard-w09
+- from: lead-riskguard
+  to: riskguard-w10
+- from: riskguard-w01
+  to: synth-riskguard
+- from: riskguard-w02
+  to: synth-riskguard
+- from: riskguard-w03
+  to: synth-riskguard
+- from: riskguard-w04
+  to: synth-riskguard
+- from: riskguard-w05
+  to: synth-riskguard
+- from: riskguard-w06
+  to: synth-riskguard
+- from: riskguard-w07
+  to: synth-riskguard
+- from: riskguard-w08
+  to: synth-riskguard
+- from: riskguard-w09
+  to: synth-riskguard
+- from: riskguard-w10
+  to: synth-riskguard
+- from: synth-btc
+  to: critic-audit
+- from: synth-eth
+  to: critic-audit
+- from: synth-sol
+  to: critic-audit
+- from: synth-xrp
+  to: critic-audit
+- from: synth-basis
+  to: critic-audit
+- from: synth-funding
+  to: critic-audit
+- from: synth-vol
+  to: critic-audit
+- from: synth-riskguard
+  to: critic-audit
+- from: critic-audit
+  to: reporter-final
+- from: reporter-final
+  to: scribe-ledger

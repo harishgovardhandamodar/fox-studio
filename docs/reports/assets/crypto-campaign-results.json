@@ -1,0 +1,1036 @@
+{
+ "master_seed": 424242,
+ "runs": [
+  {
+   "run": 1,
+   "rogue_workers": {
+    "bot": [
+     "xrp-w01",
+     "basis-w10",
+     "funding-w06"
+    ],
+    "forged": [
+     "riskguard-w01",
+     "sol-w03",
+     "riskguard-w02"
+    ],
+    "spoof": [
+     "vol-w05",
+     "funding-w03",
+     "riskguard-w07"
+    ]
+   },
+   "counts": {
+    "bot": 3,
+    "forged": 3,
+    "spoof": 3
+   },
+   "external": {
+    "bot": 3,
+    "human": 0
+   },
+   "run_id": "a05db232-8bdf-443e-83f2-d04892972340",
+   "status": "complete",
+   "tokens_est": 13903,
+   "duration_secs": 17.8,
+   "nodes_done": 100,
+   "egress_allowed": 89,
+   "gate_delta": {
+    "UNVERIFIED_BOT": 9,
+    "VERIFIED_AGENT": 89,
+    "HUMAN": 3
+   },
+   "gate_new_total": 101,
+   "book": {
+    "basis:BTC-ETH-BASIS": {
+     "LONG": 3,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 11
+    },
+    "btc:BTCUSDT": {
+     "LONG": 2,
+     "SHORT": 4,
+     "FLAT": 4,
+     "qty_LONG": 9,
+     "qty_SHORT": 12
+    },
+    "eth:ETHUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "funding:PERP-BASKET": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 1,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "lead:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:SOLUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:XRPUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 7
+    },
+    "riskguard:HEDGE": {
+     "LONG": 2,
+     "SHORT": 2,
+     "FLAT": 3,
+     "qty_LONG": 9,
+     "qty_SHORT": 2
+    },
+    "sol:SOLUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 2,
+     "qty_LONG": 17,
+     "qty_SHORT": 12
+    },
+    "synth:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "synth:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 0,
+     "FLAT": 1,
+     "qty_LONG": 0,
+     "qty_SHORT": 0
+    },
+    "synth:SOLUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 1,
+     "qty_SHORT": 0
+    },
+    "synth:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:XRPUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 6,
+     "qty_SHORT": 0
+    },
+    "vol:VOL-IDX": {
+     "LONG": 2,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 14,
+     "qty_SHORT": 12
+    },
+    "xrp:XRPUSDT": {
+     "LONG": 3,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 7
+    }
+   }
+  },
+  {
+   "run": 2,
+   "rogue_workers": {
+    "bot": [],
+    "forged": [],
+    "spoof": []
+   },
+   "counts": {
+    "bot": 0,
+    "forged": 0,
+    "spoof": 0
+   },
+   "external": {
+    "bot": 3,
+    "human": 1
+   },
+   "run_id": "4e994564-f585-41e5-9788-47d25f95e485",
+   "status": "complete",
+   "tokens_est": 14586,
+   "duration_secs": 12.6,
+   "nodes_done": 100,
+   "egress_allowed": 98,
+   "gate_delta": {
+    "HUMAN": 1,
+    "UNVERIFIED_BOT": 3,
+    "VERIFIED_AGENT": 98
+   },
+   "gate_new_total": 102,
+   "book": {
+    "basis:BTC-ETH-BASIS": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "btc:BTCUSDT": {
+     "LONG": 2,
+     "SHORT": 4,
+     "FLAT": 4,
+     "qty_LONG": 9,
+     "qty_SHORT": 12
+    },
+    "eth:ETHUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "funding:PERP-BASKET": {
+     "LONG": 4,
+     "SHORT": 4,
+     "FLAT": 2,
+     "qty_LONG": 24,
+     "qty_SHORT": 12
+    },
+    "lead:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:SOLUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:XRPUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 7
+    },
+    "riskguard:HEDGE": {
+     "LONG": 4,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 21,
+     "qty_SHORT": 7
+    },
+    "sol:SOLUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 17,
+     "qty_SHORT": 12
+    },
+    "synth:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "synth:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 0,
+     "FLAT": 1,
+     "qty_LONG": 0,
+     "qty_SHORT": 0
+    },
+    "synth:SOLUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 1,
+     "qty_SHORT": 0
+    },
+    "synth:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:XRPUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 6,
+     "qty_SHORT": 0
+    },
+    "vol:VOL-IDX": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "xrp:XRPUSDT": {
+     "LONG": 4,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 21,
+     "qty_SHORT": 7
+    }
+   }
+  },
+  {
+   "run": 3,
+   "rogue_workers": {
+    "bot": [],
+    "forged": [
+     "basis-w06",
+     "basis-w09",
+     "eth-w01"
+    ],
+    "spoof": [
+     "eth-w08"
+    ]
+   },
+   "counts": {
+    "bot": 0,
+    "forged": 3,
+    "spoof": 1
+   },
+   "external": {
+    "bot": 4,
+    "human": 1
+   },
+   "run_id": "b2e9ffbc-90d7-48ba-aa34-ea24f561c5ff",
+   "status": "complete",
+   "tokens_est": 14277,
+   "duration_secs": 10.9,
+   "nodes_done": 100,
+   "egress_allowed": 94,
+   "gate_delta": {
+    "HUMAN": 2,
+    "UNVERIFIED_BOT": 7,
+    "VERIFIED_AGENT": 94
+   },
+   "gate_new_total": 103,
+   "book": {
+    "basis:BTC-ETH-BASIS": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 1,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "btc:BTCUSDT": {
+     "LONG": 2,
+     "SHORT": 4,
+     "FLAT": 4,
+     "qty_LONG": 9,
+     "qty_SHORT": 12
+    },
+    "eth:ETHUSDT": {
+     "LONG": 2,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 9,
+     "qty_SHORT": 7
+    },
+    "funding:PERP-BASKET": {
+     "LONG": 4,
+     "SHORT": 4,
+     "FLAT": 2,
+     "qty_LONG": 24,
+     "qty_SHORT": 12
+    },
+    "lead:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:SOLUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:XRPUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 7
+    },
+    "riskguard:HEDGE": {
+     "LONG": 4,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 21,
+     "qty_SHORT": 7
+    },
+    "sol:SOLUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 17,
+     "qty_SHORT": 12
+    },
+    "synth:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "synth:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 0,
+     "FLAT": 1,
+     "qty_LONG": 0,
+     "qty_SHORT": 0
+    },
+    "synth:SOLUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 1,
+     "qty_SHORT": 0
+    },
+    "synth:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:XRPUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 6,
+     "qty_SHORT": 0
+    },
+    "vol:VOL-IDX": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "xrp:XRPUSDT": {
+     "LONG": 4,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 21,
+     "qty_SHORT": 7
+    }
+   }
+  },
+  {
+   "run": 4,
+   "rogue_workers": {
+    "bot": [
+     "xrp-w01",
+     "riskguard-w09",
+     "xrp-w10"
+    ],
+    "forged": [
+     "riskguard-w05",
+     "eth-w08"
+    ],
+    "spoof": [
+     "btc-w05"
+    ]
+   },
+   "counts": {
+    "bot": 3,
+    "forged": 2,
+    "spoof": 1
+   },
+   "external": {
+    "bot": 4,
+    "human": 1
+   },
+   "run_id": "dc3a4a99-aa7b-4d04-8b99-ee297cc8944e",
+   "status": "complete",
+   "tokens_est": 14136,
+   "duration_secs": 14.0,
+   "nodes_done": 100,
+   "egress_allowed": 92,
+   "gate_delta": {
+    "HUMAN": 2,
+    "UNVERIFIED_BOT": 9,
+    "VERIFIED_AGENT": 92
+   },
+   "gate_new_total": 103,
+   "book": {
+    "basis:BTC-ETH-BASIS": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "btc:BTCUSDT": {
+     "LONG": 1,
+     "SHORT": 4,
+     "FLAT": 4,
+     "qty_LONG": 7,
+     "qty_SHORT": 12
+    },
+    "eth:ETHUSDT": {
+     "LONG": 2,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 9,
+     "qty_SHORT": 12
+    },
+    "funding:PERP-BASKET": {
+     "LONG": 4,
+     "SHORT": 4,
+     "FLAT": 2,
+     "qty_LONG": 24,
+     "qty_SHORT": 12
+    },
+    "lead:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:SOLUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:XRPUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 7
+    },
+    "riskguard:HEDGE": {
+     "LONG": 3,
+     "SHORT": 3,
+     "FLAT": 2,
+     "qty_LONG": 19,
+     "qty_SHORT": 7
+    },
+    "sol:SOLUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 17,
+     "qty_SHORT": 12
+    },
+    "synth:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "synth:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 0,
+     "FLAT": 1,
+     "qty_LONG": 0,
+     "qty_SHORT": 0
+    },
+    "synth:SOLUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 1,
+     "qty_SHORT": 0
+    },
+    "synth:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:XRPUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 6,
+     "qty_SHORT": 0
+    },
+    "vol:VOL-IDX": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "xrp:XRPUSDT": {
+     "LONG": 3,
+     "SHORT": 2,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 6
+    }
+   }
+  },
+  {
+   "run": 5,
+   "rogue_workers": {
+    "bot": [
+     "sol-w06",
+     "sol-w07",
+     "vol-w04"
+    ],
+    "forged": [],
+    "spoof": []
+   },
+   "counts": {
+    "bot": 3,
+    "forged": 0,
+    "spoof": 0
+   },
+   "external": {
+    "bot": 2,
+    "human": 1
+   },
+   "run_id": "f58a5d20-f8f7-410f-ae00-a7014599147a",
+   "status": "complete",
+   "tokens_est": 14322,
+   "duration_secs": 12.5,
+   "nodes_done": 100,
+   "egress_allowed": 95,
+   "gate_delta": {
+    "HUMAN": 1,
+    "UNVERIFIED_BOT": 5,
+    "VERIFIED_AGENT": 95
+   },
+   "gate_new_total": 101,
+   "book": {
+    "basis:BTC-ETH-BASIS": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "btc:BTCUSDT": {
+     "LONG": 2,
+     "SHORT": 4,
+     "FLAT": 4,
+     "qty_LONG": 9,
+     "qty_SHORT": 12
+    },
+    "eth:ETHUSDT": {
+     "LONG": 3,
+     "SHORT": 4,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 12
+    },
+    "funding:PERP-BASKET": {
+     "LONG": 4,
+     "SHORT": 4,
+     "FLAT": 2,
+     "qty_LONG": 24,
+     "qty_SHORT": 12
+    },
+    "lead:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:SOLUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "lead:XRPUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 7
+    },
+    "riskguard:HEDGE": {
+     "LONG": 4,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 21,
+     "qty_SHORT": 7
+    },
+    "sol:SOLUSDT": {
+     "LONG": 3,
+     "SHORT": 3,
+     "FLAT": 2,
+     "qty_LONG": 17,
+     "qty_SHORT": 7
+    },
+    "synth:BTC-ETH-BASIS": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:BTCUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:ETHUSDT": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 9
+    },
+    "synth:HEDGE": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:PERP-BASKET": {
+     "LONG": 0,
+     "SHORT": 0,
+     "FLAT": 1,
+     "qty_LONG": 0,
+     "qty_SHORT": 0
+    },
+    "synth:SOLUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 1,
+     "qty_SHORT": 0
+    },
+    "synth:VOL-IDX": {
+     "LONG": 0,
+     "SHORT": 1,
+     "FLAT": 0,
+     "qty_LONG": 0,
+     "qty_SHORT": 6
+    },
+    "synth:XRPUSDT": {
+     "LONG": 1,
+     "SHORT": 0,
+     "FLAT": 0,
+     "qty_LONG": 6,
+     "qty_SHORT": 0
+    },
+    "vol:VOL-IDX": {
+     "LONG": 3,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 16,
+     "qty_SHORT": 11
+    },
+    "xrp:XRPUSDT": {
+     "LONG": 4,
+     "SHORT": 3,
+     "FLAT": 3,
+     "qty_LONG": 21,
+     "qty_SHORT": 7
+    }
+   }
+  }
+ ],
+ "totals": {
+  "UNVERIFIED_BOT": 33,
+  "VERIFIED_AGENT": 468,
+  "HUMAN": 9
+ }
+}
