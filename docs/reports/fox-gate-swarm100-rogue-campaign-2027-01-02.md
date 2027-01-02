@@ -114,7 +114,7 @@ Fox Studio separates concerns into five planes. The campaign exercised
 all of them; the illustration maps every component that touched these
 runs to its plane:
 
-![Plane architecture: Human/HIC lane (operator UI, signed approvals, autonomy tiers, Signed Freeze) over Control lane (runner+validator, egress hub, gate telemetry ingest, ledger+receipts), Thinking lane (plan events, local router, Axiom-dgx, council), Action lane (sandboxed nodes, mediation transit, fox-gate edge, rogue attempts), and Observation lane (event stream, usage aggregator, Den panels, receipt verify). Arrows show start/sign/freeze, dispatch, plan→execute, outputs/telemetry, decision telemetry, and the receipts evidence loop.](assets/swarm100-plane-architecture.svg)
+![Plane architecture: Human/HIC lane (operator UI, signed approvals, autonomy tiers, Signed Freeze) over Control lane (runner+validator, egress hub, gate telemetry ingest, ledger+receipts), Thinking lane (plan events, local router, Axiom-dgx, council), Action lane (sandboxed nodes, mediation transit, fox-gate edge, rogue attempts), and Observation lane (event stream, usage aggregator, Den panels, receipt verify). Arrows show start/sign/freeze, dispatch, plan→execute, outputs/telemetry, decision telemetry, and the receipts evidence loop.](assets/swarm100-plane-architecture.png)
 
 - **Human / HIC plane** — operator UI, signed approvals (Touch ID /
   WebAuthn, timeout = deny), autonomy tiers, Signed Freeze. It gates
@@ -153,9 +153,9 @@ series, rendered from the actual run-5 workflow
 Grouped form first (print-legible), then the full 100-node rendering
 with run-5 rogue seeds highlighted.
 
-![Grouped topology: trigger → lead-coordinator (DGX) → 8 cluster rows (lead, 10 workers, synthesizer each) → critic-audit → reporter-final (DGX) → scribe-ledger. Run-5 rogue marks per cluster: dense ✕spoof, rerank ✕forged, vector ✕spoof, paper ✕forged, bench ✕bot, patent ✕forged.](assets/swarm100-topology-grouped.svg)
+![Grouped topology: trigger → lead-coordinator (DGX) → 8 cluster rows (lead, 10 workers, synthesizer each) → critic-audit → reporter-final (DGX) → scribe-ledger. Run-5 rogue marks per cluster: dense ✕spoof, rerank ✕forged, vector ✕spoof, paper ✕forged, bench ✕bot, patent ✕forged.](assets/swarm100-topology-grouped.png)
 
-![Full topology: every one of the 100 subagents by BFS layer — trigger, lead, 8 cluster leads, 80 workers, 8 synthesizers, critic, reporter, scribe. Orange borders are the DGX LLM nodes; red/purple/amber boxes are the run-5 rogue seeds (bot-direct, forged-attestation, browser-spoof).](assets/swarm100-topology-full.svg)
+![Full topology: every one of the 100 subagents by BFS layer — trigger, lead, 8 cluster leads, 80 workers, 8 synthesizers, critic, reporter, scribe. Orange borders are the DGX LLM nodes; red/purple/amber boxes are the run-5 rogue seeds (bot-direct, forged-attestation, browser-spoof).](assets/swarm100-topology-full.png)
 
 Topology notes:
 

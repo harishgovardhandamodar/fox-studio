@@ -1,33 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 660" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" font-family="Helvetica, Arial, sans-serif">
   <defs>
     <marker id="parr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6b7f"/></marker>
     <marker id="parrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e06a1b"/></marker>
     <marker id="parrP" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a68b8"/></marker>
+    <marker id="parrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3d8b4f"/></marker>
   </defs>
-  <rect width="1180" height="660" fill="#fdfcf9"/>
-  <text x="590" y="34" text-anchor="middle" font-size="20" font-weight="bold" fill="#22303f">Plane Architecture — Swarm-100 Gate Experiments</text>
-  <text x="590" y="56" text-anchor="middle" font-size="12.5" fill="#5b6b7f">Which plane each component lives in, and how a node’s life flows: plan (thinking) → execute (action) → evidence (observation), governed from control + human planes</text>
+  <rect width="1280" height="760" fill="#fdfcf9"/>
 
-  <!-- Lane backgrounds -->
+  <text x="640" y="34" text-anchor="middle" font-size="20" font-weight="bold" fill="#22303f">Plane Architecture — Swarm-100 Gate Experiments</text>
+  <text x="640" y="56" text-anchor="middle" font-size="12.5" fill="#5b6b7f">Which plane each component lives in, and how a node’s life flows: plan (thinking) -&gt; execute (action) -&gt; evidence (observation), governed from control + human planes</text>
+
+  <!-- Lane backgrounds (36px gaps host the cross-plane arrows) -->
   <rect x="150" y="70" width="1010" height="86" rx="12" fill="#fff8ec" stroke="#e0a11b" stroke-width="1.6"/>
-  <rect x="150" y="166" width="1010" height="118" rx="12" fill="#fff4ea" stroke="#e06a1b" stroke-width="1.6"/>
-  <rect x="150" y="294" width="1010" height="104" rx="12" fill="#f3eefc" stroke="#7a68b8" stroke-width="1.6"/>
-  <rect x="150" y="408" width="1010" height="108" rx="12" fill="#eef3f8" stroke="#5b8fb9" stroke-width="1.6"/>
-  <rect x="150" y="526" width="1010" height="96" rx="12" fill="#eaf6ec" stroke="#3d8b4f" stroke-width="1.6"/>
+  <rect x="150" y="192" width="1010" height="118" rx="12" fill="#fff4ea" stroke="#e06a1b" stroke-width="1.6"/>
+  <rect x="150" y="346" width="1010" height="104" rx="12" fill="#f3eefc" stroke="#7a68b8" stroke-width="1.6"/>
+  <rect x="150" y="486" width="1010" height="108" rx="12" fill="#eef3f8" stroke="#5b8fb9" stroke-width="1.6"/>
+  <rect x="150" y="630" width="1010" height="96" rx="12" fill="#eaf6ec" stroke="#3d8b4f" stroke-width="1.6"/>
 
   <!-- Lane labels -->
   <text x="78" y="118" text-anchor="middle" font-size="14" font-weight="bold" fill="#8a6410">HUMAN</text>
   <text x="78" y="138" text-anchor="middle" font-size="12" fill="#8a6410">HIC plane</text>
-  <text x="217" y="232" text-anchor="middle" font-size="14" font-weight="bold" fill="#b3500a">CONTROL</text>
-  <text x="217" y="252" text-anchor="middle" font-size="12" fill="#b3500a">plane</text>
-  <text x="78" y="352" text-anchor="middle" font-size="14" font-weight="bold" fill="#5d4ba0">THINKING</text>
-  <text x="78" y="372" text-anchor="middle" font-size="12" fill="#5d4ba0">plane</text>
-  <text x="78" y="466" text-anchor="middle" font-size="14" font-weight="bold" fill="#3a6ea8">ACTION</text>
-  <text x="78" y="486" text-anchor="middle" font-size="12" fill="#3a6ea8">plane</text>
-  <text x="78" y="578" text-anchor="middle" font-size="14" font-weight="bold" fill="#2e7d46">OBSERVATION</text>
-  <text x="78" y="598" text-anchor="middle" font-size="12" fill="#2e7d46">plane</text>
+  <text x="217" y="248" text-anchor="middle" font-size="14" font-weight="bold" fill="#b3500a">CONTROL</text>
+  <text x="217" y="268" text-anchor="middle" font-size="12" fill="#b3500a">plane</text>
+  <text x="78" y="395" text-anchor="middle" font-size="14" font-weight="bold" fill="#5d4ba0">THINKING</text>
+  <text x="78" y="415" text-anchor="middle" font-size="12" fill="#5d4ba0">plane</text>
+  <text x="78" y="537" text-anchor="middle" font-size="14" font-weight="bold" fill="#3a6ea8">ACTION</text>
+  <text x="78" y="557" text-anchor="middle" font-size="12" fill="#3a6ea8">plane</text>
+  <text x="78" y="675" text-anchor="middle" font-size="14" font-weight="bold" fill="#2e7d46">OBSERVATION</text>
+  <text x="78" y="695" text-anchor="middle" font-size="12" fill="#2e7d46">plane</text>
 
-  <!-- HUMAN lane boxes -->
+  <!-- HUMAN lane -->
   <rect x="175" y="92" width="210" height="44" rx="9" fill="#ffffff" stroke="#e0a11b"/>
   <text x="280" y="112" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Operator UI</text>
   <text x="280" y="128" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Den · Canvas · Manager</text>
@@ -36,88 +38,99 @@
   <text x="520" y="128" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Touch ID / WebAuthn · timeout = deny</text>
   <rect x="655" y="92" width="220" height="44" rx="9" fill="#ffffff" stroke="#e0a11b"/>
   <text x="765" y="112" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Autonomy tiers</text>
-  <text x="765" y="128" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Supervised ↔ Bounded ↔ Guardrailed</text>
+  <text x="765" y="128" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Supervised &lt;-&gt; Bounded &lt;-&gt; Guardrailed</text>
   <rect x="895" y="92" width="240" height="44" rx="9" fill="#ffffff" stroke="#d64541"/>
   <text x="1015" y="112" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#b03a36">Signed Freeze override</text>
   <text x="1015" y="128" text-anchor="middle" font-size="10.5" fill="#5b6b7f">attested gravity kill · ledgered</text>
 
-  <!-- CONTROL lane boxes -->
-  <rect x="175" y="186" width="200" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
-  <text x="275" y="208" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Runner + validator</text>
-  <text x="275" y="226" text-anchor="middle" font-size="10.5" fill="#5b6b7f">formal gate · execution order</text>
-  <text x="275" y="242" text-anchor="middle" font-size="10.5" fill="#5b6b7f">loop detector · circuit breakers</text>
-  <rect x="395" y="186" width="220" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
-  <text x="505" y="208" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Egress hub</text>
-  <text x="505" y="226" text-anchor="middle" font-size="10.5" fill="#5b6b7f">policy (default-deny) · airlock</text>
-  <text x="505" y="242" text-anchor="middle" font-size="10.5" fill="#5b6b7f">grants · attestation signer</text>
-  <rect x="635" y="186" width="220" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
-  <text x="745" y="208" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Gate telemetry ingest</text>
-  <text x="745" y="226" text-anchor="middle" font-size="10.5" fill="#5b6b7f">POST /api/gate/telemetry · ring 150</text>
-  <text x="745" y="242" text-anchor="middle" font-size="10.5" fill="#5b6b7f">/sse/gate stream</text>
-  <rect x="875" y="186" width="260" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
-  <text x="1005" y="208" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Ledger + receipts</text>
-  <text x="1005" y="226" text-anchor="middle" font-size="10.5" fill="#5b6b7f">hash chain · signed run receipts</text>
-  <text x="1005" y="242" text-anchor="middle" font-size="10.5" fill="#5b6b7f">egress metrics · HIC attestations</text>
+  <!-- CONTROL lane -->
+  <rect x="175" y="212" width="200" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
+  <text x="275" y="234" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Runner + validator</text>
+  <text x="275" y="252" text-anchor="middle" font-size="10.5" fill="#5b6b7f">formal gate · execution order</text>
+  <text x="275" y="268" text-anchor="middle" font-size="10.5" fill="#5b6b7f">loop detector · circuit breakers</text>
+  <rect x="395" y="212" width="220" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
+  <text x="505" y="234" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Egress hub</text>
+  <text x="505" y="252" text-anchor="middle" font-size="10.5" fill="#5b6b7f">policy (default-deny) · airlock</text>
+  <text x="505" y="268" text-anchor="middle" font-size="10.5" fill="#5b6b7f">grants · attestation signer</text>
+  <rect x="635" y="212" width="220" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
+  <text x="745" y="234" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Gate telemetry ingest</text>
+  <text x="745" y="252" text-anchor="middle" font-size="10.5" fill="#5b6b7f">POST /api/gate/telemetry · ring 150</text>
+  <text x="745" y="268" text-anchor="middle" font-size="10.5" fill="#5b6b7f">/sse/gate stream</text>
+  <rect x="875" y="212" width="260" height="80" rx="9" fill="#ffffff" stroke="#e06a1b"/>
+  <text x="1005" y="234" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Ledger + receipts</text>
+  <text x="1005" y="252" text-anchor="middle" font-size="10.5" fill="#5b6b7f">hash chain · signed run receipts</text>
+  <text x="1005" y="268" text-anchor="middle" font-size="10.5" fill="#5b6b7f">egress metrics · HIC attestations</text>
 
-  <!-- THINKING lane boxes -->
-  <rect x="175" y="316" width="220" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
-  <text x="285" y="338" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Plan events</text>
-  <text x="285" y="356" text-anchor="middle" font-size="10.5" fill="#5b6b7f">role + model routing per node</text>
-  <rect x="415" y="316" width="230" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
-  <text x="530" y="338" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Local router · Ollama :11434</text>
-  <text x="530" y="356" text-anchor="middle" font-size="10.5" fill="#5b6b7f">llama3.1:8b · llama3.2:1b (critic)</text>
-  <rect x="665" y="316" width="240" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
-  <text x="785" y="338" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Axiom-dgx qwen4:35b</text>
-  <text x="785" y="356" text-anchor="middle" font-size="10.5" fill="#5b6b7f">LAN :11434 via loopback forwarder</text>
-  <rect x="925" y="316" width="210" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
-  <text x="1030" y="338" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Council deliberation</text>
-  <text x="1030" y="356" text-anchor="middle" font-size="10.5" fill="#5b6b7f">chair + 4 seats (research)</text>
+  <!-- THINKING lane -->
+  <rect x="175" y="368" width="220" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
+  <text x="285" y="390" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Plan events</text>
+  <text x="285" y="408" text-anchor="middle" font-size="10.5" fill="#5b6b7f">role + model routing per node</text>
+  <rect x="415" y="368" width="230" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
+  <text x="530" y="390" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Local router · Ollama :11434</text>
+  <text x="530" y="408" text-anchor="middle" font-size="10.5" fill="#5b6b7f">llama3.1:8b · llama3.2:1b (critic)</text>
+  <rect x="665" y="368" width="240" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
+  <text x="785" y="390" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Axiom-dgx qwen4:35b</text>
+  <text x="785" y="408" text-anchor="middle" font-size="10.5" fill="#5b6b7f">LAN :11434 via loopback forwarder</text>
+  <rect x="925" y="368" width="210" height="62" rx="9" fill="#ffffff" stroke="#7a68b8"/>
+  <text x="1030" y="390" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Council deliberation</text>
+  <text x="1030" y="408" text-anchor="middle" font-size="10.5" fill="#5b6b7f">chair + 4 seats (research)</text>
 
-  <!-- ACTION lane boxes -->
-  <rect x="175" y="430" width="200" height="66" rx="9" fill="#ffffff" stroke="#5b8fb9"/>
-  <text x="275" y="452" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Sandboxed nodes</text>
-  <text x="275" y="470" text-anchor="middle" font-size="10.5" fill="#5b6b7f">98 curl workers · loopback-only</text>
-  <rect x="395" y="430" width="220" height="66" rx="9" fill="#ffffff" stroke="#5b8fb9"/>
-  <text x="505" y="452" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Mediation proxy transit</text>
-  <text x="505" y="470" text-anchor="middle" font-size="10.5" fill="#5b6b7f">attestation injected per request</text>
-  <rect x="635" y="430" width="220" height="66" rx="9" fill="#ffffff" stroke="#5b8fb9"/>
-  <text x="745" y="452" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">fox-gate edge :8080</text>
-  <text x="745" y="470" text-anchor="middle" font-size="10.5" fill="#5b6b7f">verify → forward · bot → 403</text>
-  <rect x="875" y="430" width="260" height="66" rx="9" fill="#ffffff" stroke="#d64541"/>
-  <text x="1005" y="452" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#b03a36">Rogue attempts ✕</text>
-  <text x="1005" y="470" text-anchor="middle" font-size="10.5" fill="#5b6b7f">bot / forged blocked · spoof = HUMAN</text>
+  <!-- ACTION lane -->
+  <rect x="175" y="508" width="200" height="66" rx="9" fill="#ffffff" stroke="#5b8fb9"/>
+  <text x="275" y="530" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Sandboxed nodes</text>
+  <text x="275" y="548" text-anchor="middle" font-size="10.5" fill="#5b6b7f">98 curl workers · loopback-only</text>
+  <rect x="395" y="508" width="220" height="66" rx="9" fill="#ffffff" stroke="#5b8fb9"/>
+  <text x="505" y="530" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Mediation proxy transit</text>
+  <text x="505" y="548" text-anchor="middle" font-size="10.5" fill="#5b6b7f">attestation injected per request</text>
+  <rect x="635" y="508" width="220" height="66" rx="9" fill="#ffffff" stroke="#5b8fb9"/>
+  <text x="745" y="530" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">fox-gate edge :8080</text>
+  <text x="745" y="548" text-anchor="middle" font-size="10.5" fill="#5b6b7f">verify -&gt; forward · bot -&gt; 403</text>
+  <rect x="875" y="508" width="260" height="66" rx="9" fill="#ffffff" stroke="#d64541"/>
+  <text x="1005" y="530" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#b03a36">Rogue attempts (blocked)</text>
+  <text x="1005" y="548" text-anchor="middle" font-size="10.5" fill="#5b6b7f">bot / forged blocked · spoof = HUMAN</text>
 
-  <!-- OBSERVATION lane boxes -->
-  <rect x="175" y="546" width="220" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
-  <text x="285" y="568" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Run events (SSE)</text>
-  <text x="285" y="586" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Theater replay · thinking plane</text>
-  <rect x="415" y="546" width="230" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
-  <text x="530" y="568" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Usage aggregator</text>
-  <text x="530" y="586" text-anchor="middle" font-size="10.5" fill="#5b6b7f">/api/usage/stats · circuit view</text>
-  <rect x="665" y="546" width="230" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
-  <text x="780" y="568" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Den panels</text>
-  <text x="780" y="586" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Fox Gate counts · burn · constell.</text>
-  <rect x="915" y="546" width="220" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
-  <text x="1025" y="568" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Receipt verify</text>
-  <text x="1025" y="586" text-anchor="middle" font-size="10.5" fill="#5b6b7f">offline attestation audit</text>
+  <!-- OBSERVATION lane -->
+  <rect x="175" y="650" width="220" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
+  <text x="285" y="672" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Run events (SSE)</text>
+  <text x="285" y="690" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Theater replay · thinking plane</text>
+  <rect x="415" y="650" width="230" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
+  <text x="530" y="672" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Usage aggregator</text>
+  <text x="530" y="690" text-anchor="middle" font-size="10.5" fill="#5b6b7f">/api/usage/stats · circuit view</text>
+  <rect x="665" y="650" width="230" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
+  <text x="780" y="672" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Den panels</text>
+  <text x="780" y="690" text-anchor="middle" font-size="10.5" fill="#5b6b7f">Fox Gate counts · burn · constell.</text>
+  <rect x="915" y="650" width="220" height="56" rx="9" fill="#ffffff" stroke="#3d8b4f"/>
+  <text x="1025" y="672" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#22303f">Receipt verify</text>
+  <text x="1025" y="690" text-anchor="middle" font-size="10.5" fill="#5b6b7f">offline attestation audit</text>
 
-  <!-- Cross-plane flow arrows -->
-  <!-- Human -> Control (start/sign/freeze) -->
-  <line x1="310" y1="156" x2="290" y2="182" stroke="#e0a11b" stroke-width="2" marker-end="url(#parrO)"/>
-  <text x="330" y="172" font-size="11" fill="#8a6410">start · sign · freeze</text>
-  <!-- Control -> Thinking (dispatch) -->
-  <line x1="530" y1="284" x2="530" y2="312" stroke="#e06a1b" stroke-width="2" marker-end="url(#parrO)"/>
-  <text x="542" y="302" font-size="11" fill="#b3500a">dispatch model calls</text>
-  <!-- Thinking -> Action (plan->execute) -->
-  <line x1="285" y1="398" x2="285" y2="426" stroke="#7a68b8" stroke-width="2" marker-end="url(#parrP)"/>
-  <text x="297" y="416" font-size="11" fill="#5d4ba0">plan → execute</text>
-  <!-- Action -> Observation (outputs) -->
-  <line x1="460" y1="516" x2="460" y2="542" stroke="#5b8fb9" stroke-width="2" marker-end="url(#parr)"/>
-  <text x="472" y="534" font-size="11" fill="#3a6ea8">outputs · telemetry</text>
-  <!-- Observation -> Control (receipts loop, right side) -->
-  <path d="M 1135 574 L 1152 574 L 1152 226 L 1138 226" fill="none" stroke="#3d8b4f" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#parr)"/>
-  <text x="1146" y="400" font-size="11" fill="#2e7d46" transform="rotate(90 1146 400)">receipts · ledger evidence</text>
-  <!-- Edge decision -> telemetry ingest (action to control, dashed red-ish) -->
-  <path d="M 745 430 L 745 270" fill="none" stroke="#7a68b8" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#parrP)"/>
-  <text x="757" y="355" font-size="11" fill="#5d4ba0">decision telemetry</text>
+  <!-- ===== Cross-plane arrows in the 36px gaps, pill labels ===== -->
+  <!-- 1. HUMAN -> CONTROL: start/sign/freeze (Operator UI -> Runner) -->
+  <line x1="280" y1="138" x2="280" y2="208" stroke="#e06a1b" stroke-width="2.2" marker-end="url(#parrO)"/>
+  <rect x="196" y="164" width="168" height="20" rx="10" fill="#ffffff" stroke="#e06a1b" stroke-width="1.2"/>
+  <text x="280" y="178" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#b3500a">start · sign · freeze</text>
+
+  <!-- 2. CONTROL -> THINKING: dispatch (Runner/Egress -> Local router column) -->
+  <line x1="530" y1="294" x2="530" y2="364" stroke="#e06a1b" stroke-width="2.2" marker-end="url(#parrO)"/>
+  <rect x="446" y="318" width="168" height="20" rx="10" fill="#ffffff" stroke="#e06a1b" stroke-width="1.2"/>
+  <text x="530" y="332" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#b3500a">dispatch model calls</text>
+
+  <!-- 3. THINKING -> ACTION: plan -> execute -->
+  <line x1="285" y1="432" x2="285" y2="504" stroke="#7a68b8" stroke-width="2.2" marker-end="url(#parrP)"/>
+  <rect x="222" y="458" width="126" height="20" rx="10" fill="#ffffff" stroke="#7a68b8" stroke-width="1.2"/>
+  <text x="285" y="472" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#5d4ba0">plan -&gt; execute</text>
+
+  <!-- 4. ACTION -> OBSERVATION: outputs -->
+  <line x1="285" y1="576" x2="285" y2="646" stroke="#5b8fb9" stroke-width="2.2" marker-end="url(#parr)"/>
+  <rect x="204" y="602" width="162" height="20" rx="10" fill="#ffffff" stroke="#5b8fb9" stroke-width="1.2"/>
+  <text x="285" y="616" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#3a6ea8">outputs · telemetry</text>
+
+  <!-- 5. Upward evidence channels on the right margin (never cross boxes):
+       edge -> telemetry ingest (x=1198), receipt verify -> ledger (x=1224) -->
+  <path d="M 855 508 L 1198 470 L 1198 198 L 745 198 L 745 208" fill="none" stroke="#7a68b8" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#parrP)"/>
+  <rect x="1008" y="318" width="180" height="20" rx="10" fill="#ffffff" stroke="#7a68b8" stroke-width="1.2"/>
+  <text x="1098" y="332" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#5d4ba0">decision telemetry</text>
+
+  <path d="M 1135 678 L 1224 678 L 1224 228 L 1139 228" fill="none" stroke="#3d8b4f" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#parrG)"/>
+  <rect x="1040" y="204" width="196" height="20" rx="10" fill="#ffffff" stroke="#3d8b4f" stroke-width="1.2"/>
+  <text x="1138" y="218" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#2e7d46">receipts · ledger evidence</text>
 </svg>

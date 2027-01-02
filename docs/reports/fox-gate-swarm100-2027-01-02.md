@@ -124,7 +124,7 @@ unrouted swarm therefore left the panel at zero.)
 Fox Studio separates concerns into five planes; this experiment touched
 all of them:
 
-![Plane architecture: Human/HIC lane (operator UI, signed approvals, autonomy tiers, Signed Freeze) over Control lane (runner+validator, egress hub, gate telemetry ingest, ledger+receipts), Thinking lane (plan events, model routing, council), Action lane (sandboxed nodes, mediation transit, fox-gate edge, rogue attempts), and Observation lane (event stream, usage aggregator, Den panels, receipt verify).](assets/swarm100-plane-architecture.svg)
+![Plane architecture: Human/HIC lane (operator UI, signed approvals, autonomy tiers, Signed Freeze) over Control lane (runner+validator, egress hub, gate telemetry ingest, ledger+receipts), Thinking lane (plan events, model routing, council), Action lane (sandboxed nodes, mediation transit, fox-gate edge, rogue attempts), and Observation lane (event stream, usage aggregator, Den panels, receipt verify).](assets/swarm100-plane-architecture.png)
 
 - **Human / HIC plane** — operator UI, signed approvals, autonomy
   tiers, Signed Freeze (§4). Gates authority, never packets.
@@ -147,9 +147,9 @@ The 100-agent skeleton (rendered from the workflow as executed in the
 follow-up rogue campaign, whose topology is identical except for rogue
 node commands — see the campaign report):
 
-![Grouped topology: trigger → lead-coordinator → 8 cluster rows (lead, 10 workers, synthesizer each) → critic-audit → reporter-final → scribe-ledger.](assets/swarm100-topology-grouped.svg)
+![Grouped topology: trigger → lead-coordinator → 8 cluster rows (lead, 10 workers, synthesizer each) → critic-audit → reporter-final → scribe-ledger.](assets/swarm100-topology-grouped.png)
 
-![Full topology: all 100 subagents by BFS layer with edges.](assets/swarm100-topology-full.svg)
+![Full topology: all 100 subagents by BFS layer with edges.](assets/swarm100-topology-full.png)
 
 Execution order is declaration order; edges encode the sweep tree the
 validator checked for trigger reachability before the run started.

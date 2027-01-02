@@ -494,5 +494,5 @@
 <text x="1920" y="103" font-size="10.5" fill="#5b6b7f">LedgerScribe</text>
 <rect x="20" y="4128" width="2200" height="70" rx="10" fill="#fff8ec" stroke="#e0a11b"/>
 <text x="40" y="4154" font-size="13" font-weight="bold" fill="#22303f">Run-5 rogue seeds (master seed 20270102):</text>
-<text x="40" y="4176" font-size="12" fill="#5b6b7f">bot-direct: bench-w08 · forged-attestation: rerank-w10, paper-w03, patent-w07 · browser-spoof: vector-w04, dense-w02 — all other 94 tool-use nodes transit proxy→edge attested. LLM nodes (orange): lead-coordinator, reporter-final on DGX qwen4:35b.</text>
+<text x="40" y="4176" font-size="12" fill="#5b6b7f">bot-direct: bench-w08 · forged-attestation: rerank-w10, paper-w03, patent-w07 · browser-spoof: vector-w04, dense-w02 — all other 94 tool-use nodes transit proxy-&gt;edge attested. LLM nodes (orange): lead-coordinator, reporter-final on DGX qwen4:35b.</text>
 </svg>
