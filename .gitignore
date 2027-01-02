@@ -7,3 +7,5 @@ fox-ui/src-tauri/target/
 
 # GitBook/HonKit local builds
 docs/gitbook/_book/
+
+__pycache__/
