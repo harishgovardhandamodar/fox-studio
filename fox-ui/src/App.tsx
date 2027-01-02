@@ -68,6 +68,20 @@ export default function App() {
     localStorage.setItem("fox.theme", theme);
   }, [theme]);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  // Theater vs Forensics share view "live"; track which entry was chosen
+  // so the sidebar highlight (and click feedback) reflects the mode.
+  const [forensicsActive, setForensicsActive] = useState(false);
+  const goNav = useCallback((n: { id: View; forensics?: boolean }) => {
+    setAppMode("studio");
+    if (n.forensics) {
+      setView("live");
+      setForensicsActive(true);
+      setReplaySignal((s) => s + 1);
+    } else {
+      setView(n.id);
+      setForensicsActive(false);
+    }
+  }, []);
   const [memorySpiffeId, setMemorySpiffeId] = useState<string>("");
   const [replaySignal, setReplaySignal] = useState(0);
   const [workflow, setWorkflow] = useState<AgentWorkflow>(() => {
@@ -147,8 +161,7 @@ export default function App() {
         const nav = NAV[Number(e.key) - 1];
         if (nav) {
           e.preventDefault();
-          setAppMode("studio");
-          setView(nav.id);
+          goNav(nav);
         }
         return;
       }
@@ -174,6 +187,7 @@ export default function App() {
   const startRun = useCallback(async () => {
     setEvents([]);
     setAppMode("studio");
+    setForensicsActive(false);
     setView("live");
     try {
       const r = await api.startRun(workflow);
@@ -277,14 +291,12 @@ export default function App() {
         <nav className="flex-1 min-h-0 overflow-y-auto px-2 space-y-1">
           {NAV.map((n) => {
             const Icon = n.icon;
-            const active = view === n.id && !n.forensics;
+            const active = n.forensics
+              ? view === "live" && forensicsActive
+              : view === n.id && (n.id !== "live" || !forensicsActive);
             return (
-              <button key={`${n.id}-${n.label}`}
-                onClick={() => {
-                  setAppMode("studio");
-                  if (n.forensics) { setView("live"); setReplaySignal((s) => s + 1); }
-                  else setView(n.id);
-                }}
+              <button key={`${n.id}-${n.label}`} aria-current={active ? "page" : undefined}
+                onClick={() => goNav(n)}
                 className={`w-full flex items-center gap-2 rounded px-3 py-2 text-sm text-left ${
                   active ? "bg-fox-accent text-black font-semibold" : "hover:bg-fox-alt text-fox-text"}`}>
                 <Icon size={16} /> {n.label}
@@ -390,7 +402,7 @@ export default function App() {
           <AgentsView
             initialAgentId={selectedAgentId}
             onOpenMemory={(spiffeId) => { setMemorySpiffeId(spiffeId); setView("memory"); }}
-            onOpenForensics={() => { setView("live"); setReplaySignal((s) => s + 1); }}
+            onOpenForensics={() => { setView("live"); setForensicsActive(true); setReplaySignal((s) => s + 1); }}
           />
         )}
         {view === "memory" && <MemoryView initialSpiffeId={memorySpiffeId} />}
@@ -442,7 +454,7 @@ export default function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onApply={(wf) => { setWorkflow(wf); setView("canvas"); }}
-        onNavigate={(v) => setView(v as View)}
+        onNavigate={(v) => { setView(v as View); setForensicsActive(false); }}
         onRunCurrent={() => void startRun()}
       />
 
