@@ -245,6 +245,10 @@ export default function UsageView() {
   // Circuit <-> list highlight sync: hover is transient, click pins.
   const [hoverNode, setHoverNode] = useState<string | null>(null);
   const [pinnedNode, setPinnedNode] = useState<string | null>(null);
+  // Stats scope: aggregate totals vs the selected swarm only.
+  // Selecting a swarm row or a circuit pad switches to "selected";
+  // the Stats header toggle switches back to totals.
+  const [statsScope, setStatsScope] = useState<"totals" | "selected">("totals");
   const activeNodeId = hoverNode ?? pinnedNode;
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   useEffect(() => { setHoverNode(null); setPinnedNode(null); }, [selectedId]);
@@ -272,14 +276,71 @@ export default function UsageView() {
   const completePct = totals && totals.sessions > 0
     ? Math.round(((totals.by_status.complete ?? 0) / totals.sessions) * 100)
     : 0;
+  // Scoped stats view: aggregate totals vs the selected swarm only.
+  const view = useMemo(() => {
+    if (statsScope === "selected" && selected) {
+      const byModel = new Map<string, { model: string; calls: number; tokens_est: number; secs: number }>();
+      for (const n of selected.nodes) {
+        const e = byModel.get(n.model) ?? { model: n.model, calls: 0, tokens_est: 0, secs: 0 };
+        e.calls += 1;
+        e.tokens_est += n.tokens_est;
+        e.secs += n.duration_secs;
+        byModel.set(n.model, e);
+      }
+      const models = [...byModel.values()]
+        .map((m) => ({
+          ...m,
+          tok_s: m.secs >= 0.5 ? m.tokens_est / m.secs : 0,
+          pct: selected.tokens_est > 0 ? (m.tokens_est / selected.tokens_est) * 100 : 0,
+        }))
+        .sort((a, b) => b.tokens_est - a.tokens_est);
+      const series = selected.nodes
+        .filter((n) => n.node_id !== "__run__")
+        .map((n) => ({ ts: n.node_id, tok_s: n.tok_s }));
+      const pos = series.map((s) => s.tok_s).filter((v) => v > 0);
+      return {
+        tokens: selected.tokens_est,
+        sessionsLabel: `1 session · ${selected.run_id.slice(0, 8)}`,
+        events: selected.events,
+        byStatus: { [selected.status]: 1 } as Record<string, number>,
+        sessions: 1,
+        wallSpan: selected.duration_secs,
+        models,
+        speedNow: [...series].reverse().find((s) => s.tok_s > 0)?.tok_s ?? 0,
+        speedAvg: pos.length ? pos.reduce((a, b) => a + b, 0) / pos.length : 0,
+        speedMax: pos.length ? Math.max(...pos) : 0,
+        series,
+        lanesSrc: selected.lanes_secs,
+        chip: selected.status === "complete" ? "100% complete" : selected.status,
+        modelsNote: "×N = subagents on this model in the selected swarm · speed = per-node tok/s",
+      };
+    }
+    return {
+      tokens: totals?.tokens_est ?? 0,
+      sessionsLabel: `${totals?.sessions ?? 0} sessions`,
+      events: totals?.events ?? 0,
+      byStatus: totals?.by_status ?? {},
+      sessions: totals?.sessions ?? 0,
+      wallSpan: totals?.wall_span_secs ?? 0,
+      models: stats?.models ?? [],
+      speedNow: stats?.speed.now ?? 0,
+      speedAvg: stats?.speed.avg ?? 0,
+      speedMax: stats?.speed.max ?? 0,
+      series: stats?.speed.series ?? [],
+      lanesSrc: totals?.lanes_secs ?? {},
+      chip: `${completePct}% complete`,
+      modelsNote: "",
+    };
+  }, [stats, statsScope, selected, totals, completePct]);
+
   const lanes = useMemo(() => {
-    const src = totals?.lanes_secs ?? {};
-    const entries = Object.entries(src).filter(([, v]) => v > 0);
+    const entries = Object.entries(view.lanesSrc).filter(([, v]) => v > 0);
     const sum = entries.reduce((a, [, v]) => a + v, 0);
     return { entries: entries.sort((a, b) => b[1] - a[1]), sum };
-  }, [totals]);
+  }, [view]);
 
   const selectNode = (nodeId: string) => {
+    setStatsScope("selected");
     setPinnedNode((prev) => (prev === nodeId ? null : nodeId));
     if (pinnedNode !== nodeId && selected) {
       const runId = selected.run_id;
@@ -356,7 +417,7 @@ export default function UsageView() {
                   <div key={sw.run_id} className={isSel ? "bg-fox-alt/60" : ""}>
                     <button
                       className="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-fox-alt/80"
-                      onClick={() => setSelectedId(sw.run_id)}
+                      onClick={() => { setSelectedId(sw.run_id); setStatsScope("selected"); }}
                     >
                       <span
                         className="text-fox-muted shrink-0"
@@ -415,36 +476,52 @@ export default function UsageView() {
 
           {/* ── Stats ─────────────────────────────────────────────────── */}
           <section className="bg-fox-surface border border-fox-border rounded-xl p-4">
-            <header className="flex items-center gap-2">
+            <header className="flex items-center gap-2 flex-wrap">
               <Gauge size={15} className="text-fox-accent" />
               <span className="font-semibold text-sm">Stats</span>
+              {statsScope === "selected" && selected && (
+                <span className="text-[11px] text-fox-faint font-mono truncate">{selected.workflow_name} · {selected.run_id.slice(0, 8)}</span>
+              )}
               <span className="flex-1" />
-              <span className="font-mono text-xs" style={{ color: LIME }}>{completePct}% complete</span>
+              <div className="flex rounded-lg border border-fox-border overflow-hidden text-[11px] font-semibold" role="group" aria-label="Stats scope">
+                {(["totals", "selected"] as const).map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setStatsScope(s)}
+                    disabled={s === "selected" && !selected}
+                    title={s === "totals" ? "Aggregate across all sampled runs" : "Only the selected swarm — click a swarm row above or a circuit pad"}
+                    className={`px-2.5 py-1 ${statsScope === s ? "bg-fox-accent text-black" : "bg-fox-alt text-fox-muted hover:text-fox-text"} disabled:opacity-40`}
+                  >
+                    {s === "totals" ? "Totals" : "Selected"}
+                  </button>
+                ))}
+              </div>
+              <span className="font-mono text-xs" style={{ color: LIME }}>{view.chip}</span>
             </header>
 
             <div className="mt-3 flex items-end gap-3 flex-wrap">
-              <span className="text-4xl font-bold leading-none tabular-nums">{fmtTok(totals?.tokens_est ?? 0)}</span>
-              <span className="text-sm text-fox-muted pb-0.5">tokens est. · {totals?.sessions ?? 0} sessions · {totals?.events ?? 0} events</span>
+              <span className="text-4xl font-bold leading-none tabular-nums">{fmtTok(view.tokens)}</span>
+              <span className="text-sm text-fox-muted pb-0.5">tokens est. · {view.sessionsLabel} · {view.events} events</span>
             </div>
 
             {/* status mix bar */}
-            {totals && totals.sessions > 0 && (
+            {view.sessions > 0 && (
               <div className="mt-3">
                 <div className="flex h-2 rounded-full overflow-hidden bg-fox-high">
-                  {Object.entries(totals.by_status).map(([st, c], i) => (
+                  {Object.entries(view.byStatus).map(([st, c], i) => (
                     <div
                       key={st}
-                      title={`${st}: ${c} (${Math.round((c / totals.sessions) * 100)}%)`}
+                      title={`${st}: ${c} (${Math.round((c / view.sessions) * 100)}%)`}
                       style={{
-                        width: `${(c / totals.sessions) * 100}%`,
+                        width: `${(c / view.sessions) * 100}%`,
                         background: st === "complete" ? TRACE : st === "denied" ? "#f2708a" : st === "killed" ? "#f5a623" : MODEL_COLORS[(i + 3) % MODEL_COLORS.length],
                       }}
                     />
                   ))}
                 </div>
                 <div className="mt-1 flex gap-3 text-[11px] text-fox-muted flex-wrap">
-                  {Object.entries(totals.by_status).map(([st, c]) => (
-                    <span key={st}>{st} {c} ({Math.round((c / totals.sessions) * 100)}%)</span>
+                  {Object.entries(view.byStatus).map(([st, c]) => (
+                    <span key={st}>{st} {c} ({Math.round((c / view.sessions) * 100)}%)</span>
                   ))}
                 </div>
               </div>
@@ -458,8 +535,8 @@ export default function UsageView() {
                 <span className="w-16 text-right">tokens</span>
                 <span className="w-10 text-right">%</span>
               </div>
-              {stats.models.length === 0 && <p className="mt-2 text-xs text-fox-faint">no model-attributed node activity in this window</p>}
-              {stats.models.slice(0, 8).map((m, i) => (
+              {view.models.length === 0 && <p className="mt-2 text-xs text-fox-faint">no model-attributed node activity in this scope</p>}
+              {view.models.slice(0, 8).map((m, i) => (
                 <div key={m.model} className="flex items-baseline mt-1.5 text-sm">
                   <span className="w-2 h-2 rounded-full shrink-0 self-center mr-2" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />
                   <span className="flex-1 min-w-0 truncate font-mono text-[13px]" title={m.model}>
@@ -470,6 +547,7 @@ export default function UsageView() {
                   <span className="w-10 text-right font-mono text-xs text-fox-muted">{Math.round(m.pct)}</span>
                 </div>
               ))}
+              {view.modelsNote && <p className="mt-1 text-[10px] text-fox-faint">{view.modelsNote}</p>}
             </div>
 
             {/* speed */}
@@ -478,15 +556,17 @@ export default function UsageView() {
                 <span className="font-semibold text-sm">Speed</span>
                 <span className="flex-1" />
                 <span className="text-xs font-mono text-fox-muted">
-                  now <span className="text-fox-text">{fmtRate(stats.speed.now)}</span>{" "}
-                  avg <span className="text-fox-text">{fmtRate(stats.speed.avg)}</span>{" "}
-                  max <span className="text-fox-text">{fmtRate(stats.speed.max)}</span> tok/s
+                  now <span className="text-fox-text">{fmtRate(view.speedNow)}</span>{" "}
+                  avg <span className="text-fox-text">{fmtRate(view.speedAvg)}</span>{" "}
+                  max <span className="text-fox-text">{fmtRate(view.speedMax)}</span> tok/s
                 </span>
               </div>
-              <SpeedChart series={stats.speed.series} />
-              {stats.speed.max === 0 && (
+              <SpeedChart series={view.series} />
+              {view.speedMax === 0 && (
                 <p className="text-[11px] text-fox-faint -mt-1">
-                  Flat here means the sampled runs were sub-second mock nodes; real LLM runs (seconds of generation) register speed.
+                  {statsScope === "selected"
+                    ? "Flat here means this swarm's nodes were sub-second; LLM nodes with seconds of generation register speed."
+                    : "Flat here means the sampled runs were sub-second mock nodes; real LLM runs (seconds of generation) register speed."}
                 </p>
               )}
             </div>
@@ -494,9 +574,9 @@ export default function UsageView() {
             {/* time lanes */}
             <div className="mt-5">
               <div className="flex items-baseline flex-wrap gap-x-3">
-                <span className="font-semibold text-sm">Time, {totals?.sessions ?? 0} sessions</span>
+                <span className="font-semibold text-sm">Time, {view.sessionsLabel}</span>
                 <span className="flex-1" />
-                <span className="text-xs font-mono text-fox-muted">wall clock <span className="text-fox-text">{fmtDur(totals?.wall_span_secs ?? 0)}</span></span>
+                <span className="text-xs font-mono text-fox-muted">wall clock <span className="text-fox-text">{fmtDur(view.wallSpan)}</span></span>
               </div>
               {lanes.sum > 0 ? (
                 <>
@@ -519,7 +599,7 @@ export default function UsageView() {
                   </div>
                 </>
               ) : (
-                <p className="mt-2 text-xs text-fox-faint">no inter-event gaps recorded in this window (all runs sub-second)</p>
+                <p className="mt-2 text-xs text-fox-faint">no inter-event gaps recorded in this scope (all sub-second)</p>
               )}
             </div>
 
