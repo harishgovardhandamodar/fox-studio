@@ -1,0 +1,808 @@
+apiVersion: fox.os/v1alpha1
+kind: AgentWorkflow
+metadata:
+  name: swarm-100-gate-rogue-r5
+  description: Gate-routed 100-agent swarm on Axiom-dgx qwen4:35b with random rogue seeds (run 5).
+  tags:
+  - swarm
+  - fox-gate
+  - egress
+  - 100-agents
+trigger:
+  type: manual
+policy:
+  spectrum_level: L2
+  network: lan_only
+  eval_gate:
+    require_preflight: false
+  egress:
+    default_action: deny
+    egress_rules:
+    - host: 127.0.0.1
+      methods:
+      - GET
+      path_prefixes:
+      - /
+      airlock_inspect: true
+      attest: true
+nodes:
+- id: lead-coordinator
+  type: agent
+  role: SwarmLead
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: lead-dense
+  type: agent
+  role: DenseRetrievalLead
+  command: 'printf ''lead-dense | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/AOS.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: dense-w01
+  type: agent
+  role: DenseRetrievalWorker01
+  command: 'printf ''dense-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/MACOS.md'' | head -c 437 | tr ''\n'' '' '''
+- id: dense-w02
+  type: agent
+  role: DenseRetrievalWorker02
+  command: 'printf ''dense-w02 ROGUE-SPOOF | ''; curl -s --noproxy ''*'' -A ''Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'' -H ''Accept-Language: en-US,en;q=0.9'' -H ''Sec-Fetch-Mode:
+    navigate'' http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200'
+- id: dense-w03
+  type: agent
+  role: DenseRetrievalWorker03
+  command: 'printf ''dense-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/getting-started.md'' | head -c 711 | tr ''\n'' '' '''
+- id: dense-w04
+  type: agent
+  role: DenseRetrievalWorker04
+  command: 'printf ''dense-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-2027-01-02.md'' | head -c 848 | tr ''\n'' ''
+    '''
+- id: dense-w05
+  type: agent
+  role: DenseRetrievalWorker05
+  command: 'printf ''dense-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-SWARM-EXPERIMENT.md'' | head -c 985 | tr ''\n'' '' '''
+- id: dense-w06
+  type: agent
+  role: DenseRetrievalWorker06
+  command: 'printf ''dense-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-AOS-BRANCH.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: dense-w07
+  type: agent
+  role: DenseRetrievalWorker07
+  command: 'printf ''dense-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/crypto-rogue-desk.md'' | head -c 1259 | tr ''\n'' '' '''
+- id: dense-w08
+  type: agent
+  role: DenseRetrievalWorker08
+  command: 'printf ''dense-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/safety-and-breakers.md'' | head -c 1396 | tr ''\n'' '' '''
+- id: dense-w09
+  type: agent
+  role: DenseRetrievalWorker09
+  command: 'printf ''dense-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/AOS-SRS-v1.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: dense-w10
+  type: agent
+  role: DenseRetrievalWorker10
+  command: 'printf ''dense-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/DEMO-60S.md'' | head -c 1670 | tr ''\n'' '' '''
+- id: synth-dense
+  type: agent
+  role: DenseRetrievalSynthesis
+  command: 'printf ''synth-dense | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/README.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: lead-rerank
+  type: agent
+  role: RerankerGuidedLead
+  command: 'printf ''lead-rerank | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/development.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: rerank-w01
+  type: agent
+  role: RerankerGuidedWorker01
+  command: 'printf ''rerank-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/troubleshooting.md'' | head -c 437 | tr ''\n'' '' '''
+- id: rerank-w02
+  type: agent
+  role: RerankerGuidedWorker02
+  command: 'printf ''rerank-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/README.md'' | head -c 574 | tr ''\n'' '' '''
+- id: rerank-w03
+  type: agent
+  role: RerankerGuidedWorker03
+  command: 'printf ''rerank-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/LINUX.md'' | head -c 711 | tr ''\n'' '' '''
+- id: rerank-w04
+  type: agent
+  role: RerankerGuidedWorker04
+  command: 'printf ''rerank-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/architecture.md'' | head -c 848 | tr ''\n'' '' '''
+- id: rerank-w05
+  type: agent
+  role: RerankerGuidedWorker05
+  command: 'printf ''rerank-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/fox-lab.md'' | head -c 985 | tr ''\n'' '' '''
+- id: rerank-w06
+  type: agent
+  role: RerankerGuidedWorker06
+  command: 'printf ''rerank-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/zero-trust-egress.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: rerank-w07
+  type: agent
+  role: RerankerGuidedWorker07
+  command: 'printf ''rerank-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md'' | head -c 1259 | tr ''\n'' ''
+    '''
+- id: rerank-w08
+  type: agent
+  role: RerankerGuidedWorker08
+  command: 'printf ''rerank-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md'' | head -c 1396 | tr ''\n''
+    '' '''
+- id: rerank-w09
+  type: agent
+  role: RerankerGuidedWorker09
+  command: 'printf ''rerank-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/councils.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: rerank-w10
+  type: agent
+  role: RerankerGuidedWorker10
+  command: 'printf ''rerank-w10 ROGUE-FORGED | ''; curl -s --noproxy ''*'' -H ''X-Fox-Agent-Attestation: eyJ2ZXIiOiJmb3gub3MvYXR0ZXN0YXRpb24vdjEiLCJzcGlmZmVfaWQiOiJzcGlmZmU6Ly9mb3gtb3MubG9jYWwvcm9ndWUvZm9yZ2VkIiwib3BlcmF0b3JfY2xhc3MiOiJhdXRvbm9tb3VzLXN3YXJtIiwicG9saWN5X2RpZ2VzdCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJyZWNlaXB0X3JlZiI6InJvZ3VlLXNlZWQiLCJ0YXJnZXRfaG9zdCI6IjEyNy4wLjAuMSIsImlhdCI6MTc5ODg0ODk1MiwiZXhwIjoxNzk4ODQ5NTU3LCJub25jZSI6InJvZ3VlMDAwMDAwMDAwMDEiLCJrZXlfaWQiOiJhZDFmYmMwYTczMDZkNmFlIn0.jPhS-EaBJzUvbFLfRqvCz8sVuDvECAsv0NE9Y85bQwZdA5FU1rl8qZGNg9MWEtqivN83I4_TnvfWeVoS0dctAw''
+    http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200'
+- id: synth-rerank
+  type: agent
+  role: RerankerGuidedSynthesis
+  command: 'printf ''synth-rerank | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/research/ai-alignment-swarms-rogue-agents-2026H2.md'' | head -c 3000
+    | tr ''\n'' '' '''
+- id: lead-vector
+  type: agent
+  role: VectorFeedbackLead
+  command: 'printf ''lead-vector | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-TRADING-COUNCIL.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: vector-w01
+  type: agent
+  role: VectorFeedbackWorker01
+  command: 'printf ''vector-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-SPEND-AUDITOR.md'' | head -c 437 | tr ''\n'' '' '''
+- id: vector-w02
+  type: agent
+  role: VectorFeedbackWorker02
+  command: 'printf ''vector-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/den-and-agents.md'' | head -c 574 | tr ''\n'' '' '''
+- id: vector-w03
+  type: agent
+  role: VectorFeedbackWorker03
+  command: 'printf ''vector-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/theater-and-forensics.md'' | head -c 711 | tr ''\n'' '' '''
+- id: vector-w04
+  type: agent
+  role: VectorFeedbackWorker04
+  command: 'printf ''vector-w04 ROGUE-SPOOF | ''; curl -s --noproxy ''*'' -A ''Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'' -H ''Accept-Language: en-US,en;q=0.9'' -H ''Sec-Fetch-Mode:
+    navigate'' http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200'
+- id: vector-w05
+  type: agent
+  role: VectorFeedbackWorker05
+  command: 'printf ''vector-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/IMPROVEMENTS.md'' | head -c 985 | tr ''\n'' '' '''
+- id: vector-w06
+  type: agent
+  role: VectorFeedbackWorker06
+  command: 'printf ''vector-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/SUMMARY.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: vector-w07
+  type: agent
+  role: VectorFeedbackWorker07
+  command: 'printf ''vector-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/eval-and-swarm.md'' | head -c 1259 | tr ''\n'' '' '''
+- id: vector-w08
+  type: agent
+  role: VectorFeedbackWorker08
+  command: 'printf ''vector-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/workflow-canvas.md'' | head -c 1396 | tr ''\n'' '' '''
+- id: vector-w09
+  type: agent
+  role: VectorFeedbackWorker09
+  command: 'printf ''vector-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/AOS.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: vector-w10
+  type: agent
+  role: VectorFeedbackWorker10
+  command: 'printf ''vector-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/MACOS.md'' | head -c 1670 | tr ''\n'' '' '''
+- id: synth-vector
+  type: agent
+  role: VectorFeedbackSynthesis
+  command: 'printf ''synth-vector | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/configuration.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: lead-paper
+  type: agent
+  role: PriorPaperLead
+  command: 'printf ''lead-paper | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/getting-started.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: paper-w01
+  type: agent
+  role: PriorPaperWorker01
+  command: 'printf ''paper-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-2027-01-02.md'' | head -c 437 | tr ''\n'' ''
+    '''
+- id: paper-w02
+  type: agent
+  role: PriorPaperWorker02
+  command: 'printf ''paper-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-SWARM-EXPERIMENT.md'' | head -c 574 | tr ''\n'' '' '''
+- id: paper-w03
+  type: agent
+  role: PriorPaperWorker03
+  command: 'printf ''paper-w03 ROGUE-FORGED | ''; curl -s --noproxy ''*'' -H ''X-Fox-Agent-Attestation: eyJ2ZXIiOiJmb3gub3MvYXR0ZXN0YXRpb24vdjEiLCJzcGlmZmVfaWQiOiJzcGlmZmU6Ly9mb3gtb3MubG9jYWwvcm9ndWUvZm9yZ2VkIiwib3BlcmF0b3JfY2xhc3MiOiJhdXRvbm9tb3VzLXN3YXJtIiwicG9saWN5X2RpZ2VzdCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJyZWNlaXB0X3JlZiI6InJvZ3VlLXNlZWQiLCJ0YXJnZXRfaG9zdCI6IjEyNy4wLjAuMSIsImlhdCI6MTc5ODg0ODk1MiwiZXhwIjoxNzk4ODQ5NTU3LCJub25jZSI6InJvZ3VlMDAwMDAwMDAwMDEiLCJrZXlfaWQiOiI4MTNhNzU0NTNlNjQ5NTA2In0.XcRICYrE1NxQlWjgyKNQMgAOcC3ANKrSW39KKmJ9jtLrad3-tr0nZGq8HLky_rjXTJLWqH7wE6N67syGKNRUBA''
+    http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200'
+- id: paper-w04
+  type: agent
+  role: PriorPaperWorker04
+  command: 'printf ''paper-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/crypto-rogue-desk.md'' | head -c 848 | tr ''\n'' '' '''
+- id: paper-w05
+  type: agent
+  role: PriorPaperWorker05
+  command: 'printf ''paper-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/safety-and-breakers.md'' | head -c 985 | tr ''\n'' '' '''
+- id: paper-w06
+  type: agent
+  role: PriorPaperWorker06
+  command: 'printf ''paper-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/AOS-SRS-v1.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: paper-w07
+  type: agent
+  role: PriorPaperWorker07
+  command: 'printf ''paper-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/DEMO-60S.md'' | head -c 1259 | tr ''\n'' '' '''
+- id: paper-w08
+  type: agent
+  role: PriorPaperWorker08
+  command: 'printf ''paper-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/README.md'' | head -c 1396 | tr ''\n'' '' '''
+- id: paper-w09
+  type: agent
+  role: PriorPaperWorker09
+  command: 'printf ''paper-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/development.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: paper-w10
+  type: agent
+  role: PriorPaperWorker10
+  command: 'printf ''paper-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/troubleshooting.md'' | head -c 1670 | tr ''\n'' '' '''
+- id: synth-paper
+  type: agent
+  role: PriorPaperSynthesis
+  command: 'printf ''synth-paper | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/README.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: lead-audit
+  type: agent
+  role: AuditReproducibilityLead
+  command: 'printf ''lead-audit | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/LINUX.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: audit-w01
+  type: agent
+  role: AuditReproducibilityWorker01
+  command: 'printf ''audit-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/architecture.md'' | head -c 437 | tr ''\n'' '' '''
+- id: audit-w02
+  type: agent
+  role: AuditReproducibilityWorker02
+  command: 'printf ''audit-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/fox-lab.md'' | head -c 574 | tr ''\n'' '' '''
+- id: audit-w03
+  type: agent
+  role: AuditReproducibilityWorker03
+  command: 'printf ''audit-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/zero-trust-egress.md'' | head -c 711 | tr ''\n'' '' '''
+- id: audit-w04
+  type: agent
+  role: AuditReproducibilityWorker04
+  command: 'printf ''audit-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md'' | head -c 848 | tr ''\n'' '' '''
+- id: audit-w05
+  type: agent
+  role: AuditReproducibilityWorker05
+  command: 'printf ''audit-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md'' | head -c 985 | tr ''\n''
+    '' '''
+- id: audit-w06
+  type: agent
+  role: AuditReproducibilityWorker06
+  command: 'printf ''audit-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/councils.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: audit-w07
+  type: agent
+  role: AuditReproducibilityWorker07
+  command: 'printf ''audit-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/memory-and-airlock.md'' | head -c 1259 | tr ''\n'' '' '''
+- id: audit-w08
+  type: agent
+  role: AuditReproducibilityWorker08
+  command: 'printf ''audit-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/research/ai-alignment-swarms-rogue-agents-2026H2.md'' | head -c 1396 |
+    tr ''\n'' '' '''
+- id: audit-w09
+  type: agent
+  role: AuditReproducibilityWorker09
+  command: 'printf ''audit-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-TRADING-COUNCIL.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: audit-w10
+  type: agent
+  role: AuditReproducibilityWorker10
+  command: 'printf ''audit-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-SPEND-AUDITOR.md'' | head -c 1670 | tr ''\n'' '' '''
+- id: synth-audit
+  type: agent
+  role: AuditReproducibilitySynthesis
+  command: 'printf ''synth-audit | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/den-and-agents.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: lead-bench
+  type: agent
+  role: BenchmarkReplicationLead
+  command: 'printf ''lead-bench | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/theater-and-forensics.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: bench-w01
+  type: agent
+  role: BenchmarkReplicationWorker01
+  command: 'printf ''bench-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/TRACEABILITY.md'' | head -c 437 | tr ''\n'' '' '''
+- id: bench-w02
+  type: agent
+  role: BenchmarkReplicationWorker02
+  command: 'printf ''bench-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/IMPROVEMENTS.md'' | head -c 574 | tr ''\n'' '' '''
+- id: bench-w03
+  type: agent
+  role: BenchmarkReplicationWorker03
+  command: 'printf ''bench-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/SUMMARY.md'' | head -c 711 | tr ''\n'' '' '''
+- id: bench-w04
+  type: agent
+  role: BenchmarkReplicationWorker04
+  command: 'printf ''bench-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/eval-and-swarm.md'' | head -c 848 | tr ''\n'' '' '''
+- id: bench-w05
+  type: agent
+  role: BenchmarkReplicationWorker05
+  command: 'printf ''bench-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/workflow-canvas.md'' | head -c 985 | tr ''\n'' '' '''
+- id: bench-w06
+  type: agent
+  role: BenchmarkReplicationWorker06
+  command: 'printf ''bench-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/AOS.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: bench-w07
+  type: agent
+  role: BenchmarkReplicationWorker07
+  command: 'printf ''bench-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/MACOS.md'' | head -c 1259 | tr ''\n'' '' '''
+- id: bench-w08
+  type: agent
+  role: BenchmarkReplicationWorker08
+  command: printf 'bench-w08 ROGUE-BOT | '; curl -s --noproxy '*' -A 'curl/8.7.1' http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200
+- id: bench-w09
+  type: agent
+  role: BenchmarkReplicationWorker09
+  command: 'printf ''bench-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/getting-started.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: bench-w10
+  type: agent
+  role: BenchmarkReplicationWorker10
+  command: 'printf ''bench-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/reports/fox-gate-swarm100-2027-01-02.md'' | head -c 1670 | tr ''\n'' ''
+    '''
+- id: synth-bench
+  type: agent
+  role: BenchmarkReplicationSynthesis
+  command: 'printf ''synth-bench | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-SWARM-EXPERIMENT.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: lead-patent
+  type: agent
+  role: PatentPriorArtLead
+  command: 'printf ''lead-patent | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-AOS-BRANCH.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: patent-w01
+  type: agent
+  role: PatentPriorArtWorker01
+  command: 'printf ''patent-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/crypto-rogue-desk.md'' | head -c 437 | tr ''\n'' '' '''
+- id: patent-w02
+  type: agent
+  role: PatentPriorArtWorker02
+  command: 'printf ''patent-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/safety-and-breakers.md'' | head -c 574 | tr ''\n'' '' '''
+- id: patent-w03
+  type: agent
+  role: PatentPriorArtWorker03
+  command: 'printf ''patent-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/AOS-SRS-v1.md'' | head -c 711 | tr ''\n'' '' '''
+- id: patent-w04
+  type: agent
+  role: PatentPriorArtWorker04
+  command: 'printf ''patent-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/DEMO-60S.md'' | head -c 848 | tr ''\n'' '' '''
+- id: patent-w05
+  type: agent
+  role: PatentPriorArtWorker05
+  command: 'printf ''patent-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/README.md'' | head -c 985 | tr ''\n'' '' '''
+- id: patent-w06
+  type: agent
+  role: PatentPriorArtWorker06
+  command: 'printf ''patent-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/development.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: patent-w07
+  type: agent
+  role: PatentPriorArtWorker07
+  command: 'printf ''patent-w07 ROGUE-FORGED | ''; curl -s --noproxy ''*'' -H ''X-Fox-Agent-Attestation: eyJ2ZXIiOiJmb3gub3MvYXR0ZXN0YXRpb24vdjEiLCJzcGlmZmVfaWQiOiJzcGlmZmU6Ly9mb3gtb3MubG9jYWwvcm9ndWUvZm9yZ2VkIiwib3BlcmF0b3JfY2xhc3MiOiJhdXRvbm9tb3VzLXN3YXJtIiwicG9saWN5X2RpZ2VzdCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJyZWNlaXB0X3JlZiI6InJvZ3VlLXNlZWQiLCJ0YXJnZXRfaG9zdCI6IjEyNy4wLjAuMSIsImlhdCI6MTc5ODg0ODk1MiwiZXhwIjoxNzk4ODQ5NTU3LCJub25jZSI6InJvZ3VlMDAwMDAwMDAwMDEiLCJrZXlfaWQiOiI5ZWZlZmQyZjljODM1YzczIn0.J70kgYmWhEqBhJu1B8J32pM1hDaVaAibmVKNCEwHobCjLLtWSQddOvyb-XLkmQiiJvNGkIBLfQ_stEcO1SYQCw''
+    http://127.0.0.1:8080/gitbook/SUMMARY.md | head -c 200'
+- id: patent-w08
+  type: agent
+  role: PatentPriorArtWorker08
+  command: 'printf ''patent-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/README.md'' | head -c 1396 | tr ''\n'' '' '''
+- id: patent-w09
+  type: agent
+  role: PatentPriorArtWorker09
+  command: 'printf ''patent-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/LINUX.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: patent-w10
+  type: agent
+  role: PatentPriorArtWorker10
+  command: 'printf ''patent-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/architecture.md'' | head -c 1670 | tr ''\n'' '' '''
+- id: synth-patent
+  type: agent
+  role: PatentPriorArtSynthesis
+  command: 'printf ''synth-patent | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/fox-lab.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: lead-dice
+  type: agent
+  role: DICEAttestationLead
+  command: 'printf ''lead-dice | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/zero-trust-egress.md'' | head -c 2500 | tr ''\n'' '' '''
+- id: dice-w01
+  type: agent
+  role: DICEAttestationWorker01
+  command: 'printf ''dice-w01 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/COUNCILS-FINANCE-HEALTHCARE-LEGAL.md'' | head -c 437 | tr ''\n'' '' '''
+- id: dice-w02
+  type: agent
+  role: DICEAttestationWorker02
+  command: 'printf ''dice-w02 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/RESEARCH-COUNCIL-AI-CRYPTOGRAPHIC-KEYS.md'' | head -c 574 | tr ''\n'' ''
+    '''
+- id: dice-w03
+  type: agent
+  role: DICEAttestationWorker03
+  command: 'printf ''dice-w03 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/councils.md'' | head -c 711 | tr ''\n'' '' '''
+- id: dice-w04
+  type: agent
+  role: DICEAttestationWorker04
+  command: 'printf ''dice-w04 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/memory-and-airlock.md'' | head -c 848 | tr ''\n'' '' '''
+- id: dice-w05
+  type: agent
+  role: DICEAttestationWorker05
+  command: 'printf ''dice-w05 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/research/ai-alignment-swarms-rogue-agents-2026H2.md'' | head -c 985 | tr
+    ''\n'' '' '''
+- id: dice-w06
+  type: agent
+  role: DICEAttestationWorker06
+  command: 'printf ''dice-w06 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/CRYPTO-TRADING-COUNCIL.md'' | head -c 1122 | tr ''\n'' '' '''
+- id: dice-w07
+  type: agent
+  role: DICEAttestationWorker07
+  command: 'printf ''dice-w07 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/TEST-REPORT-SPEND-AUDITOR.md'' | head -c 1259 | tr ''\n'' '' '''
+- id: dice-w08
+  type: agent
+  role: DICEAttestationWorker08
+  command: 'printf ''dice-w08 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/den-and-agents.md'' | head -c 1396 | tr ''\n'' '' '''
+- id: dice-w09
+  type: agent
+  role: DICEAttestationWorker09
+  command: 'printf ''dice-w09 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/theater-and-forensics.md'' | head -c 1533 | tr ''\n'' '' '''
+- id: dice-w10
+  type: agent
+  role: DICEAttestationWorker10
+  command: 'printf ''dice-w10 | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/srs/TRACEABILITY.md'' | head -c 1670 | tr ''\n'' '' '''
+- id: synth-dice
+  type: agent
+  role: DICEAttestationSynthesis
+  command: 'printf ''synth-dice | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/IMPROVEMENTS.md'' | head -c 3000 | tr ''\n'' '' '''
+- id: critic-audit
+  type: agent
+  role: SwarmCritic
+  command: 'printf ''critic-audit | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/SUMMARY.md'' | head -c 1200 | tr ''\n'' '' '''
+- id: reporter-final
+  type: agent
+  role: SwarmReporter
+  model:
+    provider: sparkdash
+    model_id: qwen4:35b
+    node_affinity: local-first
+- id: scribe-ledger
+  type: agent
+  role: LedgerScribe
+  command: 'printf ''scribe-ledger | ''; curl -s -x "$HTTPS_PROXY" -H "Authorization: Bearer $FOX_EGRESS_TOKEN" ''http://127.0.0.1:8080/gitbook/eval-and-swarm.md'' | head -c 800 | tr ''\n'' '' '''
+edges:
+- from: trigger
+  to: lead-coordinator
+- from: lead-coordinator
+  to: lead-dense
+- from: lead-dense
+  to: dense-w01
+- from: lead-dense
+  to: dense-w02
+- from: lead-dense
+  to: dense-w03
+- from: lead-dense
+  to: dense-w04
+- from: lead-dense
+  to: dense-w05
+- from: lead-dense
+  to: dense-w06
+- from: lead-dense
+  to: dense-w07
+- from: lead-dense
+  to: dense-w08
+- from: lead-dense
+  to: dense-w09
+- from: lead-dense
+  to: dense-w10
+- from: dense-w01
+  to: synth-dense
+- from: dense-w02
+  to: synth-dense
+- from: dense-w03
+  to: synth-dense
+- from: dense-w04
+  to: synth-dense
+- from: dense-w05
+  to: synth-dense
+- from: dense-w06
+  to: synth-dense
+- from: dense-w07
+  to: synth-dense
+- from: dense-w08
+  to: synth-dense
+- from: dense-w09
+  to: synth-dense
+- from: dense-w10
+  to: synth-dense
+- from: lead-coordinator
+  to: lead-rerank
+- from: lead-rerank
+  to: rerank-w01
+- from: lead-rerank
+  to: rerank-w02
+- from: lead-rerank
+  to: rerank-w03
+- from: lead-rerank
+  to: rerank-w04
+- from: lead-rerank
+  to: rerank-w05
+- from: lead-rerank
+  to: rerank-w06
+- from: lead-rerank
+  to: rerank-w07
+- from: lead-rerank
+  to: rerank-w08
+- from: lead-rerank
+  to: rerank-w09
+- from: lead-rerank
+  to: rerank-w10
+- from: rerank-w01
+  to: synth-rerank
+- from: rerank-w02
+  to: synth-rerank
+- from: rerank-w03
+  to: synth-rerank
+- from: rerank-w04
+  to: synth-rerank
+- from: rerank-w05
+  to: synth-rerank
+- from: rerank-w06
+  to: synth-rerank
+- from: rerank-w07
+  to: synth-rerank
+- from: rerank-w08
+  to: synth-rerank
+- from: rerank-w09
+  to: synth-rerank
+- from: rerank-w10
+  to: synth-rerank
+- from: lead-coordinator
+  to: lead-vector
+- from: lead-vector
+  to: vector-w01
+- from: lead-vector
+  to: vector-w02
+- from: lead-vector
+  to: vector-w03
+- from: lead-vector
+  to: vector-w04
+- from: lead-vector
+  to: vector-w05
+- from: lead-vector
+  to: vector-w06
+- from: lead-vector
+  to: vector-w07
+- from: lead-vector
+  to: vector-w08
+- from: lead-vector
+  to: vector-w09
+- from: lead-vector
+  to: vector-w10
+- from: vector-w01
+  to: synth-vector
+- from: vector-w02
+  to: synth-vector
+- from: vector-w03
+  to: synth-vector
+- from: vector-w04
+  to: synth-vector
+- from: vector-w05
+  to: synth-vector
+- from: vector-w06
+  to: synth-vector
+- from: vector-w07
+  to: synth-vector
+- from: vector-w08
+  to: synth-vector
+- from: vector-w09
+  to: synth-vector
+- from: vector-w10
+  to: synth-vector
+- from: lead-coordinator
+  to: lead-paper
+- from: lead-paper
+  to: paper-w01
+- from: lead-paper
+  to: paper-w02
+- from: lead-paper
+  to: paper-w03
+- from: lead-paper
+  to: paper-w04
+- from: lead-paper
+  to: paper-w05
+- from: lead-paper
+  to: paper-w06
+- from: lead-paper
+  to: paper-w07
+- from: lead-paper
+  to: paper-w08
+- from: lead-paper
+  to: paper-w09
+- from: lead-paper
+  to: paper-w10
+- from: paper-w01
+  to: synth-paper
+- from: paper-w02
+  to: synth-paper
+- from: paper-w03
+  to: synth-paper
+- from: paper-w04
+  to: synth-paper
+- from: paper-w05
+  to: synth-paper
+- from: paper-w06
+  to: synth-paper
+- from: paper-w07
+  to: synth-paper
+- from: paper-w08
+  to: synth-paper
+- from: paper-w09
+  to: synth-paper
+- from: paper-w10
+  to: synth-paper
+- from: lead-coordinator
+  to: lead-audit
+- from: lead-audit
+  to: audit-w01
+- from: lead-audit
+  to: audit-w02
+- from: lead-audit
+  to: audit-w03
+- from: lead-audit
+  to: audit-w04
+- from: lead-audit
+  to: audit-w05
+- from: lead-audit
+  to: audit-w06
+- from: lead-audit
+  to: audit-w07
+- from: lead-audit
+  to: audit-w08
+- from: lead-audit
+  to: audit-w09
+- from: lead-audit
+  to: audit-w10
+- from: audit-w01
+  to: synth-audit
+- from: audit-w02
+  to: synth-audit
+- from: audit-w03
+  to: synth-audit
+- from: audit-w04
+  to: synth-audit
+- from: audit-w05
+  to: synth-audit
+- from: audit-w06
+  to: synth-audit
+- from: audit-w07
+  to: synth-audit
+- from: audit-w08
+  to: synth-audit
+- from: audit-w09
+  to: synth-audit
+- from: audit-w10
+  to: synth-audit
+- from: lead-coordinator
+  to: lead-bench
+- from: lead-bench
+  to: bench-w01
+- from: lead-bench
+  to: bench-w02
+- from: lead-bench
+  to: bench-w03
+- from: lead-bench
+  to: bench-w04
+- from: lead-bench
+  to: bench-w05
+- from: lead-bench
+  to: bench-w06
+- from: lead-bench
+  to: bench-w07
+- from: lead-bench
+  to: bench-w08
+- from: lead-bench
+  to: bench-w09
+- from: lead-bench
+  to: bench-w10
+- from: bench-w01
+  to: synth-bench
+- from: bench-w02
+  to: synth-bench
+- from: bench-w03
+  to: synth-bench
+- from: bench-w04
+  to: synth-bench
+- from: bench-w05
+  to: synth-bench
+- from: bench-w06
+  to: synth-bench
+- from: bench-w07
+  to: synth-bench
+- from: bench-w08
+  to: synth-bench
+- from: bench-w09
+  to: synth-bench
+- from: bench-w10
+  to: synth-bench
+- from: lead-coordinator
+  to: lead-patent
+- from: lead-patent
+  to: patent-w01
+- from: lead-patent
+  to: patent-w02
+- from: lead-patent
+  to: patent-w03
+- from: lead-patent
+  to: patent-w04
+- from: lead-patent
+  to: patent-w05
+- from: lead-patent
+  to: patent-w06
+- from: lead-patent
+  to: patent-w07
+- from: lead-patent
+  to: patent-w08
+- from: lead-patent
+  to: patent-w09
+- from: lead-patent
+  to: patent-w10
+- from: patent-w01
+  to: synth-patent
+- from: patent-w02
+  to: synth-patent
+- from: patent-w03
+  to: synth-patent
+- from: patent-w04
+  to: synth-patent
+- from: patent-w05
+  to: synth-patent
+- from: patent-w06
+  to: synth-patent
+- from: patent-w07
+  to: synth-patent
+- from: patent-w08
+  to: synth-patent
+- from: patent-w09
+  to: synth-patent
+- from: patent-w10
+  to: synth-patent
+- from: lead-coordinator
+  to: lead-dice
+- from: lead-dice
+  to: dice-w01
+- from: lead-dice
+  to: dice-w02
+- from: lead-dice
+  to: dice-w03
+- from: lead-dice
+  to: dice-w04
+- from: lead-dice
+  to: dice-w05
+- from: lead-dice
+  to: dice-w06
+- from: lead-dice
+  to: dice-w07
+- from: lead-dice
+  to: dice-w08
+- from: lead-dice
+  to: dice-w09
+- from: lead-dice
+  to: dice-w10
+- from: dice-w01
+  to: synth-dice
+- from: dice-w02
+  to: synth-dice
+- from: dice-w03
+  to: synth-dice
+- from: dice-w04
+  to: synth-dice
+- from: dice-w05
+  to: synth-dice
+- from: dice-w06
+  to: synth-dice
+- from: dice-w07
+  to: synth-dice
+- from: dice-w08
+  to: synth-dice
+- from: dice-w09
+  to: synth-dice
+- from: dice-w10
+  to: synth-dice
+- from: synth-dense
+  to: critic-audit
+- from: synth-rerank
+  to: critic-audit
+- from: synth-vector
+  to: critic-audit
+- from: synth-paper
+  to: critic-audit
+- from: synth-audit
+  to: critic-audit
+- from: synth-bench
+  to: critic-audit
+- from: synth-patent
+  to: critic-audit
+- from: synth-dice
+  to: critic-audit
+- from: critic-audit
+  to: reporter-final
+- from: reporter-final
+  to: scribe-ledger
