@@ -41,7 +41,7 @@ function fmtRate(n: number): string {
 }
 
 /** Tiny vertical-bar waveform from a per-event token series. */
-function Waveform({ data, width = 120, height = 16, color = TRACE }: { data: number[]; width?: number; height?: number; color?: string }) {
+function Waveform({ data, width = 120, height = 16, color = TRACE, fluid = false }: { data: number[]; width?: number; height?: number; color?: string; fluid?: boolean }) {
   if (!data.length) return <span className="text-fox-faint">—</span>;
   const max = Math.max(...data, 1);
   // Resample to a fixed slot count so short series (3-4 events) render as a
@@ -53,7 +53,14 @@ function Waveform({ data, width = 120, height = 16, color = TRACE }: { data: num
     return v / max;
   });
   return (
-    <svg width={width} height={height} className="shrink-0" aria-hidden>
+    <svg
+      width={fluid ? undefined : width}
+      height={fluid ? undefined : height}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio={fluid ? "none" : undefined}
+      className={fluid ? "block h-4 w-full" : "shrink-0"}
+      aria-hidden
+    >
       {bars.map((r, i) => {
         const h = Math.max(1, r * height);
         return <rect key={i} x={i * step} y={height - h} width={Math.max(1, step - 0.7)} height={h} fill={color} opacity={0.35 + 0.65 * r} rx={0.5} />;
@@ -76,11 +83,11 @@ function SparkBars({ data, done }: { data: number[]; done: boolean }) {
     return out;
   }, [data]);
   return (
-    <span className="flex items-end gap-[1.5px] shrink-0" title={done ? "complete" : "in progress / partial"}>
+    <span className="flex w-full items-end gap-[1.5px]" title={done ? "complete" : "in progress / partial"}>
       {bars.map((h, i) => (
         <span
           key={i}
-          className="w-[3px] rounded-sm"
+          className="min-w-[3px] flex-1 rounded-sm"
           style={{ height: `${4 + h * 9}px`, background: done ? TRACE : "#33507a" }}
         />
       ))}
@@ -311,7 +318,7 @@ export default function UsageView() {
       {!stats ? (
         <p className="mt-6 text-sm text-fox-muted">{error ? "Start fox-agentd on :5171, then Refresh." : "Loading usage stats…"}</p>
       ) : (
-        <div className="mt-4 space-y-5 max-w-[1100px]">
+        <div className="mt-4 w-full space-y-5">
           {/* ── Subagents ─────────────────────────────────────────────── */}
           <section className="bg-fox-surface border border-fox-border rounded-xl overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-3 border-b border-fox-border">
@@ -359,7 +366,9 @@ export default function UsageView() {
                       >
                         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       </span>
-                      <SparkBars data={sw.spark} done={sw.status === "complete"} />
+                      <span className="min-w-[90px] max-w-[280px] flex-1">
+                        <SparkBars data={sw.spark} done={sw.status === "complete"} />
+                      </span>
                       <span className="flex-1 min-w-0 truncate text-sm font-mono" title={`${sw.workflow_name} · ${sw.run_id}`}>
                         {sw.workflow_name}
                         <span className="text-fox-faint"> · {sw.run_id.slice(0, 8)}</span>
@@ -383,10 +392,11 @@ export default function UsageView() {
                             {n.done
                               ? <CheckCircle2 size={14} className="text-fox-success shrink-0" />
                               : <CircleDashed size={14} className="text-fox-faint shrink-0" />}
-                            <span className="w-44 min-w-0 truncate font-mono" title={n.node_id}>{n.node_id}</span>
-                            <Waveform data={n.spark} />
-                            <span className="flex-1" />
-                            <span className="font-mono text-fox-muted w-36 text-right truncate hidden md:inline">{n.model}</span>
+                            <span className="w-44 min-w-0 truncate font-mono lg:w-64" title={n.node_id}>{n.node_id}</span>
+                            <span className="min-w-[80px] flex-1">
+                              <Waveform fluid data={n.spark} />
+                            </span>
+                            <span className="font-mono text-fox-muted w-36 text-right truncate hidden md:inline lg:w-52">{n.model}</span>
                             <span className="font-mono w-14 text-right">{fmtTok(n.tokens_est)}</span>
                             <span className="font-mono text-fox-muted w-20 text-right hidden sm:inline">
                               {n.tok_s > 0 ? `${fmtRate(n.tok_s)} tok/s` : "—"}
