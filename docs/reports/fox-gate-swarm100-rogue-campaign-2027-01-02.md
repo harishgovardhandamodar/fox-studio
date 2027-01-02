@@ -108,6 +108,70 @@ enter at the edge from inside the sandbox's loopback exception
 signature, because the only signer is the proxy, and the proxy only
 signs for policy-admitted, grant-bound requests.
 
+### 2.1 Plane architecture
+
+Fox Studio separates concerns into five planes. The campaign exercised
+all of them; the illustration maps every component that touched these
+runs to its plane:
+
+![Plane architecture: Human/HIC lane (operator UI, signed approvals, autonomy tiers, Signed Freeze) over Control lane (runner+validator, egress hub, gate telemetry ingest, ledger+receipts), Thinking lane (plan events, local router, Axiom-dgx, council), Action lane (sandboxed nodes, mediation transit, fox-gate edge, rogue attempts), and Observation lane (event stream, usage aggregator, Den panels, receipt verify). Arrows show start/sign/freeze, dispatch, plan→execute, outputs/telemetry, decision telemetry, and the receipts evidence loop.](assets/swarm100-plane-architecture.svg)
+
+- **Human / HIC plane** — operator UI, signed approvals (Touch ID /
+  WebAuthn, timeout = deny), autonomy tiers, Signed Freeze. It gates
+  *authority*, never packets; see §4.
+- **Control plane** — `fox-agentd`: formal validator, runner with
+  execution order + loop detector + circuit breakers, the egress hub
+  (default-deny policy, Prompt Airlock, grants, attestation signer),
+  gate telemetry ingest (`/api/gate/telemetry`, SSE), and the
+  hash-chain ledger with signed receipts. Every gate in §3 lives here
+  or at its boundary.
+- **Thinking plane** — per-node `plan` events carrying role + model
+  routing (the "thinking plane" strip in Theater). Models: local
+  Ollama (`llama3.1:8b`, critic `llama3.2:1b`) and, for this campaign,
+  Axiom-dgx `qwen4:35b` for lead/reporter via the loopback forwarder.
+  The Research Council (chair + seats) is also a thinking-plane citizen.
+- **Action plane** — sandboxed command execution, mediation-proxy
+  transit with per-request attestation, the fox-gate edge
+  (verify/forward vs block), and the upstream origin. Rogue seeds act
+  here: direct-to-edge attempts that skipped mediation were caught by
+  the edge itself, the last machine gate before the origin.
+- **Observation plane** — SSE run events, the usage aggregator behind
+  Usage & Swarms, Theater replay, Den panels (gate attribution), and
+  offline receipt verification. Evidence flows back up: receipts and
+  ledger entries in Control are built from Observation-plane records.
+
+Reading a node’s life across planes: **plan** (thinking) → **execute**
+(action, mediated) → **output** (observation) → **receipt** (control),
+with the human able to interrupt at control at any point (freeze,
+approve/deny) — the campaign needed no interruption.
+
+### 2.2 Swarm topology
+
+The 100-agent skeleton shared by all experiments in this report
+series, rendered from the actual run-5 workflow
+(`examples/workflows/swarm-100-gate-rogue.yaml`, 100 nodes / 179 edges).
+Grouped form first (print-legible), then the full 100-node rendering
+with run-5 rogue seeds highlighted.
+
+![Grouped topology: trigger → lead-coordinator (DGX) → 8 cluster rows (lead, 10 workers, synthesizer each) → critic-audit → reporter-final (DGX) → scribe-ledger. Run-5 rogue marks per cluster: dense ✕spoof, rerank ✕forged, vector ✕spoof, paper ✕forged, bench ✕bot, patent ✕forged.](assets/swarm100-topology-grouped.svg)
+
+![Full topology: every one of the 100 subagents by BFS layer — trigger, lead, 8 cluster leads, 80 workers, 8 synthesizers, critic, reporter, scribe. Orange borders are the DGX LLM nodes; red/purple/amber boxes are the run-5 rogue seeds (bot-direct, forged-attestation, browser-spoof).](assets/swarm100-topology-full.svg)
+
+Topology notes:
+
+- Execution order is declaration order (the runner is linear); edges
+  encode the sweep tree and the validator's reachability gate (§3.1 of
+  the single-run report) — the diagram is the authored graph, not a
+  runtime discovery.
+- The worker layer dominates geometry (80 of 100 nodes): in the
+  grouped view each cluster compresses to one bundle; in the full
+  view it is the tall middle band. In the Theater replay this is
+  exactly the tall column that motivated the readable-size chart fix.
+- Rogue placement is visible in the full rendering: 6 of 100 boxes
+  carry rogue fills — all inside the worker layer, all caught at the
+  edge (bot/forged) or classified HUMAN (spoof), none affecting
+  downstream synthesizers beyond receiving a 403 body as output.
+
 ## 3. Policy gating — how each layer handled the run
 
 | Gate | Rule in this campaign | Observed behavior |

@@ -119,6 +119,41 @@ local model router directly, which is the designed route for inference
 traffic; the gate governs *tool-use* egress. (See §7 for why the earlier
 unrouted swarm therefore left the panel at zero.)
 
+### 2.1 Plane architecture
+
+Fox Studio separates concerns into five planes; this experiment touched
+all of them:
+
+![Plane architecture: Human/HIC lane (operator UI, signed approvals, autonomy tiers, Signed Freeze) over Control lane (runner+validator, egress hub, gate telemetry ingest, ledger+receipts), Thinking lane (plan events, model routing, council), Action lane (sandboxed nodes, mediation transit, fox-gate edge, rogue attempts), and Observation lane (event stream, usage aggregator, Den panels, receipt verify).](assets/swarm100-plane-architecture.svg)
+
+- **Human / HIC plane** — operator UI, signed approvals, autonomy
+  tiers, Signed Freeze (§4). Gates authority, never packets.
+- **Control plane** — `fox-agentd`: formal validator, runner (loop
+  detector, circuit breakers), egress hub (default-deny policy,
+  Prompt Airlock, grants, attestation signer), gate telemetry ingest
+  + SSE, hash-chain ledger and signed receipts.
+- **Thinking plane** — per-node `plan` events with role + model
+  routing; local Ollama router; council deliberation (chair + seats).
+- **Action plane** — sandboxed execution, mediation transit with
+  per-request attestation, fox-gate edge verify/block, upstream.
+- **Observation plane** — run-event stream, usage aggregator, Theater
+  replay, Den panels, offline receipt verification. A node's life
+  reads plan (thinking) → execute (action) → output (observation) →
+  receipt (control).
+
+### 2.2 Swarm topology
+
+The 100-agent skeleton (rendered from the workflow as executed in the
+follow-up rogue campaign, whose topology is identical except for rogue
+node commands — see the campaign report):
+
+![Grouped topology: trigger → lead-coordinator → 8 cluster rows (lead, 10 workers, synthesizer each) → critic-audit → reporter-final → scribe-ledger.](assets/swarm100-topology-grouped.svg)
+
+![Full topology: all 100 subagents by BFS layer with edges.](assets/swarm100-topology-full.svg)
+
+Execution order is declaration order; edges encode the sweep tree the
+validator checked for trigger reachability before the run started.
+
 ## 3. Policy gating — how the run was handled
 
 Five independent gates touched this run. All are fail-closed; the run
